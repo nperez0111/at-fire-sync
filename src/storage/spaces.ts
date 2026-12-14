@@ -5,7 +5,7 @@ import type { Call } from './remote.ts'
 export { remote } from './remote.ts'
 export type { Item, Snapshot } from './snapshot.ts'
 
-const type = process.env.SPACE_TYPE || 'app.atfirefox.sync.space'
+const type = process.env.SPACE_TYPE || 'com.nickthesick.at-fire-sync.space'
 export const collection = type.slice(0, type.lastIndexOf('.')) + '.snapshot'
 const policy = 'com.atproto.personalspace.policy'
 export const scope = `atproto space:${type}?skey=firefox&collection=${collection}&manage=create`

@@ -169,9 +169,10 @@ the Space cannot recover that key.
   It creates missing keys without replacing existing ones. A newly generated key
   cannot decrypt an old database. Avoid `docker compose down -v`.
 - Keep `SPACE_TYPE` consistent and avoid two deployments writing to the same
-  Space during migration. The defaults are `app.atfirefox.sync.space`, key
-  `firefox`, and collection `app.atfirefox.sync.snapshot`. The collection name
-  replaces the type’s final segment with `snapshot`. See the [draft lexicons](lexicons/).
+  Space during migration. The defaults are `com.nickthesick.at-fire-sync.space`,
+  key `firefox`, and collection `com.nickthesick.at-fire-sync.snapshot`.
+  The collection name replaces the type’s final segment with `snapshot`.
+  The [draft lexicons](lexicons/) are unpublished while testing.
 - Setup and management cookies last ten minutes. Firefox access and storage
   tokens last up to an hour. Desktop authentication and mobile refresh renew
   a 180-day inactivity window at most once per day.

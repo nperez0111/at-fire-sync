@@ -15,7 +15,7 @@ services:
       DB_KEY_FILE: /keys/db.key
       OAUTH_KEY_FILE: /keys/oauth.jwk
       ORIGIN: ${ORIGIN:-https://at-fire-sync.nickthesick.com}
-      SPACE_TYPE: ${SPACE_TYPE:-app.atfirefox.sync.space}
+      SPACE_TYPE: ${SPACE_TYPE:-com.nickthesick.at-fire-sync.space}
     ports: ['127.0.0.1:8000:8000']
     volumes: ['sync:/data', 'sync-key:/keys:ro']
 volumes:

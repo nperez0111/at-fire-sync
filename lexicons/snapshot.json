@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "app.atfirefox.sync.snapshot",
+  "id": "com.nickthesick.at-fire-sync.snapshot",
   "defs": {
     "main": {
       "type": "record",
