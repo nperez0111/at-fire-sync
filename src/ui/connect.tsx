@@ -1,77 +1,98 @@
 import { Copy, newTab } from './controls.tsx'
 
-export function connectAccount(linked: boolean, reset = false): string {
+export function connectAccount(username: string, linked: boolean, reset: boolean): string {
+  const form = (
+    <form id="key-form" method="post">
+      {!linked && (
+        <p>
+          Save this key as the password for AT Fire Sync in your password manager. If it doesn’t
+          offer to save it, copy it manually or download a private backup.
+        </p>
+      )}
+      <label for="username">AT account</label>
+      <input id="username" name="username" autocomplete="username" value={username} readonly />
+      <label for="recovery">Sync recovery key</label>
+      <input
+        id="recovery"
+        type="password"
+        required
+        autocomplete={linked ? 'current-password' : 'new-password'}
+        placeholder={linked ? 'Autofill or paste your saved key' : ''}
+      />
+      <div class="af-row">
+        <button type="button" class="af-small" data-reveal="recovery">
+          Show key
+        </button>
+        <Copy id="recovery" label="Copy key" />
+        {!linked && (
+          <button type="button" class="af-small" id="download-backup">
+            Download
+          </button>
+        )}
+      </div>
+      {!linked && (
+        <div id="af-generated">
+          <p class="af-note">
+            Downloads are unencrypted. Keep your key private. We can’t recover it.
+          </p>
+          <label>
+            <input id="key-saved" type="checkbox" required autocomplete="off" />
+            I’ve saved my recovery key.
+          </label>
+        </div>
+      )}
+      <p>
+        <button type="submit" class="af-action" id="key-submit" disabled={!linked}>
+          {linked ? 'Connect this profile' : 'Continue'}
+        </button>
+      </p>
+      {linked && (
+        <p>
+          <a href="/reset">Forgot your recovery key?</a>
+        </p>
+      )}
+    </form>
+  )
   return String(
     <div class="af-setup">
       <p class="af-kicker">AT Fire Sync / Account</p>
-      <h1>Connect Firefox</h1>
+      <h1>{linked ? 'Connect Firefox' : 'Save your recovery key'}</h1>
       <div class="af-panel">
-        {reset && <p>Reset complete. Set up Sync again, then reconnect your other devices.</p>}
+        {reset && <p>Reset complete. Replace your old saved key with this new one.</p>}
         {linked ? (
-          <button type="button" class="af-action" id="unlock-passkey" hidden>
-            Unlock with passkey
-          </button>
-        ) : (
-          <div id="enroll">
-            <p id="enroll-info">
-              Choose a device or password manager that supports passkey encryption (PRF).
-            </p>
-            <button type="button" class="af-action" id="create-passkey" disabled>
-              Create passkey
+          <>
+            <button type="button" class="af-action" id="unlock-passkey" hidden>
+              Unlock with passkey
             </button>
-            <details id="fallback-copy" hidden>
-              <summary>Save a backup (optional)</summary>
-              <button type="button" class="af-small" id="download-backup">
-                Download recovery key
-              </button>{' '}
-              Keep this unencrypted file private.
+            <details id="manual-key">
+              <summary>Use a recovery key instead</summary>
+              {form}
             </details>
-          </div>
+          </>
+        ) : (
+          <>
+            {form}
+            <div id="enroll" hidden>
+              <p id="enroll-info">
+                Add a passkey for faster unlocking on your other devices. Choose a provider with
+                passkey encryption (PRF). You can also add one later in Settings.
+              </p>
+              <div class="af-row">
+                <button type="button" class="af-action" id="create-passkey">
+                  Create passkey
+                </button>
+                <button type="button" class="af-small" id="skip-passkey">
+                  Skip and connect
+                </button>
+              </div>
+              <p>
+                <button type="button" class="af-small" id="review-key">
+                  Review recovery key
+                </button>
+              </p>
+            </div>
+          </>
         )}
-        <details id="manual-key">
-          <summary>Use a recovery key instead</summary>
-          <div class="af-row">
-            <label for="recovery">Sync recovery key</label>
-            {linked ? (
-              ''
-            ) : (
-              <button type="button" class="af-small" id="generate">
-                Generate a new recovery key
-              </button>
-            )}
-          </div>
-          <input
-            id="recovery"
-            type="password"
-            autocomplete="off"
-            required
-            placeholder={linked ? 'Paste your saved key' : 'Paste your saved key or generate one'}
-          />
-          <div class="af-row">
-            <button type="button" class="af-small" data-reveal="recovery">
-              Show key
-            </button>
-            <Copy id="recovery" label="Copy key" />
-          </div>
-          <p id="af-generated" role="status"></p>
-          <p class="af-note">
-            {linked ? (
-              'Use the same key on every device.'
-            ) : (
-              <>
-                <strong>Save your recovery key privately.</strong> It unlocks Sync without a
-                passkey.
-              </>
-            )}{' '}
-            AT Fire Sync can’t recover it.
-          </p>
-          <button type="button" class="af-action" id="connect">
-            Connect this profile
-          </button>
-          <p>
-            <a href="/reset">Forgot your recovery key?</a>
-          </p>
-        </details>
         <output aria-live="polite"></output>
       </div>
       <p>

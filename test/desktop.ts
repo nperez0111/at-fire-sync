@@ -123,14 +123,14 @@ const repository = async () => async (op: string, args: any) => {
           PublicKeyCredential.getClientCapabilities = async () => ({'extension:prf':true});
           navigator.credentials.create = async ({publicKey}) => ({
             rawId: new Uint8Array([1 + publicKey.excludeCredentials.length]).buffer,
-            getClientExtensionResults: () => document.body.dataset.noPrf ? {} : {prf:{enabled:true}}
+            getClientExtensionResults: () => ({})
           });
           navigator.credentials.get = async ({publicKey}) => {
             const id = btoa(String.fromCharCode(...publicKey.allowCredentials.at(-1).id)).replace(/=/g,'');
             const prf = publicKey.extensions.prf;
             const input = prf.eval || prf.evalByCredential[id];
             document.body.dataset.credential = id;
-            return {id, getClientExtensionResults: () => ({prf:{results:{first:input.first.slice().buffer}}})};
+            return {id, getClientExtensionResults: () => document.body.dataset.noPrf ? {} : ({prf:{results:{first:input.first.slice().buffer}}})};
           };
         `)
       }

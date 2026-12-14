@@ -27,8 +27,8 @@ export function SignInSteps() {
         Space.
       </li>
       <li>
-        <strong>First device:</strong> create and confirm a passkey. Save a recovery key as a
-        backup, or use a recovery key alone if your browser doesn’t support passkey encryption.
+        <strong>First device:</strong> save the generated recovery key in your password manager. You
+        can then add a passkey for faster unlocking.
       </li>
       <li>
         <strong>Additional device:</strong> use the same AT account and unlock Sync with your

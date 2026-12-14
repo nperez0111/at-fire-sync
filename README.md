@@ -40,9 +40,10 @@ https://at-fire-sync.nickthesick.com
 2. **Start sign-in from Firefox Settings.** On iOS, choose **Use Email Instead**.
    Check that the page opens on your server, enter your AT handle and approve
    access to your Space. Opening the website in a tab won’t connect a profile.
-3. **Create a passkey.** Choose **Create passkey**, save a private copy of the
-   recovery key as a fallback, then **Confirm passkey and connect**. If passkey
-   encryption is unavailable, generate and save a recovery key instead.
+3. **Save your recovery key.** Your browser generates it automatically. Save
+   your AT handle as the username and the key as the password for this site.
+   If your manager doesn’t offer to save it, copy it manually or download it
+   and keep the file private. You can then add a passkey or skip that step.
    On subsequent devices, use the same server, AT account and passkey or saved key.
    **Signing back in to your AT account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark

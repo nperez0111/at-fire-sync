@@ -82,7 +82,7 @@ function HowItWorks() {
     ],
     [
       'Unlock Sync',
-      'Create a passkey and keep a recovery key as a backup. Either can unlock your next device.',
+      'Save your recovery key in your password manager. Add a passkey if you’d like faster unlocking.',
     ],
   ]
   return (

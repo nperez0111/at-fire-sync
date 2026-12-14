@@ -16,6 +16,8 @@ export function html(res: Reply, content: string, path = '') {
       'content-security-policy',
       `${pagePolicy}; connect-src 'self' https://typeahead.waow.tech; img-src 'self' https://cdn.bsky.app`,
     )
+  } else if (content.includes('id="key-form"') || content.includes('id="qr-screen"')) {
+    res.setHeader('content-security-policy', `${pagePolicy}; form-action 'none'`)
   }
   res.setHeader('content-type', 'text/html; charset=utf-8')
   res.end(page(content, path))

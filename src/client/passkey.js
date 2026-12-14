@@ -36,7 +36,9 @@ export async function register(did, entries = []) {
     },
   })
   if (!credential) throw new DOMException('No credential', 'NotAllowedError')
-  if (!credential.getClientExtensionResults().prf?.enabled) throw new PasskeyEncryptionError()
+  // Some providers only report PRF support on the confirmation assertion.
+  if (credential.getClientExtensionResults().prf?.enabled === false)
+    throw new PasskeyEncryptionError()
   return { id: encode(new Uint8Array(credential.rawId)), salt: encode(salt) }
 }
 

@@ -50,7 +50,7 @@ def check_handle_picker(m):
     """, script_timeout=5000)
     print("PASS: disconnect and confirmation at phone width")
 
-def check_passkeys(m):
+def check_passkeys(m,original):
     m.navigate(origin+"/settings/recovery")
     def wait(expr):
         for _ in range(60):
@@ -69,6 +69,7 @@ def check_passkeys(m):
     m.find_element("css selector","#recovery-options summary").click()
     m.find_element("id","reveal-key").click()
     wait("document.querySelector('#revealed-key').textContent.length === 100 && document.body.dataset.credential === 'Ag'")
+    assert m.execute_script("return document.querySelector('#revealed-key').textContent === arguments[0]",script_args=[original])
     m.find_element("id","hide-key").click()
     wait("!document.querySelector('#revealed-key').textContent")
     print("PASS: second passkey added, first tested, recovery key unlocked with second and cleared")
@@ -122,20 +123,24 @@ def run_profile(recovery=None):
             m.navigate(url)
             assert m.execute_script("return location.origin")==origin
             if not recovery:
-                assert not m.find_element("id","recovery").is_displayed()
-                m.find_element("css selector","#manual-key summary").click()
-                m.find_element("id","generate").click()
-                assert m.execute_script("return document.querySelector('#connect').disabled")
+                original=m.execute_script("return document.querySelector('[autocomplete=new-password]').value")
+                assert len(original)==100
+                assert m.execute_script("return document.querySelector('#key-submit').disabled && !new FormData(document.querySelector('#key-form')).has('password')")
+                m.execute_script("const f=document.querySelector('#recovery');f.value='wrong';f.dispatchEvent(new Event('input'))")
+                assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
                 m.find_element("id","key-saved").click()
-                assert m.execute_script("return !document.querySelector('#connect').disabled")
-                m.execute_script("const f=document.querySelector('#recovery');f.value='';f.dispatchEvent(new Event('input'))")
+                m.find_element("id","key-submit").click()
+                m.find_element("id","review-key").click()
+                assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
+                m.find_element("id","key-saved").click()
+                m.find_element("id","key-submit").click()
                 m.execute_script("document.body.dataset.noPrf='true'")
                 m.find_element("id","create-passkey").click()
+                m.find_element("id","create-passkey").click()
                 assert "isn’t linked" in m.find_element("id","enroll-info").text
-                assert m.find_element("id","generate").is_displayed()
+                assert m.find_element("id","skip-passkey").is_displayed()
                 m.execute_script("delete document.body.dataset.noPrf")
                 m.find_element("id","create-passkey").click()
-                assert not m.find_element("id","download-backup").is_displayed()
                 m.find_element("id","create-passkey").click()
             else:
                 for _ in range(50):
@@ -152,7 +157,7 @@ def run_profile(recovery=None):
             if recovery:
                 assert_local_bookmark(m, "after sign-in")
             if not recovery:
-                check_passkeys(m)
+                check_passkeys(m,original)
                 m.navigate(origin+"/pair")
                 m.find_element("css selector","#manual-key summary").click()
                 m.find_element("id","qr-action").click()

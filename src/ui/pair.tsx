@@ -1,9 +1,14 @@
-export function screen(phone: boolean) {
+export function screen(phone: boolean, username?: string) {
   return String(
     <div class="af-setup">
       <p class="af-kicker">AT Fire Sync / Pairing</p>
       <h1>{phone ? 'Connect this iPhone' : 'Pair your iPhone'}</h1>
-      <div class="af-panel" id="qr-screen" data-mode={phone ? 'phone' : 'desktop'}>
+      <div
+        class="af-panel"
+        id="qr-screen"
+        data-mode={phone ? 'phone' : 'desktop'}
+        data-username={username}
+      >
         <div id="qr-controls">
           <noscript>Enable JavaScript to pair your phone.</noscript>
         </div>

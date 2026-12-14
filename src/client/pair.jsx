@@ -14,7 +14,7 @@ async function comparisonNumber(key, flow) {
   return String(new DataView(bytes).getUint32(0) % 1000000).padStart(6, '0')
 }
 
-function Pairing({ phone, fragment }) {
+function Pairing({ phone, fragment, username }) {
   const recovery = useRef(null)
   const canvas = useRef(null)
   const active = useRef(true)
@@ -175,24 +175,27 @@ function Pairing({ phone, fragment }) {
                 <summary>
                   {backup === false ? 'Use a recovery key' : 'Use a recovery key instead'}
                 </summary>
-                <label for="recovery">Sync recovery key</label>
-                <input
-                  ref={recovery}
-                  id="recovery"
-                  type="password"
-                  autocomplete="off"
-                  placeholder="Paste your saved key"
-                  readOnly={busy}
-                />
-                <button
-                  type="button"
-                  class="af-action"
-                  id="qr-action"
-                  disabled={busy}
-                  onClick={() => run()}
+                <form
+                  method="post"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    run()
+                  }}
                 >
-                  Show QR code
-                </button>
+                  <input type="hidden" name="username" autocomplete="username" value={username} />
+                  <label for="recovery">Sync recovery key</label>
+                  <input
+                    ref={recovery}
+                    id="recovery"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Autofill or paste your saved key"
+                    readOnly={busy}
+                  />
+                  <button type="submit" class="af-action" id="qr-action" disabled={busy}>
+                    Show QR code
+                  </button>
+                </form>
               </details>
             </div>
           )}
@@ -224,6 +227,9 @@ function Pairing({ phone, fragment }) {
 export function setupQR() {
   const fragment = new URLSearchParams(location.hash.slice(1))
   if (location.hash) history.replaceState(null, '', location.pathname + location.search)
-  const phone = document.querySelector('#qr-screen').dataset.mode === 'phone'
-  render(<Pairing phone={phone} fragment={fragment} />, document.querySelector('#qr-controls'))
+  const { mode, username } = document.querySelector('#qr-screen').dataset
+  render(
+    <Pairing phone={mode === 'phone'} username={username} fragment={fragment} />,
+    document.querySelector('#qr-controls'),
+  )
 }

@@ -1,5 +1,5 @@
 import { render } from '../http/protocol.ts'
-import { displayName } from '../account/settings.ts'
+import { syncUsername } from '../account/settings.ts'
 import { check, hash, now, random, type Context } from '../core/shared.ts'
 import { nativeRequest } from './native.ts'
 import { profile } from './identity.ts'
@@ -68,8 +68,10 @@ function ownedChannel(context: Context) {
 export async function pairingPage(context: Context) {
   const { db, did } = context
   if (!did) return render(login('/pair'), '')
-  await displayName(context, did)
-  return render(db.get('link:' + did) ? screen(false) : setupFirst, '')
+  return render(
+    db.get('link:' + did) ? screen(false, await syncUsername(context, did)) : setupFirst,
+    '',
+  )
 }
 
 export function joinPairing(context: Context) {

@@ -55,8 +55,7 @@ for (const client_id of [iosClient, androidClient])
       const fields: Record<string, any> = {}
       const querySelector = (id: string) =>
         (fields[id] ??= { value: '', addEventListener() {}, removeAttribute() {}, dataset: {} })
-      const key = Buffer.alloc(64, 23).toString('base64url')
-      querySelector('#recovery').value = '1720000000000-' + key
+      fields['#unlock-passkey'] = false
       const bridge = new EventTarget()
       let code = ''
       let session = ''
@@ -89,7 +88,11 @@ for (const client_id of [iosClient, androidClient])
         vi.resetModules()
         // @ts-expect-error Browser entrypoint is plain JS.
         await import('../src/client/signin.js')
-        await fields['#connect'].onclick()
+        const key = fields['#recovery'].value.slice(14)
+        expect(key).toHaveLength(86)
+        fields['#key-saved'].checked = true
+        fields['#key-form'].onsubmit({ preventDefault() {} })
+        await fields['#skip-passkey'].onclick()
         expect(created).toBe(true)
         expect(db.get('link:' + did).origin).toBe(origin)
         expect(commands).toEqual([

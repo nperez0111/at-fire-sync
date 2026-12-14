@@ -24,6 +24,11 @@ export async function displayName({ db, oauth }: Context, did: string) {
   return 'AT Fire Sync'
 }
 
+export async function syncUsername(context: Context, did: string) {
+  const name = await displayName(context, did)
+  return name.startsWith('@') ? name.slice(1) : did
+}
+
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
   if (!did) return render(login(path), '')

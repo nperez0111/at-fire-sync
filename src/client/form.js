@@ -1,8 +1,6 @@
 export const select = (id) => document.querySelector(id)
 export const status = select('.af-setup output')
 export const recovery = select('#recovery')
-export const connect = select('#connect')
-export const generate = select('#generate')
 
 export function saveKey(value = recovery.value) {
   const download = document.createElement('a')
