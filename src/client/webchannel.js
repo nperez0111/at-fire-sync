@@ -1,16 +1,23 @@
 export function firefox(command, data, platform) {
+  // Firefox waits for the profile dialog. Leave time to finish the 120s login transaction.
+  const profilePrompt = !platform && command === 'can_link_account'
   return new Promise((resolve, reject) => {
     const messageId = platform ? String(Date.now()) : crypto.randomUUID()
-    const timer = setTimeout(() => {
-      cleanup()
-      reject(
-        Error(
-          platform
-            ? 'Open sign-in from Firefox Settings, not a browser tab.'
-            : 'Open this page in a configured Firefox desktop profile.',
-        ),
-      )
-    }, 15000)
+    const timer = setTimeout(
+      () => {
+        cleanup()
+        reject(
+          Error(
+            profilePrompt
+              ? 'Firefox hasn’t replied. Check for a profile dialog. If it’s still open, cancel it before trying again.'
+              : platform
+                ? 'Open sign-in from Firefox Settings, not a browser tab.'
+                : 'Open this page in a configured Firefox desktop profile.',
+          ),
+        )
+      },
+      profilePrompt ? 90000 : 15000,
+    )
     const cleanup = () => {
       clearTimeout(timer)
       removeEventListener('WebChannelMessageToContent', receive)

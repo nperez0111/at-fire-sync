@@ -38,6 +38,7 @@ function setupLogin() {
   const next = select('#key-submit')
   const connect = next
   const passkey = select('#unlock-passkey')
+  const profileHelp = select('#profile-help')
   let generated
   const clear = () => {
     generated = undefined
@@ -85,6 +86,7 @@ function setupLogin() {
   }
   async function submit(accountBackup) {
     if (connect.disabled) return
+    profileHelp.hidden = true
     status.textContent = ''
     status.removeAttribute('data-success')
     const match = /^(\d{13})-([\w-]{86})$/.exec(generated ?? recovery.value.trim())
@@ -100,9 +102,21 @@ function setupLogin() {
     try {
       const key = accountBackup ? /^(\d{13})-([\w-]{86})$/.exec(await unlock(accountBackup)) : match
       const { proof, kid, k } = await derive(key)
-      const { transaction, mobile, ...account } = await post('/begin', {})
-      if (!(await firefox('can_link_account', account, mobile?.platform))?.ok)
-        throw Error('Firefox cancelled sign-in.')
+      const { transaction, mobile, promptHandle, ...account } = await post('/begin', {})
+      // Only the desktop warning uses the handle. Login and Sync keep the stable DID-based identity.
+      const prompt = promptHandle ? { ...account, email: promptHandle } : account
+      if (!mobile) {
+        profileHelp.hidden = false
+        status.textContent = 'Check Firefox for a profile confirmation.'
+      }
+      if (!(await firefox('can_link_account', prompt, mobile?.platform))?.ok)
+        throw Error(
+          mobile
+            ? 'Firefox cancelled sign-in.'
+            : 'Firefox didn’t link this profile. If you created a new profile, continue setup there.',
+        )
+      profileHelp.hidden = true
+      status.textContent = ''
       const flow = mobile || (await firefox('oauth_flow_begin', { scopes: [scope, 'profile'] }))
       const jwe = await encrypt(flow, kid, k)
       const { sessionToken, code, wrappingKey } = await post('/finish', {

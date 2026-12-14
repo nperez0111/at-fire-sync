@@ -7,6 +7,62 @@ import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { androidClient } from '../src/firefox/identity.ts'
 
+test('desktop profile prompt shows the handle, waits for a decision and offers help on retry', async () => {
+  const fields: Record<string, any> = {}
+  const querySelector = (id: string) =>
+    (fields[id] ??= { value: '', dataset: {}, removeAttribute() {} })
+  fields['#unlock-passkey'] = false
+  const bridge = new EventTarget()
+  const requests: any[] = []
+  bridge.addEventListener('WebChannelMessageToChrome', (event) => {
+    requests.push(JSON.parse((event as CustomEvent).detail))
+  })
+  vi.stubGlobal('document', { querySelector })
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ uid: 'stable', email: 'stable@at.invalid', promptHandle: '@alice.example' }),
+  )
+  for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent'] as const)
+    vi.stubGlobal(name, bridge[name].bind(bridge))
+  try {
+    vi.resetModules()
+    // @ts-expect-error Browser entrypoint is plain JS.
+    await import('../src/client/signin.js')
+    fields['#key-saved'].checked = true
+    vi.useFakeTimers()
+    const submit = async () => {
+      const sent = new Promise<void>((resolve) =>
+        bridge.addEventListener('WebChannelMessageToChrome', () => resolve(), { once: true }),
+      )
+      const done = fields['#key-form'].onsubmit({ preventDefault() {} })
+      await sent
+      return { done }
+    }
+    const first = await submit()
+    const { id, message } = requests[0]
+    expect(message.data).toMatchObject({ uid: 'stable', email: '@alice.example' })
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(fields['#key-submit'].disabled).toBe(true)
+    bridge.dispatchEvent(
+      new CustomEvent('WebChannelMessageToContent', {
+        detail: { id, message: { messageId: message.messageId, data: { ok: false } } },
+      }),
+    )
+    await first.done
+    expect(fields['.af-setup output'].textContent).toContain('didn’t link')
+    const retry = await submit()
+    await vi.advanceTimersByTimeAsync(90000)
+    await retry.done
+    expect(fields['.af-setup output'].textContent).toContain('profile dialog')
+    expect(fields['#profile-help'].hidden).toBe(false)
+    expect(requests.map(({ message }) => message.command)).toEqual(
+      Array(2).fill('fxaccounts:can_link_account'),
+    )
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
 for (const client_id of [iosClient, androidClient])
   test(
     client_id +

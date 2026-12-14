@@ -79,6 +79,11 @@ export function connectAccount(
           form
         )}
         <output aria-live="polite"></output>
+        <p id="profile-help" hidden>
+          <a href="/setup#profile-limit" {...newTab}>
+            Seeing “Account limit reached for this profile”? ↗
+          </a>
+        </p>
         <p id="view-account" hidden>
           <a href="/settings">View account &amp; devices →</a>
         </p>

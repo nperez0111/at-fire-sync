@@ -142,6 +142,9 @@ function SignIn({ origin, platform }: GuideProps) {
         )}
         <SignInSteps origin={origin} />
       </ol>
+      {platform === 'configure' && (
+        <a href="#profile-limit">Firefox says “Account limit reached for this profile”</a>
+      )}
     </>
   )
 }
@@ -187,6 +190,40 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
   return (
     <>
       <h2 class="af-help">Need a hand?</h2>
+      {platform === 'configure' && (
+        <details id="profile-limit">
+          <summary>Account limit reached for this profile</summary>
+          <p>
+            Firefox remembers the last account used in this profile, even after sign-out. You don’t
+            need to reset your recovery key.
+          </p>
+          <p>
+            <strong>Keep the accounts separate:</strong> Choose{' '}
+            <strong>Create a new profile</strong>, then{' '}
+            <a href="#configure">set the server address</a> in that profile and sign in there.
+          </p>
+          <p>
+            <strong>Bring your existing data with you:</strong> Only merge if both accounts are
+            yours. Bookmarks, passwords and history from this profile can sync to your other
+            devices. Changing the setting back won’t undo a merge.
+          </p>
+          <ol>
+            <li>
+              Cancel the dialog. In <code>about:config</code>, search for:
+              <Value id="merge-pref" text="browser.profiles.sync.allow-danger-merge" />
+            </li>
+            <li>
+              If the preference exists, note its original value and set it to <code>true</code>. If
+              it’s missing, use a new profile instead.
+            </li>
+            <li>Try signing in again. Check the account and confirm the merge.</li>
+            <li>
+              Return to <code>about:config</code> and restore the original value, even if you
+              cancelled.
+            </li>
+          </ol>
+        </details>
+      )}
       {platform !== 'configure' && (
         <details>
           <summary>

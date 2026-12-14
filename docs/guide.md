@@ -8,7 +8,7 @@ https://at-fire-sync.nickthesick.com
 ```
 
 1. **Point Firefox at AT Fire Sync.**
-   - **Desktop:** Use your current profile. If signed in to Mozilla, sync now,
+   - **Desktop:** Use your current profile to bring your data with you or a new one to keep accounts separate. If signed in to Mozilla, sync now,
      then sign out and keep your data on this device. Leave any option to delete
      local data unchecked. Open `about:config` and set
      `identity.fxaccounts.autoconfig.uri` to the origin above.
@@ -30,6 +30,11 @@ https://at-fire-sync.nickthesick.com
    on one and select **Sync Now** on both. Look for it on the second device.
    If it’s missing, keep the working profile intact and check `about:sync-log`
    on desktop.
+
+**“Account limit reached for this profile”** means Firefox remembers a different
+Sync account, even after sign-out. Keep your recovery key. Choose **Create a new
+profile** and repeat setup there, or follow the [desktop merge instructions](https://at-fire-sync.nickthesick.com/setup#profile-limit)
+if both accounts are yours and you want to combine their data.
 
 The website keeps you signed in across restarts with a secure HTTP-only cookie
 that renews on account visits and expires after a year of inactivity. Sign out

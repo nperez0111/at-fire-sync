@@ -43,7 +43,11 @@ def check_setup(m):
           }
           check(0)
         """,script_args=[platform],script_timeout=5000)
-    print("PASS: desktop, iPhone/iPad and Android guides advance through all three steps")
+    m.navigate(origin+'/setup#profile-limit')
+    assert m.execute_script("""return document.querySelector('#profile-limit').open &&
+      document.querySelector('#signin').getClientRects().length > 0 &&
+      document.querySelector('#merge-pref').textContent.includes('allow-danger-merge')""")
+    print("PASS: all three setup guides and the desktop profile warning link")
 
 def check_handle_picker(m):
     check_setup(m)

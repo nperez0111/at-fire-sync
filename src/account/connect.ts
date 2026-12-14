@@ -27,7 +27,8 @@ export function beginLogin(context: Context) {
   const transaction = random()
   const mobile = db.get(keys.mobileBrowser(browser))
   db.set(keys.login(hash(transaction)), { did, browser, mobile }, 120)
-  return { ...profile(did), transaction, mobile }
+  const promptHandle = mobile ? undefined : db.get(keys.display(did))
+  return { ...profile(did), transaction, mobile, promptHandle }
 }
 
 const loginData = v.object({

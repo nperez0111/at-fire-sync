@@ -128,8 +128,10 @@ if (wizard) {
     if (focus && location.hash === '#main') return
     const route = location.pathname.split('/')[2]
     const hash = location.hash || (route ? '#' + route : preferred)
+    const help = hash === '#profile-limit' && document.getElementById('profile-limit')
     const current =
-      steps.find((step) => step.id === hash.slice(1)) || wizard.querySelector(preferred)
+      steps.find((step) => step.id === (help ? 'signin' : hash.slice(1))) ||
+      wizard.querySelector(preferred)
     const selected = current.closest('[data-guide]')
     const id = selected.dataset.guide
     const platform = { ios: 'iOS', android: 'Android' }[id]
@@ -151,7 +153,11 @@ if (wizard) {
       if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'step')
       else link.removeAttribute('aria-current')
     }
-    if (focus) {
+    if (help) {
+      help.open = true
+      help.querySelector('summary').focus({ preventScroll: true })
+      help.scrollIntoView({ block: 'start' })
+    } else if (focus) {
       current.focus({ preventScroll: true })
       current.scrollIntoView({ block: 'start' })
     }
