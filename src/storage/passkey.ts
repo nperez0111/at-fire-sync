@@ -24,6 +24,36 @@ function envelope(value: any, status: number) {
   return value
 }
 
+export function initialBackup(origin: string, did: string, data: any) {
+  check(object(data, ['did', 'envelope']) && data.did === did, 403)
+  return {
+    rkey: 'passkey-' + hash(origin),
+    value: { $type: collection, version: 1, envelope: envelope(data.envelope, 400) },
+  }
+}
+
+export async function confirmBackup(
+  call: Call,
+  did: string,
+  backup: ReturnType<typeof initialBackup>,
+) {
+  const record = await call(
+    'getRecord',
+    {
+      space: ref(did),
+      repo: did,
+      collection,
+      rkey: backup.rkey,
+    },
+    'RecordNotFound',
+  )
+  const stored = envelope(record?.value?.envelope, 503)
+  check(record.value.$type === collection && record.value.version === 1, 503)
+  for (const field of Object.keys(backup.value.envelope)) {
+    check(stored[field] === backup.value.envelope[field], 409)
+  }
+}
+
 export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove') {
   const { db, did, browser, req, origin } = ctx
   check(did && browser && req.headers.origin === origin, 403)

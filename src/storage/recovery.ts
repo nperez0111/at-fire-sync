@@ -11,6 +11,7 @@ export async function verifyGeneration(
   kid: string,
   proof: string,
   locallyVerified = false,
+  backup?: { rkey: string; value: Record<string, unknown> },
 ) {
   let created = false
   await personal(
@@ -81,7 +82,9 @@ export async function verifyGeneration(
   const value = { $type: collection, version: 1, digest }
   const write = { $type: 'com.atproto.space.applyWrites#create', collection, rkey, value }
   try {
-    await call('applyWrites', { ...repo, writes: [write] })
+    // First setup must never commit a generation without its only unlock method.
+    const writes = backup ? [write, { ...write, ...backup }] : [write]
+    await call('applyWrites', { ...repo, writes })
   } catch (error) {
     // A concurrent setup or a lost commit response can both leave a valid marker.
     if (!(await matches())) throw error

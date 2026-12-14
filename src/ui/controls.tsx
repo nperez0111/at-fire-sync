@@ -27,12 +27,12 @@ export function SignInSteps() {
         Space.
       </li>
       <li>
-        <strong>First device:</strong> generate a recovery key and save it in a password manager. AT
-        Fire Sync can’t recover it.
+        <strong>First device:</strong> create and confirm a passkey. Save a recovery key as a
+        backup, or use a recovery key alone if your browser doesn’t support passkey encryption.
       </li>
       <li>
-        <strong>Additional device:</strong> use the same AT account and paste your saved recovery
-        key.
+        <strong>Additional device:</strong> use the same AT account and unlock Sync with your
+        passkey or saved recovery key.
       </li>
     </>
   )

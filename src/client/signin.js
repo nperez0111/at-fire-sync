@@ -2,7 +2,8 @@ import { select, recovery, status, post, connect, generate, saveKey, lastSync } 
 import { encode, scope, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { setupQR } from './pair.jsx'
-import { supported, unlock } from './passkey.js'
+import { register, supported, unlock, wrap } from './passkey.js'
+const newKey = () => Date.now() + '-' + encode(crypto.getRandomValues(new Uint8Array(64)))
 function updateActions() {
   const hasKey = !!recovery.value.trim()
   select('#af-generated').textContent = ''
@@ -20,7 +21,7 @@ function confirmBackup() {
   download.type = 'button'
   download.className = 'af-small'
   download.textContent = 'Download key'
-  download.onclick = saveKey
+  download.onclick = () => saveKey()
   const label = document.createElement('label')
   const saved = document.createElement('input')
   saved.type = 'checkbox'
@@ -69,13 +70,15 @@ function setupLogin() {
   })
   updateActions()
   generate?.addEventListener('click', () => {
-    recovery.value = Date.now() + '-' + encode(crypto.getRandomValues(new Uint8Array(64)))
+    recovery.value = newKey()
     updateActions()
     confirmBackup()
     status.textContent = ''
     select('[data-copy="recovery"]').focus()
   })
   const passkey = select('#unlock-passkey')
+  const create = select('#create-passkey')
+  if (create) setupEnrollment(submit)
   if (passkey) {
     Promise.all([supported(), post('/passkey/load', {})])
       .then(([available, account]) => {
@@ -87,11 +90,11 @@ function setupLogin() {
       .catch(() => {}) // A failed backup lookup must not block manual sign-in.
   }
   connect.onclick = () => submit()
-  async function submit(accountBackup) {
-    if (connect.disabled) return
+  async function submit(accountBackup, enrollment) {
+    if (recovery.readOnly || (connect.disabled && !enrollment && !accountBackup)) return
     status.textContent = ''
     status.removeAttribute('data-success')
-    const match = /^(\d{13})-([\w-]{86})$/.exec(recovery.value.trim())
+    const match = /^(\d{13})-([\w-]{86})$/.exec(enrollment?.value ?? recovery.value.trim())
     if (!match && !accountBackup) {
       status.textContent = generate
         ? 'Enter a saved recovery key or generate one on the first device.'
@@ -100,6 +103,7 @@ function setupLogin() {
       return
     }
     connect.disabled = true
+    if (create) create.disabled = true
     if (passkey) passkey.disabled = true
     const saved = select('#key-saved')
     if (saved) saved.disabled = true
@@ -119,8 +123,15 @@ function setupLogin() {
         kid,
         challenge: flow.code_challenge,
         jwe,
+        passkey: enrollment?.backup,
       })
       await deliver(account, sessionToken, code, flow.state, ios?.platform)
+      if (create) {
+        if (enrollment)
+          select('#enroll').textContent =
+            'Passkey saved. Use it to unlock Sync on your other devices.'
+        else select('#enroll').hidden = true
+      }
       clearSecrets()
       updateActions()
       connect.disabled = true
@@ -137,13 +148,80 @@ function setupLogin() {
         status.after(add)
       }
       void watchSync()
+      return true
     } catch (e) {
       if (saved) saved.disabled = false
       recovery.readOnly = false
       if (passkey) passkey.disabled = false
+      if (create) create.disabled = false
       connect.disabled = false
       connect.textContent = 'Try again'
       status.textContent = e.message
+    }
+  }
+}
+
+async function setupEnrollment(submit) {
+  const button = select('#create-passkey')
+  const info = select('#enroll-info')
+  const manual = select('#manual-key')
+  const fallback = select('#fallback-copy')
+  let account
+  try {
+    if (!(await supported())) {
+      info.textContent =
+        'This browser doesn’t support passkey encryption. Use a recovery key below.'
+      button.hidden = true
+      return
+    }
+    account = await post('/passkey/load', {})
+    if (account.envelope) {
+      info.textContent = 'A passkey already exists for this account.'
+      button.textContent = 'Unlock with passkey'
+      button.onclick = () => submit(account)
+      button.disabled = recovery.readOnly
+      return
+    }
+  } catch {
+    info.textContent = 'Couldn’t check passkey availability. Reload to retry or use a recovery key.'
+    button.hidden = true
+    return
+  }
+  let registration, value, backup
+  const download = select('#download-backup')
+  const clear = () => {
+    registration = value = backup = undefined
+    download.onclick = null
+    fallback.hidden = true
+  }
+  addEventListener('pagehide', clear)
+  button.disabled = recovery.readOnly
+  button.onclick = async () => {
+    if (button.disabled || recovery.readOnly) return
+    button.disabled = true
+    manual.hidden = true
+    status.textContent = ''
+    try {
+      if (!registration) {
+        registration = await register(account.did)
+        value = newKey()
+        download.onclick = () => saveKey(value)
+        fallback.hidden = false
+        info.textContent =
+          'Confirm your new passkey to encrypt your Sync key. Save a backup now in case you lose access to the passkey.'
+        button.textContent = 'Confirm passkey and connect'
+        return
+      }
+      backup ??= { did: account.did, envelope: await wrap(account.did, registration, value) }
+      button.textContent = 'Connecting…'
+      if (await submit(undefined, { value, backup })) clear()
+      else button.textContent = 'Retry connection'
+    } catch {
+      status.textContent =
+        'Passkey cancelled or unsupported. Try again or use a recovery key below.'
+      manual.hidden = false
+    } finally {
+      button.disabled = recovery.readOnly
     }
   }
 }

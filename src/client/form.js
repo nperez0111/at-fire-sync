@@ -4,10 +4,10 @@ export const recovery = select('#recovery')
 export const connect = select('#connect')
 export const generate = select('#generate')
 
-export function saveKey() {
+export function saveKey(value = recovery.value) {
   const download = document.createElement('a')
   download.download = 'at-fire-sync-recovery-key.txt'
-  download.href = URL.createObjectURL(new Blob([recovery.value + '\n'], { type: 'text/plain' }))
+  download.href = URL.createObjectURL(new Blob([value + '\n'], { type: 'text/plain' }))
   download.click()
   setTimeout(() => URL.revokeObjectURL(download.href), 1000)
 }

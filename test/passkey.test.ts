@@ -63,6 +63,45 @@ async function fixture() {
   return { db, records, provider, call, client, post: client(origin) }
 }
 
+test('first login commits passkey and generation together, retries only the same backup', async () => {
+  const { db, records, call } = await fixture()
+  db.del('link:' + did)
+  records.clear()
+  const cookie = browserCookie(db, did)
+  const writes: unknown[] = []
+  const remote: Call = async (op, args, missing) => {
+    if (op === 'applyWrites') writes.push(args.writes)
+    return call(op, args, missing)
+  }
+  const app = testApp(db, origin, { getRemote: async () => remote })
+  const post = (path: string, data: object) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { origin, cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+  const finish = async (backup: object) => {
+    const { transaction } = await (await post('/begin', {})).json()
+    return post('/finish', {
+      transaction,
+      kid,
+      proof,
+      jwe: 'encrypted',
+      challenge: hash('pkce'),
+      passkey: backup,
+    })
+  }
+  expect((await finish({ did, envelope: { ...envelope, salt: 'invalid' } })).status).toBe(400)
+  expect(writes).toHaveLength(0)
+  expect((await finish({ did, envelope })).status).toBe(200)
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toHaveLength(2)
+  expect(await (await post('/passkey/load', {})).json()).toEqual({ did, envelope })
+  expect((await finish({ did, envelope })).status).toBe(200)
+  expect((await finish({ did, envelope: { ...envelope, id: bytes(2) } })).status).toBe(409)
+  expect(writes).toHaveLength(1)
+})
+
 test('one wrapped key per origin, readable before linking and erased with the Space', async () => {
   const { db, post, client, records, call } = await fixture()
   expect(await (await post('load')).json()).toEqual({ did, envelope: null })

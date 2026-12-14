@@ -1,4 +1,4 @@
-// This isolated fixture substitutes AT sign-in and the PDS only. It never
+// This isolated fixture substitutes AT sign-in, the PDS and the authenticator. It never
 // starts in the deployed service. The listener is loopback-only.
 import { createServer } from 'node:https'
 import { readFileSync } from 'node:fs'
@@ -116,6 +116,20 @@ const repository = async () => async (op: string, args: any) => {
             ? 'text/css'
             : 'application/octet-stream',
       )
+      if (url.pathname === '/signin.js') {
+        // Simulate a synced PRF credential, leaving browser crypto and WebChannel intact.
+        res.write(`
+          PublicKeyCredential.getClientCapabilities = async () => ({'extension:prf':true});
+          navigator.credentials.create = async () => ({
+            rawId: new Uint8Array([1]).buffer,
+            getClientExtensionResults: () => ({prf:{enabled:true}})
+          });
+          navigator.credentials.get = async ({publicKey}) => ({
+            id: 'AQ',
+            getClientExtensionResults: () => ({prf:{results:{first:publicKey.extensions.prf.eval.first.slice().buffer}}})
+          });
+        `)
+      }
       return res.end(readFileSync('.output/public' + url.pathname))
     }
     const chunks = []

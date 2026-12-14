@@ -75,14 +75,18 @@ def run_profile(recovery=None):
             assert m.execute_script("return location.origin")==origin
             if not recovery:
                 m.find_element("id","generate").click()
-                key=m.execute_script("return document.querySelector('#recovery').value")
                 assert m.execute_script("return document.querySelector('#connect').disabled")
                 m.find_element("id","key-saved").click()
                 assert m.execute_script("return !document.querySelector('#connect').disabled")
+                m.execute_script("const f=document.querySelector('#recovery');f.value='';f.dispatchEvent(new Event('input'))")
+                m.find_element("id","create-passkey").click()
+                assert m.find_element("id","download-backup").is_displayed()
+                m.find_element("id","create-passkey").click()
             else:
-                m.find_element("id","recovery").send_keys(recovery)
-                key=recovery
-            m.find_element("id","connect").click()
+                for _ in range(50):
+                    if m.find_element("id","unlock-passkey").is_displayed():break
+                    time.sleep(.1)
+                m.find_element("id","unlock-passkey").click()
             for _ in range(100):
                 message=m.execute_script("return document.querySelector('output').textContent")
                 if message:break
@@ -96,8 +100,7 @@ def run_profile(recovery=None):
                     if m.execute_script("return document.querySelector('#qr-controls output').textContent.includes('saved recovery key')"):break
                     time.sleep(.1)
                 else:raise RuntimeError("Pairing did not show a recovery key error")
-                m.find_element("id","recovery").send_keys(key)
-                m.find_element("id","qr-action").click()
+                m.find_element("xpath","//button[normalize-space()='Unlock with passkey']").click()
                 for _ in range(40):
                     if m.execute_script("""const c=document.querySelector('#qr-image');
                         return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
@@ -150,7 +153,7 @@ def run_profile(recovery=None):
                           fetch('/test-encryption').then(r=>r.json()).then(done);
                         """,script_timeout=5000)
                     if not (result["remoteTab"] if recovery else result["encrypted"]):continue
-                    return key
+                    return
             phase="restore" if recovery else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
         finally:
@@ -168,8 +171,8 @@ sp.run(["openssl","x509","-req","-in","/tmp/test.csr","-CA","/tmp/ca.pem","-CAke
 server=sp.Popen(["node","--import","tsx","test/desktop.ts"],stdout=sp.PIPE,text=True)
 try:
     assert server.stdout.readline().strip()=="ready"
-    key=run_profile()
-    run_profile(key)
+    run_profile()
+    run_profile(True)
     print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
 finally:
     server.terminate()
