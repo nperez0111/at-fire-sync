@@ -22,14 +22,14 @@ async function watchSync() {
     await new Promise((resolve) => setTimeout(resolve, 3000))
     if (!active) return
     const latest = await lastSync()
+    if (!active) return
     if (latest) {
-      status.dataset.success = 'true'
-      status.textContent = `Sync traffic confirmed ✓ ${new Date(latest * 1000).toLocaleString()}. Check a test bookmark on both devices.`
+      location.replace('/settings')
       return
     }
   }
   status.textContent =
-    'Sync hasn’t been confirmed. Choose Settings → Sync → Sync Now and check a test bookmark.'
+    'Still waiting for your first sync. Choose Settings → Sync → Sync Now in Firefox, then check your account.'
 }
 
 function setupLogin() {
@@ -148,14 +148,9 @@ function setupLogin() {
       connect.textContent = ios ? 'Sent to Firefox' : 'Profile connected ✓'
       status.dataset.pending = 'true'
       status.textContent = ios
-        ? 'Check Firefox Settings for your account, then sync a test bookmark.'
-        : 'Firefox accepted the login. Waiting for sync… You can choose Settings → Sync → Sync Now.'
-      if (!ios) {
-        const add = document.createElement('a')
-        add.href = '/setup#add'
-        add.textContent = 'Add another device →'
-        status.after(add)
-      }
+        ? 'Check Firefox Settings for your account. Waiting for sync…'
+        : 'Firefox accepted the login. Your account will open when syncing starts.'
+      select('#view-account').hidden = false
       void watchSync()
       return true
     } catch (e) {

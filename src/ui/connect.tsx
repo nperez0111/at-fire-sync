@@ -94,6 +94,9 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
           </>
         )}
         <output aria-live="polite"></output>
+        <p id="view-account" hidden>
+          <a href="/settings">View account &amp; devices →</a>
+        </p>
       </div>
       <p>
         <a href="/setup" {...newTab}>

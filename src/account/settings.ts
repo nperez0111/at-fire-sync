@@ -4,6 +4,7 @@ import { login } from '../ui/site.tsx'
 import { dashboard } from '../ui/settings.tsx'
 import type { Device } from '../ui/devices.tsx'
 import { deviceGrant, removeDevice, managedDevices } from './registry.ts'
+import { onboarding } from './onboarding.ts'
 
 export async function displayName({ db, oauth }: Context, did: string) {
   const key = 'display:' + did
@@ -36,6 +37,8 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
   const name = db.get('display:' + did) || 'Your Firefox Sync'
   const link = db.get('link:' + did)
   const binding = link?.secret && link.origin === origin ? hash(link.secret) : undefined
+  const welcome = path === '/settings' && !!binding && !!onboarding(context)?.lastSuccess
+  if (welcome) db.del('onboarding:' + browser)
   const change = db.get(noticeKey)
   if (change) db.del(noticeKey)
   const devices = Object.entries<Pick<Device, 'name' | 'type' | 'pending'>>(managedDevices(db, did))
@@ -56,6 +59,7 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
   const session = db.db.prepare('SELECT expires FROM kv WHERE k=?').get('browser:' + browser)
   return render(
     dashboard({
+      welcome,
       devices,
       name,
       did,

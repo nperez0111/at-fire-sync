@@ -107,6 +107,7 @@ const repository = async () => async (op: string, args: any) => {
         '/site.css',
         '/setup.css',
         '/mark.svg',
+        '/flight.svg',
       ].includes(url.pathname)
     ) {
       res.setHeader(
@@ -115,7 +116,9 @@ const repository = async () => async (op: string, args: any) => {
           ? 'text/javascript'
           : url.pathname.endsWith('.css')
             ? 'text/css'
-            : 'application/octet-stream',
+            : url.pathname.endsWith('.svg')
+              ? 'image/svg+xml'
+              : 'application/octet-stream',
       )
       if (url.pathname === '/signin.js' || url.pathname === '/verify.js') {
         // Simulate two PRF credentials. Prefer the newest one on the second profile.

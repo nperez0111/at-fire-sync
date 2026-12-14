@@ -211,6 +211,13 @@ def run_profile(recovery=None):
                     if recovery:
                         assert_local_bookmark(m, "after sync")
                         print("PASS: existing local bookmark preserved alongside incoming data")
+                        for _ in range(60):
+                            if m.execute_script("""return location.pathname === '/settings'
+                                && document.querySelector('.orbit-welcome img')?.naturalWidth > 0
+                                && !!document.querySelector('.orbit-welcome a[href="/setup#add"]')"""):break
+                            time.sleep(.2)
+                        else:raise RuntimeError("Account dashboard did not open after confirmed sync")
+                        print("PASS: first transfer opened the account dashboard")
                     return
             phase="restore" if recovery else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")

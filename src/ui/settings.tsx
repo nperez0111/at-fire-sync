@@ -10,6 +10,7 @@ type SyncStatus = {
 }
 
 type Account = {
+  welcome: boolean
   devices: Device[]
   name: string
   did: string
@@ -173,6 +174,7 @@ function Connection({ linked, status }: Pick<Account, 'linked' | 'status'>) {
 }
 
 export function dashboard({
+  welcome,
   name,
   did,
   change,
@@ -186,6 +188,19 @@ export function dashboard({
   return String(
     <div class="af-setup af-account dashboard">
       <link rel="stylesheet" href="/dashboard.css" />
+      {welcome && (
+        <section class="orbit-welcome" role="status">
+          <div>
+            <h2>You’re in orbit!</h2>
+            <p>
+              Firefox is syncing with your AT Protocol Space. You can close this tab and keep
+              browsing.
+            </p>
+            <a href="/setup#add">Add another device →</a>
+          </div>
+          <img src="/flight.svg" alt="" width="1000" height="454" />
+        </section>
+      )}
       <div class="af-row dashboard-heading">
         <div>
           <p class="af-kicker">Account & devices</p>
@@ -193,9 +208,16 @@ export function dashboard({
             <bdi>{name}</bdi>
           </h1>
         </div>
-        <a class="af-small" href={clientsFirst ? '#overview' : '#devices'}>
-          {clientsFirst ? 'Sync overview' : `Manage devices (${devices.length})`}
-        </a>
+        <div class="af-row">
+          <a class="af-small" href={clientsFirst ? '#overview' : '#devices'}>
+            {clientsFirst ? 'Sync overview' : `Manage devices (${devices.length})`}
+          </a>
+          {linked && !welcome && (
+            <a class="af-small" href="/setup#add">
+              Add another device →
+            </a>
+          )}
+        </div>
       </div>
       {change && (
         <p role="status">

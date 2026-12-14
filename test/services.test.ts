@@ -128,6 +128,9 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   assert.deepEqual(await activity(), { lastSuccess: null })
   await request('/storage/tabs/a', 'PUT', '{"payload":"example"}').run()
   assert.ok((await activity()).lastSuccess >= ts)
+  const dashboard = async () => (await app.request('/settings', { headers: { cookie } })).text()
+  assert.match(await dashboard(), /You’re in orbit!/)
+  assert.doesNotMatch(await dashboard(), /You’re in orbit!/)
   await assert.rejects(activity(browserCookie(db, did, random())), { status: 403 })
   await assert.rejects(read.run(), { status: 401 })
   assert.throws(() => credential(db, 'https://other.example.org', String(token.uid), token.id), {
