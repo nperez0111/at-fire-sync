@@ -142,9 +142,7 @@ function SignIn({ origin, platform }: GuideProps) {
         )}
         <SignInSteps origin={origin} />
       </ol>
-      {platform === 'configure' && (
-        <a href="#profile-limit">Firefox says “Account limit reached for this profile”</a>
-      )}
+      {platform === 'configure' && <a href="#profile-limit">Switching from Mozilla Sync?</a>}
     </>
   )
 }
@@ -190,40 +188,6 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
   return (
     <>
       <h2 class="af-help">Need a hand?</h2>
-      {platform === 'configure' && (
-        <details id="profile-limit">
-          <summary>Account limit reached for this profile</summary>
-          <p>
-            Firefox remembers the last account used in this profile, even after sign-out. You don’t
-            need to reset your recovery key.
-          </p>
-          <p>
-            <strong>Keep the accounts separate:</strong> Choose{' '}
-            <strong>Create a new profile</strong>, then{' '}
-            <a href="#configure">set the server address</a> in that profile and sign in there.
-          </p>
-          <p>
-            <strong>Bring your existing data with you:</strong> Only merge if both accounts are
-            yours. Bookmarks, passwords and history from this profile can sync to your other
-            devices. Changing the setting back won’t undo a merge.
-          </p>
-          <ol>
-            <li>
-              Cancel the dialog. In <code>about:config</code>, search for:
-              <Value id="merge-pref" text="browser.profiles.sync.allow-danger-merge" />
-            </li>
-            <li>
-              If the preference exists, note its original value and set it to <code>true</code>. If
-              it’s missing, use a new profile instead.
-            </li>
-            <li>Try signing in again. Check the account and confirm the merge.</li>
-            <li>
-              Return to <code>about:config</code> and restore the original value, even if you
-              cancelled.
-            </li>
-          </ol>
-        </details>
-      )}
       {platform !== 'configure' && (
         <details>
           <summary>
@@ -288,6 +252,46 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
           this server.
         </p>
       </details>
+      {platform === 'configure' && (
+        <details id="profile-limit">
+          <summary>Switching from Mozilla Sync?</summary>
+          <p>
+            Firefox remembers your old account even after you sign out. To avoid mixing two people’s
+            bookmarks, passwords and history, it may say{' '}
+            <strong>“Account limit reached for this profile.”</strong> If you don’t see that
+            message, skip these steps.
+          </p>
+          <p>
+            If both accounts are yours and you want to bring your data with you, here’s how to keep
+            using your current Firefox profile:
+          </p>
+          <ol>
+            <li>
+              Click <strong>Cancel</strong> in Firefox’s message.
+            </li>
+            <li>
+              Open <code>about:config</code> in a new tab and search for:
+              <Value id="merge-pref" text="browser.profiles.sync.allow-danger-merge" />
+            </li>
+            <li>
+              If it says <code>false</code>, double-click it to change it to <code>true</code>.
+            </li>
+            <li>
+              Try signing in to AT Fire Sync again. Firefox should now offer to merge your data.
+              Check the account and confirm the merge.
+            </li>
+            <li>
+              If you changed the setting, double-click it again to switch it back to{' '}
+              <code>false</code>. This won’t undo the merge.
+            </li>
+          </ol>
+          <p>
+            Want to keep the accounts separate, or can’t find the setting? Choose{' '}
+            <strong>Create a new profile</strong> in Firefox and{' '}
+            <a href="#configure">start setup there</a>.
+          </p>
+        </details>
+      )}
     </>
   )
 }
