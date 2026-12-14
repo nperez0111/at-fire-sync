@@ -42,6 +42,24 @@ def check_handle_picker(m):
     assert m.execute_async_script("""
       const done=arguments[arguments.length-1], frame=document.querySelector('iframe')
       const doc=frame.contentDocument
+      const form=doc.querySelector('form[action="/settings/rename"]')
+      form.closest('details').querySelector('summary').click()
+      const input=form.elements.namedItem('name')
+      input.value='My laptop'
+      const observer=new MutationObserver(()=>{
+        if(form.querySelector('[data-reauth]').hidden)return
+        observer.disconnect()
+        if(input.value!=='My laptop')return done(false)
+        frame.onload=()=>done(frame.contentDocument.querySelector('.af-client h3').textContent.trim()==='My laptop')
+        form.querySelector('button').click()
+      })
+      observer.observe(form,{subtree:true,attributes:true,attributeFilter:['hidden']})
+      form.querySelector('button').click()
+    """, script_timeout=5000)
+    print("PASS: device rename kept the edit after session expiry and saved on retry")
+    assert m.execute_async_script("""
+      const done=arguments[arguments.length-1], frame=document.querySelector('iframe')
+      const doc=frame.contentDocument
       doc.querySelector('.af-disconnect summary').click()
       if (doc.documentElement.scrollWidth > frame.clientWidth) return done(false)
       frame.onload=()=>done(!!frame.contentDocument.querySelector('[role=status]') &&

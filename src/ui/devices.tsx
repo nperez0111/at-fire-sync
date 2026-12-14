@@ -57,6 +57,12 @@ function DeviceCard({ device }: { device: Device }) {
                 <input name="name" maxlength={80} required value={name} />
               </label>
               <Actions label="Save name" />
+              <div role="alert">
+                <span data-rename-error=""></span>{' '}
+                <a href="/settings/clients" target="_blank" rel="noopener" data-reauth="" hidden>
+                  Sign in again ↗
+                </a>
+              </div>
             </form>
           </details>
         )}

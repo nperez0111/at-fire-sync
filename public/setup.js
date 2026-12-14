@@ -5,6 +5,48 @@ for (const time of document.querySelectorAll('.af-client time')) {
   })
 }
 
+for (const form of document.querySelectorAll('form[action="/settings/rename"]')) {
+  const error = form.querySelector('[data-rename-error]')
+  const reauth = form.querySelector('[data-reauth]')
+  const save = form.querySelector('button')
+  const input = form.elements.namedItem('name')
+  form.addEventListener('reset', () => {
+    error.textContent = ''
+    reauth.hidden = true
+  })
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (save.disabled) return
+    error.textContent = ''
+    reauth.hidden = true
+    save.disabled = input.readOnly = true
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { accept: 'application/json' },
+        body: new URLSearchParams(new FormData(form)),
+      })
+      if (response.status === 403) {
+        error.textContent = 'Sign in again in a new tab, then return here and click Save name.'
+        reauth.hidden = false
+      } else if (response.status === 400) {
+        error.textContent = 'Enter a name with 1 to 80 visible characters.'
+        input.focus()
+      } else if (response.status === 404) {
+        error.textContent = 'This device is no longer listed. Refresh the page to see your devices.'
+      } else if (response.ok && (await response.json()).saved) {
+        location.replace('/settings/clients')
+      } else {
+        throw Error()
+      }
+    } catch {
+      error.textContent = 'Couldn’t confirm the new name. Check your connection and try again.'
+    } finally {
+      save.disabled = input.readOnly = false
+    }
+  })
+}
+
 for (const cancel of document.querySelectorAll('.af-client [data-cancel]')) {
   cancel.addEventListener('click', (event) => {
     event.preventDefault()

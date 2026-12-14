@@ -115,6 +115,7 @@ export function renameDevice(context: Context) {
   devices[id].name = name
   context.db.set('devices:' + did, devices)
   notice(false)
+  if (context.req.headers.accept === 'application/json') return { saved: true }
   return clientsRedirect()
 }
 

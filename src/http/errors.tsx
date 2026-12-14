@@ -4,6 +4,30 @@ import { render } from './protocol.ts'
 
 export function failureResponse(error: unknown, event: H3Event) {
   const status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
+  if (
+    event.url.pathname === '/settings/rename' &&
+    event.req.headers.get('accept')?.includes('text/html')
+  ) {
+    const reason =
+      status === 403
+        ? 'Sign in again to manage your devices.'
+        : status === 400
+          ? 'Enter a name with 1 to 80 visible characters.'
+          : status === 404
+            ? 'This device is no longer listed.'
+            : 'Please try again shortly.'
+    return render(
+      String(
+        <section class="sheet">
+          <h1>Couldn’t rename this device</h1>
+          <p>{reason}</p>
+          <a href="/settings/clients">Return to devices</a>
+        </section>,
+      ),
+      '',
+      status,
+    )
+  }
   const message =
     status === 404
       ? 'Page not found'

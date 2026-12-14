@@ -60,6 +60,7 @@ const repository = async () => async (op: string, args: any) => {
   db.set('ios-refresh:test-grant', { did })
   const origin = `https://127.0.0.1:${port}`
   const app = testApp(db, origin, { getRemote: repository })
+  let expiredRename = true
   createServer(tls, async (req, res) => {
     const url = new URL(req.url!, origin)
     if (url.pathname === '/') url.pathname = '/connect'
@@ -141,13 +142,15 @@ const repository = async () => async (op: string, args: any) => {
     }
     const chunks = []
     for await (const part of req) chunks.push(part)
+    const expire = route === 'POST /settings/rename' && expiredRename
+    if (expire) expiredRename = false
     const response = await app.request(url.href, {
       method: req.method,
       headers: {
         ...Object.fromEntries(
           Object.entries(req.headers).map(([name, value]) => [name, String(value)]),
         ),
-        cookie,
+        cookie: expire ? '' : cookie,
       },
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     })
