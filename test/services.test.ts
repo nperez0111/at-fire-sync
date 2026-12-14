@@ -63,6 +63,19 @@ test('Zen Sync from preferences opens connect without forwarding URL credentials
   assert.equal((await app.request('/?service=sync')).status, 200)
 })
 
+test('Zen Connect another device opens pairing without forwarding account hints', async () => {
+  const { app, db } = fixture()
+  const start = await app.request(
+    '/connect_another_device?context=oauth_webchannel_v1&entrypoint=preferences&service=sync&uid=unused&email=unused%40at.invalid',
+  )
+  assert.equal(start.status, 303)
+  assert.equal(start.headers.get('location'), '/pair')
+  assert.match(await (await app.request('/pair')).text(), /action="\/login"/)
+  testDevice(db, origin, did, kid)()
+  const pairing = await app.request('/pair', { headers: { cookie: browserCookie(db, did) } })
+  assert.match(await pairing.text(), /id="qr-screen"/)
+})
+
 test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {
   const { signed, app, db } = fixture()
   const cookie = browserCookie(db, did)
