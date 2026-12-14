@@ -134,22 +134,6 @@ test('neither a matching snapshot nor a local link can replace a missing marker'
   }
 })
 
-test('verified re-login upgrades a legacy link without rotating its secret', async () => {
-  const { call, records } = provider()
-  const local = instance(call)
-  await local.login()
-  const { generation, ...legacy } = local.link()
-  const marker = records.get('generation')!
-  assert.equal(generation, marker.value.digest)
-  local.db.set('link:' + did, legacy)
-  records.delete('generation')
-  await assert.rejects(local.login(), { status: 409 })
-  assert.deepEqual(local.link(), legacy)
-  records.set('generation', marker)
-  await local.login()
-  assert.deepEqual(local.link(), { ...legacy, generation })
-})
-
 test('first login reconciles a lost marker response in an empty Space', async () => {
   const { call } = provider(true)
   const local = instance(async (op, data, missing) => {

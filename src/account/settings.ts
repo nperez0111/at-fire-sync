@@ -45,7 +45,6 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       did,
       change,
       linked: !!binding,
-      reconnect: !!binding && !link.generation,
       status,
       clientsFirst: path === '/settings/clients',
     }),

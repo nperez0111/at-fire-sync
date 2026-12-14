@@ -11,7 +11,7 @@ import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { connectAccount } from '../ui/connect.tsx'
 import { syncUsername } from './handle.ts'
-import { generationDigest, verifyGeneration } from '../space/generation.ts'
+import { verifyGeneration } from '../space/generation.ts'
 
 function authenticated({ did, req, origin }: Context) {
   check(did && req.headers.origin === origin, 403)
@@ -48,9 +48,6 @@ export function finishLogin(context: RequestContext) {
       // Keep local issuance synchronous from this check through browser unlock.
       check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
       const active = old ?? createLink(db, did, origin, kid, proof)
-      // Legacy links retain only hash(proof). Upgrade after proof verification without rotating grants.
-      if (old && !old.generation)
-        db.set('link:' + did, { ...old, generation: generationDigest(did, kid, proof) })
       const authorization = { did, binding: hash(active.secret), challenge, jwe }
       const result = flow.ios
         ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })

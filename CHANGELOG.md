@@ -19,13 +19,6 @@
 - [Self-host](docs/self-hosting.md) the account and Sync endpoints on one
   HTTPS origin. Snapshot uploads reuse unchanged chunks.
 
-### Upgrade notes
-
-- Persistent databases require `DB_KEY_FILE`. Keep your existing keys.
-- Earlier installations need one verified Firefox sign-in per account to
-  bind the local link to the Space generation. Use the existing recovery
-  key. Other device grants are preserved. Do not reset Sync to reconnect.
-
 ### Known limits
 
 - [Client verification](docs/guide.md#compatibility-and-limits) varies by
