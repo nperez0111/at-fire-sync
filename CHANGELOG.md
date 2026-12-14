@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## [0.1.0](https://github.com/nperez0111/at-fire-sync/releases/tag/v0.1.0) — 2026-12-14
 
 ### Added
 
-- Connect Firefox’s built-in Sync to an AT account with a personal Space.
+- Connect Firefox’s built-in Sync to an Atmosphere account with a personal Space.
   Choose what to sync in Firefox and use the same recovery key on each device.
 - Unlock an encrypted recovery-key backup with a compatible passkey, or
   use the saved key directly. Pair a phone by QR code or sign in manually.
@@ -13,7 +13,7 @@
 - Delete the local account after fresh authorization. Keep the Space by
   default, or explicitly erase Sync data and passkey backups too.
 - [Recover on another installation](docs/portability.md) with the same
-  AT account, Space and saved recovery key.
+  Atmosphere account, Space and saved recovery key.
 - Reset Sync after losing access to the key. **Reset deletes synced records
   and passkey backups.** [Back up local data first](docs/guide.md#lost-your-recovery-key).
 - [Self-host](docs/self-hosting.md) the account and Sync endpoints on one
