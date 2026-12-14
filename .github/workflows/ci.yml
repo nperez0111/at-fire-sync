@@ -99,3 +99,35 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/docker-build.yml
+
+  deploy:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Trigger Portainer redeployment
+        env:
+          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+        run: |
+          : "${PORTAINER_WEBHOOK_URL:?Missing PORTAINER_WEBHOOK_URL}"
+          status=$(curl --silent --globoff --proto '=https' --max-time 120 \
+            --request POST --output /dev/null --write-out '%{http_code}' \
+            "$PORTAINER_WEBHOOK_URL") || status=000
+          if [[ $status != 2?? ]]; then
+            echo "::error::Portainer webhook failed (HTTP $status)"
+            exit 1
+          fi
+      - name: Verify service health
+        shell: bash
+        run: |
+          for attempt in {1..18}; do
+            sleep 5
+            if curl --silent --fail --max-time 5 https://at-fire-sync.nickthesick.com/health |
+              jq -e '.ok == true' >/dev/null 2>&1; then
+              exit 0
+            fi
+          done
+          echo "::error::Service did not become healthy"
+          exit 1
