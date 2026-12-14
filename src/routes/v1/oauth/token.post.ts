@@ -1,5 +1,5 @@
 import { handler } from '../../../http/handler.ts'
-import { desktopSession } from '../../../firefox/api.ts'
+import { desktopSession } from '../../../firefox/auth.ts'
 import { desktopToken } from '../../../firefox/desktop.ts'
 import { mobileToken } from '../../../firefox/mobile-grants.ts'
 

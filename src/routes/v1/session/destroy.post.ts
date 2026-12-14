@@ -1,15 +1,9 @@
 import { handler } from '../../../http/handler.ts'
-import { removeDevice } from '../../../account/registry.ts'
-import { requireSession } from '../../../firefox/api.ts'
-import { deviceId } from '../../../firefox/devices.ts'
-import { revoke } from '../../../firefox/mobile-grants.ts'
+import { revokeSession } from '../../../firefox/registry.ts'
+import { requireSession } from '../../../firefox/auth.ts'
 
-export default handler(async (ctx) => {
+export default handler((ctx) => {
   const { id, did, grant } = requireSession(ctx)
-  if (grant) revoke(ctx.db, id, grant)
-  else {
-    removeDevice(ctx.db, did, deviceId(id))
-    ctx.db.del('session:' + id)
-  }
+  revokeSession(ctx.db, did, id, !!grant)
   return {}
 })

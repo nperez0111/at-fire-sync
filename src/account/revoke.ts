@@ -1,3 +1,4 @@
+import { grantKey, nativeKey } from '../firefox/grants.ts'
 import { hash } from '../core/crypto.ts'
 import { type Store } from '../core/store.ts'
 import { profile } from '../firefox/identity.ts'
@@ -44,8 +45,8 @@ export function revokeAccount(db: Store, did: string, pending: boolean) {
       const grant = key.startsWith('hawk-grant:')
         ? value
         : key.startsWith('ios-session:')
-          ? 'ios-refresh:' + value
-          : (key.startsWith('ios-access:') ? 'ios-refresh:' : 'session:') + value?.id
+          ? nativeKey(value)
+          : grantKey(value?.id, key.startsWith('ios-access:'))
       if (grants.has(grant)) db.del(key)
     }
     for (const browser of browsers)

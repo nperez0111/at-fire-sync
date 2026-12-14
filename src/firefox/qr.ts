@@ -1,3 +1,4 @@
+import { nativeKey } from './grants.ts'
 import { render } from '../http/render.ts'
 import { syncUsername } from '../account/settings.ts'
 import { check } from '../core/validation.ts'
@@ -182,6 +183,6 @@ export function pairingTransfer(context: Context) {
   const session = db.get('pair-transfer:' + hash(receipt))
   check(session, 410)
   const id = db.get('ios-session:' + session)
-  const grant = 'ios-refresh:' + id
+  const grant = nativeKey(id)
   return { synced: !!(id && db.get(grant) && db.get('activity:' + grant)) }
 }

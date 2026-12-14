@@ -4,7 +4,8 @@ import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { browserCookie, result as responseBody, testApp, testDevice } from './app.ts'
 import { open, personal } from '../src/storage/spaces.ts'
-import { credential, type issueForDevice } from '../src/firefox/tokens.ts'
+import { createLink } from '../src/firefox/link.ts'
+import { credential, issueForDevice } from '../src/firefox/tokens.ts'
 import { Failure } from '../src/core/validation.ts'
 import { hash, mac, random, sessionKeys } from '../src/core/crypto.ts'
 import { now } from '../src/core/time.ts'
@@ -139,6 +140,23 @@ test('Zen Connect another device opens pairing without forwarding account hints'
   testDevice(db, origin, did, kid)()
   const pairing = await app.request('/pair', { headers: { cookie: browserCookie(db, did) } })
   assert.match(await pairing.text(), /id="qr-screen"/)
+})
+
+test('desktop sign-out invalidates Hawk credentials even without the device index', async () => {
+  const { db, app, signed } = fixture()
+  const id = random()
+  const grant = 'session:' + hash(id)
+  const link = createLink(db, did, origin, kid, hash('proof'))
+  db.set(grant, { did, binding: hash(link.secret) })
+  const request = signed(issueForDevice({ db, origin }, link, grant))
+  await request('/info/collections').run()
+  const response = await app.request('/v1/session/destroy', {
+    method: 'POST',
+    headers: { authorization: 'Bearer fxs_' + id },
+    body: '{}',
+  })
+  assert.equal(response.status, 200)
+  await assert.rejects(request('/info/collections').run(), { status: 401 })
 })
 
 test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {

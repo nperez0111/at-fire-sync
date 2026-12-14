@@ -1,12 +1,8 @@
-import { deviceLifetime } from '../account/registry.ts'
-import { hash } from '../core/crypto.ts'
+import { trackGrant } from './registry.ts'
+import { deviceId } from './grants.ts'
 import { check } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { desktopClient, iosClient, androidClient } from './identity.ts'
-
-export function deviceId(id: string) {
-  return hash(id).slice(0, 32)
-}
 
 export function attachedClients(
   { db }: Context,
@@ -74,11 +70,7 @@ export function updateDevice({ db, body }: Context, did: string, id: string, mob
   device.pushEndpointExpired = false
   device.lastAccessTime = Date.now()
   devices[current] = device
-  db.set(
-    'device-grant:' + did + ':' + current,
-    (mobile ? 'ios-refresh:' : 'session:') + id,
-    deviceLifetime,
-  )
+  trackGrant(db, did, id, mobile)
   db.set(key, devices)
   return device
 }

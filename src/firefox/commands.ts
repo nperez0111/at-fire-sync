@@ -1,10 +1,9 @@
-import { deviceGrant } from '../account/registry.ts'
+import { deviceGrant } from './registry.ts'
 import { check } from '../core/validation.ts'
-import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
-import { requireDevice } from './api.ts'
+import { requireDevice } from './auth.ts'
 import { commandPrefix } from './command-keys.ts'
-import { deviceId } from './devices.ts'
+import { deviceId, linked } from './grants.ts'
 
 // FxA pushbox caps TTLs at 28 days. Keep a bounded replay window as well:
 // polls aren't acknowledgments, so successful delivery doesn't remove a message.
@@ -36,8 +35,7 @@ export function invokeCommand(ctx: Context) {
   if (!recipient) return deviceError(123)
   const grantKey = deviceGrant(db, did, target)
   const grant = grantKey && db.get(grantKey)
-  if (grant?.did !== did || grant.binding !== hash(db.get('link:' + did).secret))
-    return deviceError(123)
+  if (grant?.did !== did || !linked(db, grant)) return deviceError(123)
   if (!Object.hasOwn(recipient.availableCommands ?? {}, command)) return deviceError(157)
 
   const sender = deviceId(id)

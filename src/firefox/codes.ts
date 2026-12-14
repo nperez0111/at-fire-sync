@@ -1,8 +1,9 @@
-import { deviceLifetime, trackGrant } from '../account/registry.ts'
+import { deviceLifetime, trackGrant } from './registry.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { type Store } from '../core/store.ts'
 import { profile } from './identity.ts'
 
+import { desktopKey } from './grants.ts'
 type Authorization = { did: string; binding: string; challenge: string; jwe: string }
 
 // Native login needs a WebChannel session even when only profile and oldsync were requested.
@@ -21,8 +22,8 @@ export function desktopCode(db: Store, { did, binding, challenge, jwe }: Authori
     code = random()
   const keys = sessionKeys(token)
   const id = hash(keys.id)
-  db.set('session:' + id, { did, binding, key: keys.key.toString('hex') }, deviceLifetime)
-  trackGrant(db, did, 'session:' + id)
+  db.set(desktopKey(id), { did, binding, key: keys.key.toString('hex') }, deviceLifetime)
+  trackGrant(db, did, id, false)
   db.set('code:' + hash(code), { id, challenge, jwe }, 120)
   db.set('uid:' + profile(did).uid, true)
   return { sessionToken: token, code }

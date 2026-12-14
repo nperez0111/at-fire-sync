@@ -1,5 +1,5 @@
 import { handler } from '../../../http/handler.ts'
-import { requireSession } from '../../../firefox/api.ts'
+import { requireSession } from '../../../firefox/auth.ts'
 import { attachedClients } from '../../../firefox/devices.ts'
 
 export default handler(async (ctx) => {

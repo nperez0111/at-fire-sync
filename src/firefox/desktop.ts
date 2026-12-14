@@ -1,11 +1,11 @@
-import { deviceLifetime } from '../account/registry.ts'
+import { renewGrant, deviceLifetime } from './registry.ts'
 import { check } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { hawk } from '../core/hawk.ts'
 import { type Context } from '../http/context.ts'
 import { type Store } from '../core/store.ts'
 import { desktopClient, syncScope as sync } from './identity.ts'
-import { deviceId } from './devices.ts'
+import { desktopKey, linked, type DesktopGrant } from './grants.ts'
 
 export function authenticateSession({ req, db, origin, body }: Context) {
   const typed = /^Bearer fxs_([0-9a-f]{64})$/.exec(req.headers.authorization || '')
@@ -18,26 +18,25 @@ export function authenticateSession({ req, db, origin, body }: Context) {
           body,
           db,
           (raw) => {
-            const key = db.get('session:' + hash(raw))?.key
+            const key = db.get(desktopKey(hash(raw)))?.key
             check(key, 401)
             return Buffer.from(key, 'hex')
           },
           true,
         ),
   )
-  const session = db.get('session:' + id)
-  check(session && session.binding === hash(db.get('link:' + session.did).secret), 401)
+  const session: DesktopGrant | undefined = db.get(desktopKey(id))
+  check(session && linked(db, session), 401)
   // ESR uses Hawk; newer clients reuse its public identifier as a bearer token.
   // Never allow switching schemes after the first authenticated request.
   const scheme = typed ? 'bearer' : 'hawk'
   if (!session.scheme) {
     session.scheme = scheme
     if (typed) delete session.key
-    db.set('session:' + id, session, deviceLifetime)
+    db.set(desktopKey(id), session, deviceLifetime)
   }
   check(session.scheme === scheme, 401)
-  db.renew('session:' + id, deviceLifetime)
-  db.renew('device-grant:' + session.did + ':' + deviceId(id), deviceLifetime)
+  renewGrant(db, session.did, id, false)
   return { id, user: session.did }
 }
 

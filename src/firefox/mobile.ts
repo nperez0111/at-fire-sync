@@ -1,9 +1,8 @@
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
-import { linked, revoke } from './mobile-grants.ts'
-
-type Grant = Parameters<typeof revoke>[2]
+import { linked, nativeKey, type NativeGrant } from './grants.ts'
+import { revokeSession } from './registry.ts'
 
 export function bearerId({ req }: Context) {
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '')
@@ -16,7 +15,7 @@ export function mobileSession({ db, req }: Context) {
   const sessionId = hash(typed[1])
   const id: string | undefined = db.get('ios-session:' + sessionId)
   if (!id) return
-  const grant: Grant | undefined = db.get('ios-refresh:' + id)
+  const grant: NativeGrant | undefined = db.get(nativeKey(id))
   check(grant?.sessionId === sessionId && linked(db, grant), 401)
   return { id, grant, did: grant.did }
 }
@@ -25,7 +24,7 @@ export function mobileSession({ db, req }: Context) {
 export function mobileRefresh(context: Context) {
   const id = bearerId(context)
   if (!id) return
-  const grant: Grant | undefined = context.db.get('ios-refresh:' + id)
+  const grant: NativeGrant | undefined = context.db.get(nativeKey(id))
   if (!grant) return
   check(linked(context.db, grant), 401)
   return { id, grant, did: grant.did }
@@ -36,8 +35,8 @@ export function destroyToken({ db, body }: Context, includeDesktop: boolean) {
   const { token, refresh_token } = JSON.parse(body)
   if (typeof refresh_token === 'string') {
     const id = hash(refresh_token)
-    const grant = db.get('ios-refresh:' + id)
-    if (grant) revoke(db, id, grant)
+    const grant = db.get(nativeKey(id))
+    if (grant) revokeSession(db, grant.did, id, true)
   } else if (typeof token === 'string') {
     const id = hash(token)
     const key = 'ios-access:' + id

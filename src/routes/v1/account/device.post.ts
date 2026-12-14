@@ -1,5 +1,5 @@
 import { handler } from '../../../http/handler.ts'
-import { requireDevice } from '../../../firefox/api.ts'
+import { requireDevice } from '../../../firefox/auth.ts'
 import { updateDevice } from '../../../firefox/devices.ts'
 
 export default handler(async (ctx) => {

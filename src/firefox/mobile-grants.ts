@@ -1,18 +1,12 @@
-import { deviceLifetime, removeDevice, trackGrant } from '../account/registry.ts'
+import { renewGrant, deviceLifetime, trackGrant } from './registry.ts'
 import { check } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { type Store } from '../core/store.ts'
 import { profile, iosClient, isNativeClient } from './identity.ts'
 import { sessionScope } from './native.ts'
-import { deviceId } from './devices.ts'
 
-type Grant = { clientId?: string; did: string; binding: string; scope: string; sessionId?: string }
+import { linked, nativeKey, type NativeGrant } from './grants.ts'
 export const lifetime = deviceLifetime
-
-export function linked(db: Store, grant?: Grant) {
-  const link = grant && db.get('link:' + grant.did)
-  return link && grant && hash(link.secret) === grant.binding ? link : undefined
-}
 
 function access(db: Store, id: string, scope: string, ttl = 3600) {
   check(Number.isSafeInteger(ttl) && ttl > 0)
@@ -20,12 +14,6 @@ function access(db: Store, id: string, scope: string, ttl = 3600) {
   const access_token = random()
   db.set('ios-access:' + hash(access_token), { id, scope: scope.split(' ') }, expires_in)
   return { access_token, token_type: 'bearer', expires_in, scope }
-}
-
-export function revoke(db: Store, id: string, grant: Grant) {
-  db.del('ios-refresh:' + id)
-  if (grant.sessionId) db.del('ios-session:' + grant.sessionId)
-  removeDevice(db, grant.did, deviceId(id))
 }
 
 function exchange(db: Store, data: Record<string, unknown>) {
@@ -50,12 +38,8 @@ function exchange(db: Store, data: Record<string, unknown>) {
     code.sessionToken ?? (scope.split(' ').includes(sessionScope) ? random() : undefined)
   const sessionId = session_token && hash(sessionKeys(session_token).id)
   if (sessionId) db.set('ios-session:' + sessionId, id, lifetime)
-  db.set(
-    'ios-refresh:' + id,
-    { did, binding, scope, sessionId, clientId: data.client_id },
-    lifetime,
-  )
-  trackGrant(db, did, 'ios-refresh:' + id)
+  db.set(nativeKey(id), { did, binding, scope, sessionId, clientId: data.client_id }, lifetime)
+  trackGrant(db, did, id, true)
   db.set('uid:' + profile(did).uid, true)
   return { ...access(db, id, scope), refresh_token, session_token, keys_jwe: jwe }
 }
@@ -66,14 +50,12 @@ export function mobileToken(db: Store, body: string) {
   if (data.grant_type === 'authorization_code') return exchange(db, data)
   check(data.grant_type === 'refresh_token' && typeof data.refresh_token === 'string')
   const id = hash(data.refresh_token)
-  const grant: Grant | undefined = db.get('ios-refresh:' + id)
+  const grant: NativeGrant | undefined = db.get(nativeKey(id))
   check(grant && (grant.clientId ?? iosClient) === data.client_id && linked(db, grant), 401)
   const scope = data.scope === undefined ? grant.scope : data.scope
   const allowed = grant.scope.split(' ')
   check(typeof scope === 'string' && scope.split(' ').every((s) => s && allowed.includes(s)), 403)
   const token = access(db, id, scope, data.ttl)
-  db.renew('ios-refresh:' + id, lifetime)
-  if (grant.sessionId) db.renew('ios-session:' + grant.sessionId, lifetime)
-  db.renew('device-grant:' + grant.did + ':' + deviceId(id), lifetime)
+  renewGrant(db, grant.did, id, true, grant.sessionId)
   return token
 }

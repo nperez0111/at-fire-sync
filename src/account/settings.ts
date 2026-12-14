@@ -5,7 +5,7 @@ import { type Context } from '../http/context.ts'
 import { login } from '../ui/site.tsx'
 import { dashboard } from '../ui/settings.tsx'
 import type { Device } from '../ui/devices.tsx'
-import { deviceGrant, removeDevice, managedDevices } from './registry.ts'
+import { deviceGrant, revokeDevice, managedDevices } from '../firefox/registry.ts'
 import { onboarding } from './onboarding.ts'
 export { displayName, syncUsername } from './handle.ts'
 
@@ -110,13 +110,7 @@ export function renameDevice(context: Context) {
 export function disconnectDevice(context: Context) {
   const { db } = context
   const { did, id, notice } = selectedDevice(context, true)
-  const key = deviceGrant(db, did, id)
-  const grant = key && db.get(key)
-  if (key && grant?.did === did) {
-    if (grant.sessionId) db.del('ios-session:' + grant.sessionId)
-    db.del(key)
-  }
-  removeDevice(db, did, id)
+  revokeDevice(db, did, id)
   notice(true)
   return clientsRedirect()
 }
