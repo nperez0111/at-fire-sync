@@ -44,4 +44,33 @@ for (const path of ['/v1/profile', '/v1/account/devices', '/1.5/123/storage/book
 }
 await get('/sync-status', 403)
 await get('/not-an-endpoint', 404)
+const cards = new Set()
+for (const path of [
+  '/',
+  '/setup',
+  '/setup/ios',
+  '/setup/android',
+  '/privacy',
+  '/signin',
+  '/connect',
+  '/pair',
+  '/settings',
+  '/settings/clients',
+  '/settings/recovery',
+  '/reset',
+  '/settings/delete',
+]) {
+  const page = await (await get(path)).text()
+  const src = page.match(/property="og:image" content="([^"]+)"/)?.[1]
+  assert.ok(src, `No preview for ${path}`)
+  const url = new URL(src)
+  assert.equal(url.origin, process.env.ORIGIN)
+  assert.ok(!cards.has(src), `Duplicate preview for ${path}`)
+  cards.add(src)
+  const png = await get(url.pathname)
+  assert.match(png.headers.get('content-type'), /image\/png/)
+  const bytes = Buffer.from(await png.arrayBuffer())
+  assert.equal(bytes.readUInt32BE(16), 1200, src)
+  assert.equal(bytes.readUInt32BE(20), 630, src)
+}
 console.log('Production routing, assets and authentication smoke checks passed.')

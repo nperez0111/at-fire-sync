@@ -1,5 +1,5 @@
 import { keys } from '../core/keys.ts'
-import { render } from '../http/render.ts'
+import { renderPage } from '../http/render.ts'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
@@ -11,7 +11,7 @@ import { onboarding } from './onboarding.ts'
 
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
-  if (!did || !browser) return render(login(path), 'picker')
+  if (!did || !browser) return renderPage(context, path, login(path), 'picker')
   const start = performance.now()
   const noticeKey = keys.settingsNotice(browser)
   const name = db.get(keys.display(did)) || 'Your Firefox Sync'
@@ -38,7 +38,9 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
     .sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
   const status = db.get(keys.syncStatus(did)) || {}
   const loaded = performance.now()
-  const response = render(
+  const response = renderPage(
+    context,
+    path,
     dashboard({
       welcome,
       devices,

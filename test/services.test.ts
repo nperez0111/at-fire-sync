@@ -114,7 +114,12 @@ test('only public guides share compressed HTML, independent of browser and query
     assert.ok(text.includes(`rel="canonical" href="${origin}${path}"`))
     const device = path.split('/')[2]
     const image =
-      origin + (path.startsWith('/setup') ? `/setup-${device || 'guide'}.png` : '/night-flight.png')
+      origin +
+      (path === '/'
+        ? '/night-flight.png'
+        : path === '/privacy'
+          ? '/og/privacy.png'
+          : `/setup-${device || 'guide'}.png`)
     if (device) {
       const platform = device === 'ios' ? 'iOS' : 'Android'
       assert.ok(
@@ -132,6 +137,45 @@ test('only public guides share compressed HTML, independent of browser and query
   assert.equal(account.headers.get('content-encoding'), null)
   assert.equal(account.headers.get('cache-control'), 'no-store')
   db.db.close()
+})
+
+test('social cards are purpose-specific and reveal no private request or account data', async () => {
+  const { app, db } = fixture()
+  testDevice(db, origin, did, kid)
+  const cookie = browserCookie(db, did)
+  try {
+    for (const [path, name, canonical = path] of [
+      ['/signin', 'signin'],
+      ['/signup', 'signin', '/signin'],
+      ['/oauth', 'signin', '/signin'],
+      ['/authorization', 'signin', '/signin'],
+      ['/connect', 'connect'],
+      ['/pair', 'pair'],
+      ['/pair/supp', 'pair', '/pair'],
+      ['/settings', 'settings'],
+      ['/settings/clients', 'devices'],
+      ['/settings/recovery', 'recovery'],
+      ['/reset', 'reset'],
+      ['/settings/delete', 'delete'],
+    ]) {
+      const readHead = async (session: string) => {
+        const response = await app.request(path + '?state=private-state', {
+          headers: { cookie: session },
+        })
+        assert.equal(response.status, 200, path)
+        const head = (await response.text()).split('</head>')[0]
+        assert.doesNotMatch(head, /private-state|did:plc:/)
+        assert.ok(head.includes(`property="og:url" content="${origin}${canonical}"`), path)
+        assert.ok(head.includes('noindex,nofollow'))
+        for (const tag of ['og:image', 'twitter:image'])
+          assert.ok(head.includes(`"${tag}" content="${origin}/og/${name}.png"`), path)
+        return head.match(/<meta (?:property="og:|name="twitter:)[^>]+>/g)
+      }
+      assert.deepEqual(await readHead(''), await readHead(cookie), path)
+    }
+  } finally {
+    db.db.close()
+  }
 })
 
 test('Zen Sync from preferences opens connect without forwarding URL credentials', async () => {

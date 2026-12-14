@@ -14,4 +14,5 @@ dist/
 coverage/
 public/night-flight.png
 public/setup-*.png
+public/og/
 public/site.css

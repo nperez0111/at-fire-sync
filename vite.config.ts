@@ -6,8 +6,11 @@ import { readdirSync, readFileSync } from 'node:fs'
 const typeahead = '@substrate-system/actor-typeahead'
 // Only public, build-time files get immutable URLs. Account HTML stays private.
 const digest = createHash('sha256')
-for (const name of readdirSync('public').sort()) {
-  digest.update(name).update(readFileSync(`public/${name}`))
+const files = readdirSync('public', { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => `${entry.parentPath}/${entry.name}`)
+for (const name of files.sort()) {
+  digest.update(name).update(readFileSync(name))
 }
 const baseURL = `/static/${digest.digest('hex').slice(0, 16)}`
 

@@ -4,7 +4,7 @@ import type { RequestContext } from '../http/context.ts'
 import { resetCallback } from './reset.ts'
 import { authorization, currentLogin } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
-import { render } from '../http/render.ts'
+import { render, renderPage } from '../http/render.ts'
 import { ResetFailure } from '../http/errors.tsx'
 import { login } from '../ui/site.tsx'
 import { check, Failure } from '../core/validation.ts'
@@ -90,7 +90,13 @@ function preflightError(flow: 'mobile' | 'pair' | 'signin', denied: boolean) {
   )
 }
 
-export function nativeLogin(params: URLSearchParams) {
+export function nativeLogin(ctx: RequestContext) {
+  const params = ctx.url.searchParams
   nativeRequest(params)
-  return render(login(undefined, Buffer.from(params.toString()).toString('base64url')), 'picker')
+  return renderPage(
+    ctx,
+    '/signin',
+    login(undefined, Buffer.from(params.toString()).toString('base64url')),
+    'picker',
+  )
 }

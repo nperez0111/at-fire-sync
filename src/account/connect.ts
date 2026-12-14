@@ -10,7 +10,7 @@ import { base64url32, keyId, profile } from '../firefox/identity.ts'
 import { desktopCode, nativeCode } from '../firefox/codes.ts'
 import { sessionKey } from './session-key.ts'
 import { checkPage, pageBinding } from './page-binding.ts'
-import { render } from '../http/render.ts'
+import { render, renderPage } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { connectAccount } from '../ui/connect.tsx'
 import { syncUsername } from './handle.ts'
@@ -85,7 +85,7 @@ export function finishLogin(context: RequestContext) {
 
 export async function connectPage(context: RequestContext) {
   const { db, did, browser } = context
-  if (!did || !browser) return render(login(), 'picker')
+  if (!did || !browser) return renderPage(context, '/connect', login(), 'picker')
   if (db.get(keys.resetPending(did)))
     return new Response(null, { status: 303, headers: { location: '/reset' } })
   const hint = !!db.get(keys.link(did)) || db.get(keys.existing(did))
@@ -119,7 +119,9 @@ export async function connectPage(context: RequestContext) {
       db.set(slot, draftKey, browserLifetime)
     }
   }
-  return render(
+  return renderPage(
+    context,
+    '/connect',
     connectAccount(
       username,
       linked,

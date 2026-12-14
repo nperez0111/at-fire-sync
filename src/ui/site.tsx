@@ -1,6 +1,7 @@
 import { raw } from 'hono/html'
 import { Home, Arrow, repository } from './home.tsx'
 import { asset } from './assets.ts'
+import { preview, type PagePath } from './previews.ts'
 
 function Brand() {
   return (
@@ -10,36 +11,12 @@ function Brand() {
     </>
   )
 }
-const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
-const siteDescription =
-  'Sync Firefox bookmarks, tabs, history and passwords through your own AT Protocol Space. AT Fire Sync is open source and you can host it yourself.'
-
-type PageProps = { origin: string; path: string; dashboard: boolean }
+type PageProps = { origin: string; path: PagePath | ''; dashboard: boolean }
 
 function Head({ origin, path, dashboard }: PageProps) {
   const home = path === '/'
-  const platform = path === '/setup/ios' ? 'iOS' : path === '/setup/android' ? 'Android' : ''
-  const guide = path === '/setup' || platform !== ''
-  const guideTitle = platform ? `Set up Firefox Sync on ${platform}` : 'Set up Firefox Sync'
-  const description = guide
-    ? 'Follow the pictures to connect Firefox to AT Fire Sync on your computer, iPhone, iPad or Android device. Get help if you get stuck.'
-    : siteDescription
-  const image =
-    origin + (guide ? `/setup-${platform.toLowerCase() || 'guide'}.png` : '/night-flight.png')
-  const imageAlt = platform
-    ? guideTitle
-    : guide
-      ? 'AT Fire Sync setup guide for Firefox on desktop, iPhone, iPad and Android.'
-      : 'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
-  const label = home
-    ? title
-    : guide
-      ? `${guideTitle} | AT Fire Sync`
-      : path === '/privacy'
-        ? 'Privacy | AT Fire Sync'
-        : dashboard
-          ? 'Account & devices | AT Fire Sync'
-          : 'Connect | AT Fire Sync'
+  const { label, description, imageAlt, image: file, indexable } = preview(path)
+  const image = origin + file
   return (
     <head>
       <meta charset="utf-8" />
@@ -63,26 +40,31 @@ function Head({ origin, path, dashboard }: PageProps) {
       <link rel="preload" href={asset('mark.svg')} as="image" />
       <script src={asset('theme.js')}></script>
       <meta name="description" content={description} />
-      {path ? (
+      {path && (
         <>
           <link rel="canonical" href={origin + path} />
           <meta property="og:url" content={origin + path} />
         </>
-      ) : (
-        <meta name="robots" content="noindex,nofollow" />
       )}
-      <meta property="og:type" content="website" />
-      <meta property="og:site_name" content="AT Fire Sync" />
-      <meta property="og:title" content={label} />
-      <meta property="og:description" content={description} />
-      <meta property="og:image" content={image} />
-      <meta property="og:image:type" content="image/png" />
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={imageAlt} />
-      <meta name="twitter:card" content="summary_large_image" />
-      <meta name="twitter:image" content={image} />
-      <meta name="twitter:image:alt" content={imageAlt} />
+      {!indexable && <meta name="robots" content="noindex,nofollow" />}
+      {path && (
+        <>
+          <meta property="og:type" content="website" />
+          <meta property="og:site_name" content="AT Fire Sync" />
+          <meta property="og:title" content={label} />
+          <meta property="og:description" content={description} />
+          <meta property="og:image" content={image} />
+          <meta property="og:image:type" content="image/png" />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content={imageAlt} />
+          <meta name="twitter:card" content="summary_large_image" />
+          <meta name="twitter:title" content={label} />
+          <meta name="twitter:description" content={description} />
+          <meta name="twitter:image" content={image} />
+          <meta name="twitter:image:alt" content={imageAlt} />
+        </>
+      )}
       <link rel="icon" href={asset('mark.svg')} type="image/svg+xml" />
       <script type="module" src={asset('setup.js')}></script>
     </head>
@@ -186,6 +168,19 @@ export function page(
 
 export function home() {
   return String(<Home />)
+}
+
+export function accountIntro(path: '/reset' | '/settings/delete' | '/settings/recovery') {
+  const { title, description } = preview(path)
+  return String(
+    <section class="sheet">
+      <h1>{title}</h1>
+      <p>{description}</p>
+      <a class="pill primary" href="/settings">
+        Sign in to manage your account <Arrow />
+      </a>
+    </section>,
+  )
 }
 
 export function login(target?: '/pair' | '/settings' | '/settings/clients', mobile?: string) {

@@ -1,6 +1,6 @@
 import { keys } from '../core/keys.ts'
 import * as v from 'valibot'
-import { render } from '../http/render.ts'
+import { renderPage } from '../http/render.ts'
 import { syncUsername } from './handle.ts'
 import { check, parse } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
@@ -105,9 +105,14 @@ function ownedChannel(context: Context) {
 
 export async function pairingPage(context: Context) {
   const { db, did } = context
-  if (!did) return render(login('/pair'), 'picker')
-  if (!db.get(keys.link(did))) return render(setupFirst)
-  return render(screen(false, await syncUsername(context, did), pageBinding(context)), 'key')
+  if (!did) return renderPage(context, '/pair', login('/pair'), 'picker')
+  if (!db.get(keys.link(did))) return renderPage(context, '/pair', setupFirst)
+  return renderPage(
+    context,
+    '/pair',
+    screen(false, await syncUsername(context, did), pageBinding(context)),
+    'key',
+  )
 }
 
 export function joinPairing(context: Context) {

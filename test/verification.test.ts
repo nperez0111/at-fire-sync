@@ -16,7 +16,9 @@ test('verify saved backup offline against the linked account without revealing t
   const { kid, proof } = await derive(['', prefix.slice(0, -1), secret])
   const link = createLink(db, did, origin, kid, proof)
   const path = '/settings/recovery'
-  expect((await app.request(path)).status).toBe(403)
+  const intro = await (await app.request(path)).text()
+  expect(intro).toContain('Sign in to manage your account')
+  expect(intro).not.toMatch(/data-checksum|data-account-binding|verify\.js/)
   const page = await (
     await app.request(path, { headers: { cookie: browserCookie(db, did) } })
   ).text()

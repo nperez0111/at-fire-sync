@@ -1,5 +1,5 @@
 import { handler } from '../../http/handler.ts'
-import { render } from '../../http/render.ts'
+import { renderPage } from '../../http/render.ts'
 import { screen } from '../../ui/pair.tsx'
 
-export default handler(() => render(screen(true), 'key'))
+export default handler((ctx) => renderPage(ctx, '/pair', screen(true), 'key'))

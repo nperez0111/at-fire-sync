@@ -1,5 +1,5 @@
 import { Renderer } from '@takumi-rs/core'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 
 // Recompose the homepage illustration for the much wider social preview.
 const flight = await readFile('public/flight.svg', 'utf8')
@@ -25,7 +25,7 @@ const backdrop = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="6
   </g>
   <use href="#fox" transform="translate(108 117) scale(.5)"/>`
 
-const sky = `${backdrop}
+const flightScene = `${backdrop}
   <g fill="#b3c9ff">
     <circle cx="540" cy="115" r="4"/><circle cx="714" cy="170" r="3"/>
     <circle cx="1150" cy="218" r="4"/><circle cx="1060" cy="414" r="5"/>
@@ -34,11 +34,11 @@ const sky = `${backdrop}
   <g color="#ff985c"><use href="#spark" transform="translate(671 101) scale(1.7)"/><use href="#spark" transform="translate(1100 338) scale(1.6)"/></g>
   <g color="#b4caff"><use href="#spark" x="673" y="207"/><use href="#spark" x="1080" y="89"/><use href="#spark" x="620" y="476"/></g>
   <path d="M731 341 C405 561 896 475 1190 189 S1001 62 886 135" stroke="#afc7ff" stroke-width="2.5" stroke-dasharray="6 10" fill="none" opacity=".74"/>
-  <use href="#astronaut" transform="translate(955 206) rotate(16) scale(1.33)"/>
-</svg>`
+  <use href="#astronaut" transform="translate(955 206) rotate(16) scale(1.33)"/>`
+const sky = `${flightScene}</svg>`
 
 // Two floating devices share the same Night Flight sky.
-const guide = `${backdrop}
+const deviceScene = `${backdrop}
   <defs>
     <linearGradient id="screen" x2="0" y2="1">
       <stop stop-color="#1b2754"/><stop offset="1" stop-color="#506bce"/>
@@ -67,7 +67,8 @@ const guide = `${backdrop}
     <path d="M-15-107h30" stroke="#101733" stroke-width="9" stroke-linecap="round"/>
     <use href="#fox" transform="scale(.75)"/>
     <path d="M-20 108h40" stroke="white" stroke-width="5" stroke-linecap="round"/>
-  </g>
+  </g>`
+const guide = `${deviceScene}
   <g transform="translate(944 404)" stroke-linejoin="round">
     <circle r="57" fill="#ff7938" stroke="#302e4d" stroke-width="6"/>
     <path d="M-30-6A31 31 0 0 1 24-19M30 6A31 31 0 0 1-24 19" fill="none" stroke="white" stroke-width="9" stroke-linecap="round"/>
@@ -128,3 +129,93 @@ for (const platform of ['iOS', 'Android']) {
     text(`on ${platform}`, 354, 72),
   ])
 }
+
+// Static mission badges only: no account details, keys or pairing codes.
+await mkdir('public/og', { recursive: true })
+async function page(name, scene, title, accent, subtitle, icon) {
+  const position = scene === deviceScene ? '944 404' : '1072 310'
+  const artwork = `${scene}
+    <g transform="translate(${position})">
+      <circle r="65" fill="#ff7938" stroke="#302e4d" stroke-width="6"/>
+      <path d="${icon}" fill="none" stroke="white" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  </svg>`
+  await card(`og/${name}`, artwork, [
+    text(title, 196, 80),
+    text(accent, 288, 80, '#ff985c'),
+    text(subtitle, 438, 32, '#c6d3ff'),
+  ])
+}
+
+await page(
+  'privacy',
+  flightScene,
+  'Privacy',
+  'at a glance',
+  'How Sync handles your data',
+  'M0-37L31-25V-5Q31 22 0 38Q-31 22-31-5V-25ZM-14 0L-4 10L15-10',
+)
+await page(
+  'settings',
+  flightScene,
+  'Account',
+  'settings',
+  'Manage your Sync preferences',
+  'M-33-19H-21M-3-19H33M-33 19H3M21 19H33M-21-19a9 9 0 1 0 18 0a9 9 0 1 0-18 0M3 19a9 9 0 1 0 18 0a9 9 0 1 0-18 0',
+)
+await page(
+  'devices',
+  deviceScene,
+  'Your synced',
+  'devices',
+  'Review connected browsers',
+  'M-34-25H12V-9M-34-25V15H-10M-38 25H-10M2-6H33V30H2ZM15 20H20',
+)
+await page(
+  'recovery',
+  flightScene,
+  'Passkeys',
+  '& recovery',
+  'Manage your keys for Sync',
+  'M0 0a20 20 0 1 0-8-8L-35 19V34H-20V24H-10V10Z M19-19h1',
+)
+await page(
+  'reset',
+  flightScene,
+  'Reset',
+  'Firefox Sync',
+  'What gets erased when you reset',
+  'M-33-30V-6H-9M-33-6A33 33 0 1 1-28 18',
+)
+await page(
+  'delete',
+  flightScene,
+  'Delete your',
+  'Sync account',
+  'Review what to keep or erase',
+  'M-33-21H33M-12-21V-33H12V-21M-25-21L-20 33H20L25-21M-8-6V17M8-6V17',
+)
+await page(
+  'signin',
+  flightScene,
+  'Sign in to',
+  'Firefox',
+  'Use your Atmosphere account',
+  'M4-34H30V34H4M-35 0H11M-6-17L11 0L-6 17',
+)
+await page(
+  'connect',
+  deviceScene,
+  'Connect',
+  'Firefox',
+  'Unlock Sync in your browser',
+  'M-25-4H25V33H-25ZM-16-4V-18A17 17 0 0 1 18-18M0 11V18',
+)
+await page(
+  'pair',
+  deviceScene,
+  'Pair a phone',
+  'or tablet',
+  'Scan to set up mobile Sync',
+  'M-34-14V-34H-14M14-34H34V-14M34 14V34H14M-14 34H-34V14M-13 0H13M0-13V13',
+)

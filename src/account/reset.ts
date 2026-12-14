@@ -4,7 +4,8 @@ import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
 import type { RequestContext } from '../http/context.ts'
-import { render } from '../http/render.ts'
+import { render, renderPage } from '../http/render.ts'
+import { accountIntro } from '../ui/site.tsx'
 import { ResetFailure } from '../http/errors.tsx'
 import { ProviderFailure } from '../space/remote.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
@@ -17,7 +18,7 @@ import { clearBrowser, revokeAccount } from './revoke.ts'
 
 type Action = 'reset' | 'delete'
 const startKeys = { reset: keys.resetStart, delete: keys.deleteStart }
-const paths = { reset: '/reset', delete: '/settings/delete' }
+const paths = { reset: '/reset', delete: '/settings/delete' } as const
 
 function account({ did, db, browser, origin }: RequestContext) {
   check(did && browser && db.get(keys.browser(browser)) === did, 403)
@@ -39,12 +40,7 @@ function form(ctx: RequestContext, expected?: string) {
 }
 
 function show(ctx: RequestContext, action: Action) {
-  if (!ctx.did)
-    return render(
-      '<section class="sheet"><a href="/settings">Sign in to manage your account</a></section>',
-      'standard',
-      403,
-    )
+  if (!ctx.did) return renderPage(ctx, paths[action], accountIntro(paths[action]))
   const { did, browser, binding } = account(ctx)
   const ticket = ctx.db.get(keys.resetAuth(browser))
   const auth =
@@ -54,7 +50,9 @@ function show(ctx: RequestContext, action: Action) {
   const csrf = auth?.csrf ?? random()
   if (!auth) ctx.db.set(startKeys[action](browser), csrf, 600)
   const pending = !!ctx.db.get(keys.resetPending(did))
-  return render(
+  return renderPage(
+    ctx,
+    paths[action],
     action === 'delete'
       ? deletePage(did, csrf, pending, auth?.erase)
       : resetPage(did, csrf, !!auth, pending),

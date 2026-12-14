@@ -198,7 +198,9 @@ test.each(['/reset', deletion])(
 
 test('delete requires fresh same-account OAuth and a purpose-bound, single-use confirmation', async () => {
   const f = fixture(deletion)
-  expect((await f.request(deletion, undefined, '')).status).toBe(403)
+  const intro = await (await f.request(deletion, undefined, '')).text()
+  expect(intro).toContain('Sign in to manage your account')
+  expect(intro).not.toMatch(/<form|name="csrf"|name="confirm"/)
   expect(await (await f.request('/settings')).text()).toContain(`href="${deletion}"`)
   const initial = await (await f.request(deletion)).text()
   expect(initial).toContain('type="checkbox"')
