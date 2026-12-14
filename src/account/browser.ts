@@ -1,8 +1,9 @@
 import { setCookie, type H3Event } from 'h3'
-import { hash, random, type Context } from '../core/shared.ts'
-import { lookupHandle } from '../account/handle.ts'
-import { perAccount } from '../account/pending.ts'
-import { markChecked, recentlyChecked } from './checks.ts'
+import { hash, random } from '../core/crypto.ts'
+import { type Context } from '../http/context.ts'
+import { lookupHandle } from './handle.ts'
+import { perAccount } from './pending.ts'
+import { markChecked, recentlyChecked } from '../oauth/checks.ts'
 
 const browserLifetime = 365 * 86400
 const restoreOnce = perAccount<boolean>()

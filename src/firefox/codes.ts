@@ -1,5 +1,6 @@
 import { deviceLifetime, trackGrant } from '../account/registry.ts'
-import { hash, random, sessionKeys, type Store } from '../core/shared.ts'
+import { hash, random, sessionKeys } from '../core/crypto.ts'
+import { type Store } from '../core/store.ts'
 import { profile } from './identity.ts'
 
 type Authorization = { did: string; binding: string; challenge: string; jwe: string }

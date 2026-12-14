@@ -1,4 +1,6 @@
-import { check, hash, type Context } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash } from '../core/crypto.ts'
+import { type Context } from '../http/context.ts'
 import { linked, revoke } from './mobile-grants.ts'
 
 type Grant = Parameters<typeof revoke>[2]

@@ -1,5 +1,5 @@
 import { handler } from '../../http/handler.ts'
-import { hash } from '../../core/shared.ts'
+import { hash } from '../../core/crypto.ts'
 import { linked } from '../../firefox/mobile-grants.ts'
 
 export default handler(async (ctx) => {

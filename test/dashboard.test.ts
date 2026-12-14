@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { desktopCode } from '../src/firefox/codes.ts'
-import { sessionKeys } from '../src/core/shared.ts'
-import { hash, Store } from '../src/core/shared.ts'
+import { sessionKeys } from '../src/core/crypto.ts'
+import { hash } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 import { browserCookie, testApp } from './app.ts'
 import { grantStore } from '../src/oauth/client.ts'
 

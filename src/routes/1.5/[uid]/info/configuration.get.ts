@@ -1,4 +1,4 @@
-import { check } from '../../../../core/shared.ts'
+import { check } from '../../../../core/validation.ts'
 import { storageHandler } from '../../../../http/handler.ts'
 import { limits } from '../../../../storage/limits.ts'
 import { storageTarget } from '../../../../storage/sync.ts'

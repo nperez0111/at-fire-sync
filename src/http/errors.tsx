@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro'
-import { Failure } from '../core/shared.ts'
-import { render } from './protocol.ts'
+import { Failure } from '../core/validation.ts'
+import { render } from './render.ts'
 
 export function failureResponse(error: unknown, event: H3Event) {
   const status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503

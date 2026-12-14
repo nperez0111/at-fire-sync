@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib'
 import { page } from '../ui/site.tsx'
-import type { RequestContext } from './handler.ts'
+import type { RequestContext } from './context.ts'
 
 // Only informational pages: no cookies, query strings or user data in the template.
 export function publicPage(path: '/' | '/setup' | '/privacy', content: (origin: string) => string) {

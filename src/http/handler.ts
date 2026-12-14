@@ -1,13 +1,16 @@
 import { defineHandler, type H3Event } from 'nitro'
 import { getCookie } from 'h3'
-import { check, hash, pagePolicy, type Context } from '../core/shared.ts'
-import { service, type Service } from './service.ts'
+import { check } from '../core/validation.ts'
+import { hash } from '../core/crypto.ts'
+import { pagePolicy } from './render.ts'
+import { type Context } from './context.ts'
+import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
 import { log } from '../core/log.ts'
-import { checkBrowser, renewBrowser } from '../oauth/redirect.ts'
+import { checkBrowser, renewBrowser } from '../account/browser.ts'
 
-export type RequestContext = Context & Service & { res: ProtocolReply }
+import type { RequestContext } from './context.ts'
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
 export function handler(run: Endpoint, storage = false) {

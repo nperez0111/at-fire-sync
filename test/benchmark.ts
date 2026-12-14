@@ -1,5 +1,5 @@
 // Deterministic opaque records. Measures JSON bodies, not HTTP/TLS overhead.
-import { hash } from '../src/core/shared.ts'
+import { hash } from '../src/core/crypto.ts'
 import { open } from '../src/storage/spaces.ts'
 import type { Call } from '../src/storage/remote.ts'
 

@@ -1,7 +1,9 @@
 import { handler } from '../http/handler.ts'
-import { check, hash, now, random } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { now } from '../core/time.ts'
 import { nativeRequest } from '../firefox/native.ts'
-import { redirectWithCookie } from '../oauth/redirect.ts'
+import { redirectWithCookie } from '../account/browser.ts'
 
 let minute = 0,
   attempts = 0

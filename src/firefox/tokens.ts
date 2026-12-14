@@ -1,4 +1,8 @@
-import { check, hash, mac, now, random, type Context, type Store } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, mac, random } from '../core/crypto.ts'
+import { now } from '../core/time.ts'
+import { type Context } from '../http/context.ts'
+import { type Store } from '../core/store.ts'
 import { validKey, validSecret } from './identity.ts'
 import type { Link } from './link.ts'
 

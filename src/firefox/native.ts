@@ -1,5 +1,5 @@
 import { createPublicKey } from 'node:crypto'
-import { check } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
 
 import { androidClient, isNativeClient, syncScope as sync } from './identity.ts'
 export { iosClient } from './identity.ts'

@@ -1,4 +1,6 @@
-import { check, hash, random, type Context } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { type Context } from '../http/context.ts'
 
 // Only the browser has the ciphertext. Never use a stable account-level key.
 export function sessionKey({ db, did, browser, origin, req }: Context, unlock = false) {

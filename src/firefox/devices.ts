@@ -1,5 +1,7 @@
 import { deviceLifetime } from '../account/registry.ts'
-import { hash, check, type Context } from '../core/shared.ts'
+import { hash } from '../core/crypto.ts'
+import { check } from '../core/validation.ts'
+import { type Context } from '../http/context.ts'
 import { desktopClient, iosClient, androidClient } from './identity.ts'
 
 export function deviceId(id: string) {

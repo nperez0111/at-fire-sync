@@ -1,8 +1,10 @@
 import { readdirSync } from 'node:fs'
 import { H3 } from 'h3'
 import { remote, scope } from '../src/storage/spaces.ts'
-import type { Service } from '../src/http/service.ts'
-import { Failure, hash, random, type Store } from '../src/core/shared.ts'
+import type { Service } from '../src/app/service.ts'
+import { Failure } from '../src/core/validation.ts'
+import { hash, random } from '../src/core/crypto.ts'
+import { type Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
 

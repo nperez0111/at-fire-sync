@@ -1,4 +1,7 @@
-import { check, hash, locked, random, type Context } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { locked } from '../core/lock.ts'
+import { type Context } from '../http/context.ts'
 import { checkLink, createLink } from './link.ts'
 import { profile } from './identity.ts'
 import { desktopCode, nativeCode } from './codes.ts'

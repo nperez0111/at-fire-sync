@@ -1,6 +1,7 @@
 // Line-delimited request bridge for mozilla.py. No listening socket or external PDS.
 import { createInterface } from 'node:readline'
-import { random, Store } from '../src/core/shared.ts'
+import { random } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 import { testApp, testDevice } from './app.ts'
 
 const origin = 'https://storage.example.org'

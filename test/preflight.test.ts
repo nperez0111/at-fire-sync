@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import { hash, Store } from '../src/core/shared.ts'
-import type { Service } from '../src/http/service.ts'
+import { hash } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
+import type { Service } from '../src/app/service.ts'
 import { scope } from '../src/storage/spaces.ts'
 import { testApp } from './app.ts'
 

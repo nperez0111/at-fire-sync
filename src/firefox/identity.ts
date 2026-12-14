@@ -1,4 +1,4 @@
-import { hash } from '../core/shared.ts'
+import { hash } from '../core/crypto.ts'
 
 export const syncScope = 'https://identity.mozilla.com/apps/oldsync'
 export const desktopClient = '5882386c6d801776'

@@ -1,5 +1,5 @@
 import { handler } from '../../../http/handler.ts'
-import { check } from '../../../core/shared.ts'
+import { check } from '../../../core/validation.ts'
 import { requireSession } from '../../../firefox/api.ts'
 import { profile } from '../../../firefox/identity.ts'
 

@@ -1,4 +1,5 @@
-import { check, type Context } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { type Context } from '../http/context.ts'
 import { output, size } from './records.ts'
 import type { Collection, Item, Snapshot } from './snapshot.ts'
 

@@ -1,4 +1,6 @@
-import { check, hash, https, random, type Store } from '../core/shared.ts'
+import { check, https } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { type Store } from '../core/store.ts'
 import { validKey } from './identity.ts'
 
 function verifier(kid: string, proof: string) {

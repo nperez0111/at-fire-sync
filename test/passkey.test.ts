@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
-import { hash, Store } from '../src/core/shared.ts'
+import { hash } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { verifyGeneration } from '../src/storage/recovery.ts'
 import type { Call } from '../src/storage/remote.ts'

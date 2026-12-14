@@ -1,9 +1,10 @@
 import { getCookie } from 'h3'
 import { resetCallback } from '../account/reset.ts'
-import { check, hash } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash } from '../core/crypto.ts'
 import { handler } from '../http/handler.ts'
 import { preflight } from '../oauth/preflight.ts'
-import { session } from '../oauth/redirect.ts'
+import { session } from '../account/browser.ts'
 
 export default handler(async (ctx, event) => {
   const { db, url, oauth } = ctx

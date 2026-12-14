@@ -2,7 +2,7 @@ import { finishLogin } from '../firefox/login.ts'
 import { sessionKey } from '../account/session-key.ts'
 import { handler } from '../http/handler.ts'
 
-import { hash, sessionKeys } from '../core/shared.ts'
+import { hash, sessionKeys } from '../core/crypto.ts'
 
 export default handler(async (ctx) => {
   const result = await finishLogin(ctx, ctx.getRemote)

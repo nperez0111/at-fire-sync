@@ -1,4 +1,5 @@
-import { hash, type Store } from '../core/shared.ts'
+import { hash } from '../core/crypto.ts'
+import { type Store } from '../core/store.ts'
 import { removeCommands } from '../firefox/command-keys.ts'
 
 export const deviceLifetime = 180 * 86400

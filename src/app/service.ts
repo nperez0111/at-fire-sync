@@ -1,8 +1,10 @@
-import { Store, https, now } from '../core/shared.ts'
+import { Store } from '../core/store.ts'
+import { https } from '../core/validation.ts'
+import { now } from '../core/time.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope, remote } from '../storage/spaces.ts'
 import { dashboard } from '../ui/settings.tsx'
-import { render } from './protocol.ts'
+import { render } from '../http/render.ts'
 
 function warmDashboard() {
   const content = dashboard({

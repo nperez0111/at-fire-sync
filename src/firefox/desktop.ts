@@ -1,5 +1,9 @@
 import { deviceLifetime } from '../account/registry.ts'
-import { check, hash, hawk, random, type Context, type Store } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { hawk } from '../core/hawk.ts'
+import { type Context } from '../http/context.ts'
+import { type Store } from '../core/store.ts'
 import { desktopClient, syncScope as sync } from './identity.ts'
 import { deviceId } from './devices.ts'
 

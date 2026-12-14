@@ -1,5 +1,5 @@
 import { handler } from '../../../../http/handler.ts'
-import { check } from '../../../../core/shared.ts'
+import { check } from '../../../../core/validation.ts'
 import { requireDevice } from '../../../../firefox/api.ts'
 import { deviceId } from '../../../../firefox/devices.ts'
 import { revoke } from '../../../../firefox/mobile-grants.ts'

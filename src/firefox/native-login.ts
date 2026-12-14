@@ -1,4 +1,4 @@
-import { render } from '../http/protocol.ts'
+import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { nativeRequest } from './native.ts'
 

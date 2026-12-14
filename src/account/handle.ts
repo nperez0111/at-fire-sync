@@ -1,4 +1,4 @@
-import type { Context } from '../core/shared.ts'
+import type { Context } from '../http/context.ts'
 import { perAccount } from './pending.ts'
 
 type Resolver = Pick<Context, 'db' | 'oauth'>

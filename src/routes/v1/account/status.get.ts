@@ -1,5 +1,5 @@
 import { handler } from '../../../http/handler.ts'
-import { check } from '../../../core/shared.ts'
+import { check } from '../../../core/validation.ts'
 import { mobileRefresh, mobileSession } from '../../../firefox/mobile.ts'
 
 export default handler(async (ctx) => {

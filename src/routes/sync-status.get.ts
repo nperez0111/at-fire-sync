@@ -1,5 +1,5 @@
 import { onboarding } from '../account/onboarding.ts'
-import { check } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
 import { handler } from '../http/handler.ts'
 
 export default handler((ctx) => {

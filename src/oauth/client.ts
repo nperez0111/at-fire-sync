@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { JoseKey } from '@atproto/jwk-jose'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 import { secureFetch } from '../core/transport.ts'
-import { locked, type Store } from '../core/shared.ts'
+import { locked } from '../core/lock.ts'
+import { type Store } from '../core/store.ts'
 import { forgetCheck } from './checks.ts'
 
 export function grantStore(db: Store) {

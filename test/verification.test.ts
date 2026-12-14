@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { browserCookie, testApp } from './app.ts'
-import { hash, Store } from '../src/core/shared.ts'
+import { hash } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 
 test('verify saved backup offline against the linked account without revealing the verifier', async () => {

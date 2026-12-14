@@ -2,7 +2,8 @@ import { compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { expect, test, vi } from 'vitest'
 import { browserCookie, result, testApp } from './app.ts'
 import { iosClient, nativeRequest } from '../src/firefox/native.ts'
-import { hash, random, Store } from '../src/core/shared.ts'
+import { hash, random } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 
 import { androidClient } from '../src/firefox/identity.ts'
 for (const client_id of [iosClient, androidClient])

@@ -1,4 +1,4 @@
-import { check } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
 import type { Call } from './remote.ts'
 import { collection, personal, ref } from './spaces.ts'
 

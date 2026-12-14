@@ -1,4 +1,5 @@
-import { check, Failure, type Context } from '../core/shared.ts'
+import { check, Failure } from '../core/validation.ts'
+import { type Context } from '../http/context.ts'
 import { limits } from './limits.ts'
 import type { Collection, Item } from './snapshot.ts'
 

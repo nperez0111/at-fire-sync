@@ -1,4 +1,4 @@
-import type { Store } from '../core/shared.ts'
+import type { Store } from '../core/store.ts'
 
 // Share only outstanding work; persisted cache entries have their own lifetimes.
 export function perAccount<T>() {

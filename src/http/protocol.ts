@@ -1,4 +1,5 @@
-import { check, html, type Reply } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { type Reply } from './context.ts'
 
 // SyncStorage needs exact protocol status codes, headers and non-JSON response bodies.
 export class ProtocolReply implements Reply {
@@ -24,13 +25,6 @@ export class ProtocolReply implements Reply {
       headers: this.headers,
     })
   }
-}
-
-export function render(content: string, path = '', status = 200, options?: { dashboard: boolean }) {
-  const reply = new ProtocolReply()
-  reply.statusCode = status
-  html(reply, content, path, options?.dashboard)
-  return reply.response()
 }
 
 export async function readBody(request: Request, storage = false) {

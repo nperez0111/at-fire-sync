@@ -6,7 +6,7 @@ import { testApp } from './app.ts'
 import { oauthClient } from '../src/oauth/client.ts'
 import { scope } from '../src/storage/spaces.ts'
 import { Store } from '../src/core/store.ts'
-import type { Service } from '../src/http/service.ts'
+import type { Service } from '../src/app/service.ts'
 
 test('OAuth redirects bind the callback to its browser and preserve the settings destination', async () => {
   const db = new Store(':memory:')

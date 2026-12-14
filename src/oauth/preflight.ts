@@ -1,7 +1,7 @@
-import { Failure } from '../core/shared.ts'
+import { Failure } from '../core/validation.ts'
 import { lookupHandle } from '../account/handle.ts'
-import { render } from '../http/protocol.ts'
-import type { Service } from '../http/service.ts'
+import { render } from '../http/render.ts'
+import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../storage/remote.ts'
 import { scope } from '../storage/spaces.ts'
 

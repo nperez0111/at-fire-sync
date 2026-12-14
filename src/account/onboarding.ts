@@ -1,4 +1,4 @@
-import type { Context } from '../core/shared.ts'
+import type { Context } from '../http/context.ts'
 
 // Activity on another profile must never complete this sign-in.
 export function onboarding(ctx: Context) {

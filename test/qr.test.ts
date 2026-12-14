@@ -4,7 +4,8 @@ import { browserCookie, result, testApp } from './app.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { androidClient } from '../src/firefox/identity.ts'
 import { iosClient, sessionScope } from '../src/firefox/native.ts'
-import { hash, random, Store } from '../src/core/shared.ts'
+import { hash, random } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 
 test.each([iosClient, androidClient])(
   'Settings scan is single-claim, desktop-approved and bound to native PKCE for %s',

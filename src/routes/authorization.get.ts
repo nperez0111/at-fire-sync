@@ -1,5 +1,5 @@
 import { handler } from '../http/handler.ts'
-import { render } from '../http/protocol.ts'
+import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { isNativeClient } from '../firefox/identity.ts'
 import { nativeLogin } from '../firefox/native-login.ts'

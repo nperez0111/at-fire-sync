@@ -1,5 +1,7 @@
 import { deviceLifetime, removeDevice, trackGrant } from '../account/registry.ts'
-import { check, hash, random, sessionKeys, type Store } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random, sessionKeys } from '../core/crypto.ts'
+import { type Store } from '../core/store.ts'
 import { profile, iosClient, isNativeClient } from './identity.ts'
 import { sessionScope } from './native.ts'
 import { deviceId } from './devices.ts'

@@ -1,4 +1,7 @@
-import { check, hash, now, random, type Store } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
+import { now } from '../core/time.ts'
+import { type Store } from '../core/store.ts'
 import { index, size, type parseRecords, type Update } from './records.ts'
 import type { SyncStore } from './snapshot.ts'
 import { limits } from './limits.ts'

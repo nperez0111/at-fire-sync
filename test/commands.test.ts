@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash, random, Store } from '../src/core/shared.ts'
+import { hash, random } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
 import { removeCommands } from '../src/firefox/command-keys.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { result, testApp } from './app.ts'

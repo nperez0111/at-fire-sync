@@ -1,4 +1,5 @@
-import { check, hash } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
 import { object } from './snapshot.ts'
 import { collection, personal, ref } from './spaces.ts'

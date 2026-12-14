@@ -1,4 +1,6 @@
-import { hash, now, type Store } from '../core/shared.ts'
+import { hash } from '../core/crypto.ts'
+import { now } from '../core/time.ts'
+import { type Store } from '../core/store.ts'
 import { profile } from '../firefox/identity.ts'
 
 // Grant values can be encrypted, so check ownership through the store.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { Failure, hash, random } from '../src/core/shared.ts'
+import { Failure } from '../src/core/validation.ts'
+import { hash, random } from '../src/core/crypto.ts'
 import { open, readSnapshot, type Snapshot } from '../src/storage/spaces.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'

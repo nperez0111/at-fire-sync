@@ -1,4 +1,5 @@
-import { check, hash, random } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
 import { object, type Snapshot } from './snapshot.ts'
 import { encode, remember, restore, profileBytes, manifestBytes } from './manifest.ts'
 import type { Call } from './remote.ts'

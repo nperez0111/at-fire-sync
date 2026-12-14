@@ -1,4 +1,5 @@
-import { check, hash, random } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
+import { hash, random } from '../core/crypto.ts'
 import { object, parse, timestamp, validate, type Snapshot } from './snapshot.ts'
 
 export const profileBytes = 32 * 1024 * 1024

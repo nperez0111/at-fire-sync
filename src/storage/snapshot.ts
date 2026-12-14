@@ -1,4 +1,4 @@
-import { check } from '../core/shared.ts'
+import { check } from '../core/validation.ts'
 import { limits } from './limits.ts'
 
 export type Item = {

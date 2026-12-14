@@ -1,6 +1,6 @@
 import { handler } from '../../http/handler.ts'
 import { displayName } from '../../account/settings.ts'
-import { check } from '../../core/shared.ts'
+import { check } from '../../core/validation.ts'
 import { profile } from '../../firefox/identity.ts'
 import { requireAccess } from '../../firefox/resources.ts'
 
