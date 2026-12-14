@@ -1,0 +1,156 @@
+import { expect, test } from 'vitest'
+import { displayName, syncUsername } from '../src/account/settings.ts'
+import { Store } from '../src/core/shared.ts'
+import type { Service } from '../src/http/service.ts'
+import { grantStore } from '../src/oauth/client.ts'
+import { scope } from '../src/storage/spaces.ts'
+import { browserCookie, testApp } from './app.ts'
+
+const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+const origin = 'https://sync.example.org'
+
+function gate() {
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { wait, release }
+}
+
+test('parallel browsers wait for the same revocation check before renewing or rendering', async () => {
+  const db = new Store(':memory:')
+  const check = gate()
+  let restores = 0
+  const oauth = {
+    async restore() {
+      restores++
+      await check.wait
+      await grantStore(db).del(did)
+      throw new Error('revoked')
+    },
+  } as unknown as Service['oauth']
+  try {
+    db.set('at:' + did, {})
+    const app = testApp(db, origin, { oauth })
+    const requests = ['first', 'second'].map((sid) =>
+      app.request('/settings', { headers: { cookie: browserCookie(db, did, sid) } }),
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(restores).toBe(1)
+    check.release()
+    for (const response of await Promise.all(requests)) {
+      expect(response.headers.has('set-cookie')).toBe(false)
+      expect(await response.text()).toContain('action="/login"')
+    }
+    expect(db.get('checked:' + did)).toBeUndefined()
+  } finally {
+    db.db.close()
+  }
+})
+
+test('connect overlaps handle resolution and restore, renders the DID and reuses a late result', async () => {
+  const db = new Store(':memory:')
+  const check = gate()
+  const handle = gate()
+  let lookups = 0
+  let restores = 0
+  const oauth = {
+    async restore() {
+      restores++
+      await check.wait
+      throw new Error('offline')
+    },
+    identityResolver: {
+      async resolve() {
+        lookups++
+        await handle.wait
+        return { did, handle: 'alice.example.org' }
+      },
+    },
+  } as unknown as Service['oauth']
+  try {
+    db.set('at:' + did, {})
+    const app = testApp(db, origin, { oauth })
+    const headers = { cookie: browserCookie(db, did) }
+    const page = app.request('/connect', { headers })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(lookups).toBe(1)
+    expect(restores).toBe(1)
+    check.release()
+    expect(await (await page).text()).toContain(`value="${did}"`)
+    const profile = displayName({ db, oauth }, did)
+    handle.release()
+    expect(await profile).toBe('@alice.example.org')
+    expect(await (await app.request('/connect', { headers })).text()).toContain('alice.example.org')
+    expect(lookups).toBe(1)
+    expect(restores).toBe(1)
+  } finally {
+    db.db.close()
+  }
+})
+
+test('a mismatched identity is never displayed and does not trigger immediate retries', async () => {
+  const db = new Store(':memory:')
+  let lookups = 0
+  const oauth = {
+    identityResolver: {
+      async resolve() {
+        lookups++
+        return { did: 'did:plc:other', handle: 'other.example.org' }
+      },
+    },
+  } as unknown as Service['oauth']
+  try {
+    expect(await syncUsername({ db, oauth }, did)).toBe(did)
+    expect(await syncUsername({ db, oauth }, did)).toBe(did)
+    expect(lookups).toBe(1)
+    expect(db.get('display:' + did)).toBeUndefined()
+  } finally {
+    db.db.close()
+  }
+})
+
+test('fresh sign-in resolves a handle during preflight and skips a second restore on redirect', async () => {
+  const db = new Store(':memory:')
+  let restores = 0
+  let lookups = 0
+  const session = {
+    did,
+    async getTokenInfo() {
+      return { scope }
+    },
+    fetchHandler() {
+      expect(lookups).toBe(1)
+      return Response.json({ error: 'SpaceNotFound' }, { status: 400 })
+    },
+  }
+  const oauth = {
+    callback: async () => ({ session }),
+    async restore() {
+      restores++
+      return session
+    },
+    identityResolver: {
+      async resolve() {
+        lookups++
+        return { did, handle: 'alice.example.org' }
+      },
+    },
+  } as unknown as Service['oauth']
+  try {
+    db.set('state:fixture', { appState: 'flow' })
+    db.set('at:' + did, {})
+    const app = testApp(db, origin, { oauth })
+    const response = await app.request('/callback?state=fixture', {
+      headers: { cookie: '__Host-flow=flow' },
+    })
+    expect(response.status).toBe(303)
+    const cookie = response.headers.get('set-cookie')!.split(';')[0]
+    const page = await app.request('/connect', { headers: { cookie } })
+    expect(await page.text()).toContain('alice.example.org')
+    expect(restores).toBe(1)
+    expect(lookups).toBe(1)
+  } finally {
+    db.db.close()
+  }
+})

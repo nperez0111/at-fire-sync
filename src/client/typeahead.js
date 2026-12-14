@@ -1,5 +1,19 @@
 import '@substrate-system/actor-typeahead'
 
+const submit = document.querySelector('[data-continue]')
+if (submit) {
+  const label = [...submit.childNodes]
+  submit.form.addEventListener('submit', (event) => {
+    if (event.defaultPrevented) return
+    submit.disabled = true
+    submit.textContent = 'Opening your provider…'
+  })
+  window.addEventListener('pageshow', () => {
+    submit.disabled = false
+    submit.replaceChildren(...label)
+  })
+}
+
 for (const picker of document.querySelectorAll('actor-typeahead')) {
   // Let the IME handle navigation and Enter during composition.
   picker.querySelector('input').addEventListener('keydown', (event) => {

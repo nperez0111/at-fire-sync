@@ -80,77 +80,16 @@
   background: var(--af-ink);
   color: var(--inverse);
 }
-.af-devices small {
-  background: #ffd3ba;
-  color: #101733;
-  border-radius: 1rem;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.af-setup #ios {
-  counter-reset: instruction;
-}
-#ios h3 {
-  display: flex;
-  align-items: baseline;
-  gap: 0.65rem;
-  margin: 1.8rem 0 0;
-  font:
-    bold 1.22rem/1.2 system-ui,
-    sans-serif;
-}
-#ios h3::before {
-  counter-increment: instruction;
-  content: counter(instruction);
-  color: #101733;
-  background: #ff985c;
-  border-radius: 50%;
-  flex: 0 0 1.8rem;
-  text-align: center;
-  font-size: 1rem;
-  line-height: 1.8rem;
-}
-#ios ul {
-  padding-left: 1.25rem;
-}
-.af-settings {
-  border: 1px solid var(--af-line);
-  border-radius: 1rem;
-  padding: 0 1rem;
-  font-size: 0.95rem;
-}
-.af-settings > div:not(.af-value) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  border-bottom: 1px solid var(--af-line);
-  padding: 0.85rem 0;
-}
-.af-settings b {
-  background: var(--soft);
-  border-radius: 1rem;
-  padding: 0.15rem 0.85rem;
-}
-.af-settings > :first-child b {
-  background: var(--af-accent);
-  color: var(--inverse);
-}
-.af-settings strong {
-  display: block;
-  margin-top: 1rem;
-}
 .af-setup nav {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.35rem;
   margin: 0 0 1.25rem;
 }
 .af-setup nav a {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   padding: 0.6rem 0.1rem;
   border-bottom: 3px solid var(--af-line);
@@ -200,6 +139,28 @@
 .af-setup li::marker {
   color: var(--af-accent);
   font-weight: bold;
+}
+[data-guide] .af-panel {
+  scroll-margin-top: 13rem;
+}
+[data-guide] ul {
+  padding-left: 1.1rem;
+}
+[data-guide] ul li {
+  margin: 0.5rem 0;
+}
+.af-setup [data-guide] .af-row {
+  margin-top: 1.5rem;
+  border-top: 1px solid var(--af-line);
+  padding-top: 1.25rem;
+}
+[data-guide] .af-row > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+[data-guide] .af-value code {
+  min-width: 0;
 }
 .af-setup .af-row,
 .af-setup .af-value {
@@ -328,6 +289,19 @@
   margin-bottom: 1rem;
 }
 @media (max-width: 36rem) {
+  [data-wizard] {
+    margin-top: 1rem;
+  }
+  [data-wizard] h1 {
+    font-size: 1.85rem;
+    margin-bottom: 1rem;
+  }
+  [data-guide] .af-panel h2 {
+    font-size: 1.35rem;
+  }
+  [data-wizard] .af-devices {
+    margin-bottom: 0.6rem;
+  }
   .af-devices {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -337,6 +311,19 @@
   .af-setup nav a {
     flex-direction: column;
     font-size: 0.8rem;
+  }
+  [data-guide] .af-panel {
+    scroll-margin-top: 17rem;
+    padding: 1rem;
+  }
+  [data-guide] ol {
+    padding-left: 1.1rem;
+  }
+  [data-guide] .af-value {
+    margin-left: -1.45rem;
+  }
+  [data-guide] .af-row .af-action {
+    flex-grow: 1;
   }
   .af-setup .af-value code {
     width: 100%;
@@ -503,18 +490,6 @@
   min-height: 3rem;
   padding-right: 5.5rem;
 }
-@media (max-width: 520px) {
-  .device-summary {
-    align-items: start;
-  }
-  .af-client .device-summary h3 {
-    font-size: 1rem;
-  }
-  .device-summary .af-updated {
-    margin-top: 0.4rem;
-    font-size: 0.79rem;
-  }
-}
 .device-icon {
   display: grid;
   place-items: center;
@@ -540,6 +515,18 @@
   font-size: 0.86rem;
   margin: 0.18rem 0 0;
   line-height: 1.4;
+}
+@media (max-width: 520px) {
+  .device-summary {
+    align-items: start;
+  }
+  .af-client .device-summary h3 {
+    font-size: 1rem;
+  }
+  .device-summary .af-updated {
+    margin-top: 0.4rem;
+    font-size: 0.79rem;
+  }
 }
 .af-controls summary,
 #devices a[href='/pair'] {

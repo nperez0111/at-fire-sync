@@ -186,7 +186,8 @@ the Space cannot recover that key.
   key `firefox`, and collection `com.nickthesick.at-fire-sync.snapshot`.
   The collection name replaces the type’s final segment with `snapshot`.
   The [draft lexicons](lexicons/) are unpublished while testing.
-- Setup and management cookies last ten minutes. Firefox access and storage
+- Browser sign-in renews for a year on visits. The separate local recovery
+  key unlock lasts 15 minutes or until sign-out. Firefox access and storage
   tokens last up to an hour. Desktop authentication and mobile refresh renew
   a 180-day inactivity window at most once per day.
 - Compose uses a confidential AT OAuth client with ES256 `private_key_jwt`.

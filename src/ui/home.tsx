@@ -1,3 +1,5 @@
+import { asset } from './assets.ts'
+
 export function Arrow() {
   return <span aria-hidden="true">→</span>
 }
@@ -52,7 +54,7 @@ function FAQ() {
         <details>
           <summary>What happens if I lose my key?</summary>
           <p>
-            If you have a passkey, open <a href="/settings">Settings</a> → Passkeys &amp; recovery
+            If you have a passkey, open <a href="/settings/recovery">Passkeys &amp; recovery</a>
             to see your recovery key. If you’ve lost both, keep your connected profile intact and
             back up local data before making changes.
           </p>
@@ -136,23 +138,40 @@ export function Home() {
         </div>
         <img
           class="scene"
-          src="/flight.svg"
+          src={asset('flight.svg')}
           width="1000"
           height="454"
           fetchpriority="high"
           alt="A fox in a spacesuit floats above Earth between a laptop and phone showing the same bookmark."
         />
       </section>
-      <div class="ribbon wrap">
-        {['Bookmarks', 'History', 'Open tabs', 'Passwords'].map((name, i) => (
-          <span>
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d={icons[i]} />
-            </svg>
-            {name}
-          </span>
-        ))}
-      </div>
+      <section class="handover wrap" aria-labelledby="sync-heading">
+        <div>
+          <div class="eyebrow">What syncs</div>
+          <h2 id="sync-heading">Take your tabs with you.</h2>
+          <p>
+            Start reading on one device and open the same tab on another. Firefox encrypts your data
+            before sending it to your personal Space.
+          </p>
+          <div class="ribbon">
+            {['Bookmarks', 'History', 'Open tabs', 'Passwords'].map((name, i) => (
+              <span>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d={icons[i]} />
+                </svg>
+                {name}
+              </span>
+            ))}
+          </div>
+        </div>
+        <img
+          src={asset('satellite.svg')}
+          alt="An illustrated satellite relays a tab between two phones."
+          width="1000"
+          height="454"
+          fetchpriority="low"
+        />
+      </section>
       <HowItWorks />
       <FAQ />
     </>

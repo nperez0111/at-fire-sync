@@ -1,9 +1,18 @@
 import { defineConfig } from 'vite-plus'
 import { nitro } from 'nitro/vite'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
 
 const typeahead = '@substrate-system/actor-typeahead'
+// Only public, build-time files get immutable URLs. Account HTML stays private.
+const digest = createHash('sha256')
+for (const name of readdirSync('public').sort()) {
+  digest.update(name).update(readFileSync(`public/${name}`))
+}
+const baseURL = `/static/${digest.digest('hex').slice(0, 16)}`
 
 export default defineConfig({
+  define: { __STATIC_BASE__: JSON.stringify(process.env.VITEST ? '' : baseURL) },
   optimizeDeps: { exclude: [typeahead] },
   plugins: process.env.VITEST
     ? []
@@ -30,6 +39,11 @@ export default defineConfig({
         nitro({
           preset: 'node-server',
           serverDir: './src',
+          publicAssets: [
+            { dir: 'public', baseURL, maxAge: 31536000 },
+            { dir: 'public', baseURL: '/' },
+          ],
+          compressPublicAssets: true,
           tracingChannel: true,
           experimental: { tracingLogger: process.env.BUILD_TRACE === '1' },
         }),

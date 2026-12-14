@@ -1,4 +1,5 @@
 import { test } from 'vitest'
+import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { browserCookie, result as responseBody, testApp, testDevice } from './app.ts'
 import { open, personal } from '../src/storage/spaces.ts'
@@ -50,6 +51,23 @@ function fixture() {
     }
   return { db, call, app, signed, fail: () => (outage = true) }
 }
+test('only public guides share compressed HTML, independent of browser and query', async () => {
+  const { app, db } = fixture()
+  const headers = { 'accept-encoding': 'gzip, br', cookie: browserCookie(db, did) }
+  for (const path of ['/', '/setup', '/privacy']) {
+    const response = await app.request(path + '?state=private-state', { headers })
+    assert.equal(response.headers.get('content-encoding'), 'gzip')
+    assert.match(response.headers.get('vary')!, /accept-encoding/i)
+    const text = gunzipSync(await response.arrayBuffer()).toString()
+    assert.equal(text, await (await app.request(path)).text())
+    assert.doesNotMatch(text, /private-state|did:plc:/)
+  }
+  const account = await app.request('/settings', { headers })
+  assert.equal(account.headers.get('content-encoding'), null)
+  assert.equal(account.headers.get('cache-control'), 'no-store')
+  db.db.close()
+})
+
 test('Zen Sync from preferences opens connect without forwarding URL credentials', async () => {
   const { app, db } = fixture()
   const start = await app.request(

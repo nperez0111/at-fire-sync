@@ -19,20 +19,28 @@ export function Value({ id, text }: { id: string; text: string }) {
 
 export type SetupProps = { origin: string }
 
-export function SignInSteps() {
+export function SignInSteps({ origin }: SetupProps) {
   return (
     <>
       <li>
-        Sign in with your AT handle and approve the Spaces permissions for your private Firefox
-        Space.
+        Check that the page opens at <strong>{origin}</strong> before you enter your AT handle. Sign
+        in and approve the Spaces permissions for your private Firefox Space.
       </li>
       <li>
-        <strong>First device:</strong> save the generated recovery key in your password manager,
-        then confirm you’ve saved it.
+        Unlock Sync:
+        <ul>
+          <li>
+            <strong>First device?</strong> Save the new recovery key in your password manager, then
+            confirm you’ve saved it.
+          </li>
+          <li>
+            <strong>Another device?</strong> Use the same AT account and unlock Sync with your
+            passkey or saved recovery key.
+          </li>
+        </ul>
       </li>
       <li>
-        <strong>Additional device:</strong> use the same AT account and unlock Sync with your
-        passkey or saved recovery key.
+        Choose <strong>Connect this profile</strong> to finish signing in.
       </li>
     </>
   )

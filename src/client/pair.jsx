@@ -27,8 +27,8 @@ function Pairing({ phone, fragment, username }) {
   const [screen, setScreen] = useState({
     initial: true,
     message: phone
-      ? 'Only continue if you scanned a code on your own computer.'
-      : 'Unlock Sync on this computer to show a QR code for your phone.',
+      ? 'Continue only if you scanned the QR code on your own computer.'
+      : 'Unlock Sync on this computer to see your QR code.',
     label: phone ? 'Continue' : 'Show QR code',
   })
 
@@ -95,7 +95,7 @@ function Pairing({ phone, fragment, username }) {
   async function scan() {
     const id = fragment.get('channel_id')
     const key = fragment.get('channel_key')
-    if (!id || !key) throw Error('Scan a new code using Ready to Scan in Firefox Settings.')
+    if (!id || !key) throw Error('In Firefox Settings, tap “Ready to Scan” and scan a new QR code.')
     const { ticket, name, account, ios } = await post('/pair/join', {
       id,
       key,
@@ -105,13 +105,13 @@ function Pairing({ phone, fragment, username }) {
     if (!active.current) return
     setScreen({
       number,
-      message: 'Check that this number matches the one on your computer, then approve there.',
+      message: 'Approve on your computer only if both devices show this number.',
     })
     const result = await poll('/pair/receive', { id, ticket }, 'code')
     if (!active.current) return
     setScreen({
       number,
-      message: `Your computer approved Sync for ${name}. Continue only if you matched the numbers on your own devices.`,
+      message: `Sync approved for ${name}. Continue only if the numbers matched on your own devices.`,
       label: 'Finish signing in',
       async confirm() {
         if (!(await firefox('can_link_account', account, ios.platform))?.ok)
@@ -155,7 +155,11 @@ function Pairing({ phone, fragment, username }) {
       )
       if (!active.current) return
       canvas.current.removeAttribute('style')
-      setScreen({ qr: true, message: 'Scan with Firefox on your mobile device.' })
+      setScreen({
+        qr: true,
+        message:
+          'On your phone or tablet, open Firefox Settings, tap “Ready to Scan” and scan this QR code.',
+      })
     }
     await update(channel)
     const result = await poll('/pair/status', { id }, 'ios', update)
@@ -165,8 +169,8 @@ function Pairing({ phone, fragment, username }) {
     if (!active.current) return
     setScreen({
       number,
-      message: 'Only approve if this number matches the one on your mobile device.',
-      label: 'Numbers match · Approve',
+      message: 'Approve only if this number matches the one on your phone or tablet.',
+      label: 'Numbers match — approve',
       async confirm() {
         const jwe = await encrypt(ios, kid, k)
         if (!active.current) return
@@ -183,7 +187,7 @@ function Pairing({ phone, fragment, username }) {
     setScreen({
       message: phone
         ? 'Waiting for Firefox to start syncing…'
-        : 'Finish signing in on your phone. We’ll show you here when it syncs.',
+        : 'Finish signing in on your phone or tablet. This page will update when it syncs.',
     })
     const deadline = Date.now() + 180000
     while (active.current && Date.now() < deadline) {
@@ -202,7 +206,7 @@ function Pairing({ phone, fragment, username }) {
     }
     if (active.current)
       finish(
-        'We couldn’t confirm the first sync yet. On your phone, open Firefox Settings → Sync and tap Sync Now.',
+        'We couldn’t confirm the first sync. On your phone or tablet, open Firefox Settings → Sync and tap Sync Now.',
       )
   }
 
@@ -228,7 +232,7 @@ function Pairing({ phone, fragment, username }) {
       <section class="pair-success orbit-arrival" role="status">
         <img src="/flight.svg" alt="" width="1000" height="454" />
         <h2>You’re in orbit!</h2>
-        <p>Your phone just synced with your Space. Pick up where you left off on either device.</p>
+        <p>Your first sync is complete. Pick up where you left off on either device.</p>
         {phone ? (
           <p>You can close this tab.</p>
         ) : (
@@ -264,7 +268,7 @@ function Pairing({ phone, fragment, username }) {
               )}
               <details id="manual-key" open={backup === false}>
                 <summary>
-                  {backup === false ? 'Use a recovery key' : 'Use a recovery key instead'}
+                  {backup === false ? 'Use your recovery key' : 'Use your recovery key instead'}
                 </summary>
                 <form
                   method="post"

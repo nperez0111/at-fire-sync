@@ -1,5 +1,5 @@
 import { handler } from '../http/handler.ts'
-import { render } from '../http/protocol.ts'
+import { publicPage } from '../http/public-page.ts'
 import { setup } from '../ui/setup.tsx'
 
-export default handler(({ origin }) => render(setup(origin), '/setup'))
+export default handler(publicPage('/setup', setup))

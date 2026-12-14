@@ -5,8 +5,8 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
     <form id="key-form" method="post">
       {!linked && (
         <p>
-          Save this key as the password for AT Fire Sync in your password manager. If it doesn’t
-          offer to save it, copy it manually or download a private backup.
+          This key unlocks your synced data on other devices. Save it as the password for AT Fire
+          Sync in your password manager, or download a copy.
         </p>
       )}
       <label for="username">AT account</label>
@@ -26,14 +26,15 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
         <Copy id="recovery" label="Copy key" />
         {!linked && (
           <button type="button" class="af-small" id="download-backup">
-            Download
+            Download key
           </button>
         )}
       </div>
       {!linked && (
         <div id="af-generated">
           <p class="af-note">
-            Downloads are unencrypted. Keep your key private. We can’t recover it.
+            Keep your key private. The downloaded file isn’t encrypted. We can’t recover a lost key
+            for you.
           </p>
           <label>
             <input id="key-saved" type="checkbox" required autocomplete="off" />
@@ -58,14 +59,14 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
       <p class="af-kicker">AT Fire Sync / Account</p>
       <h1>{linked ? 'Connect Firefox' : 'Save your recovery key'}</h1>
       <div class="af-panel">
-        {reset && <p>Reset complete. Replace your old saved key with this new one.</p>}
+        {reset && <p>Sync has been reset. Replace your old key with this one.</p>}
         {linked ? (
           <>
             <button type="button" class="af-action" id="unlock-passkey" hidden>
               Unlock with passkey
             </button>
             <details id="manual-key">
-              <summary>Use a recovery key instead</summary>
+              <summary>Use your recovery key instead</summary>
               {form}
             </details>
           </>

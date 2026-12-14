@@ -1,4 +1,5 @@
 import { Failure } from '../core/shared.ts'
+import { lookupHandle } from '../account/handle.ts'
 import { render } from '../http/protocol.ts'
 import type { Service } from '../http/service.ts'
 import { ProviderFailure } from '../storage/remote.ts'
@@ -32,6 +33,8 @@ export async function preflight(
 ) {
   try {
     await requireSpaceGrant(session)
+    if (flow !== 'pair' || db.get('link:' + session.did))
+      void lookupHandle({ db, oauth }, session.did).catch(() => {})
 
     const call = await getRemote(oauth, session.did)
     const space = `at:space/${session.did}/${requested.pathname}/${requested.searchParams.get('skey')}`

@@ -23,7 +23,29 @@ def chrome(m, code):
             raise RuntimeError(result["error"])
         return result.get("value")
 
+def check_setup(m):
+    for platform in ['android','ios','configure']:
+        m.navigate(origin+'/setup#'+platform)
+        assert m.execute_async_script("""
+          const platform=arguments[0], done=arguments[arguments.length-1]
+          const guide=document.querySelector(`[data-guide="${platform}"]`)
+          const prefix=platform==='configure'?'':platform+'-'
+          const steps=[platform,prefix+'signin',prefix+'check']
+          function check(index){
+            const panel=document.querySelector('[data-guide]:not([hidden]) .af-panel:not([hidden])')
+            if(!panel || panel.id!==steps[index] || !guide.contains(panel) ||
+               !guide.querySelector('.af-help') ||
+               guide.querySelector('nav [aria-current=step]')?.hash!=='#'+panel.id)return done(false)
+            if(index===2)return done(true)
+            window.addEventListener('hashchange',()=>check(index+1),{once:true})
+            panel.querySelector('.af-row .af-action').click()
+          }
+          check(0)
+        """,script_args=[platform],script_timeout=5000)
+    print("PASS: desktop, iPhone/iPad and Android guides advance through all three steps")
+
 def check_handle_picker(m):
+    check_setup(m)
     m.navigate(origin+"/test-picker")
     field=m.find_element("css selector","input[name=handle]")
     field.send_keys("alice")
@@ -55,6 +77,10 @@ def check_handle_picker(m):
       })
       observer.observe(form,{subtree:true,attributes:true,attributeFilter:['hidden']})
       form.querySelector('button').click()
+      form.querySelector('[data-cancel]').click()
+      form.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+      doc.querySelector('.device-more summary').click()
+      if(!form.closest('details').open || input.value!=='My laptop')return done(false)
     """, script_timeout=5000)
     print("PASS: device rename kept the edit after session expiry and saved on retry")
     menu_check=m.execute_async_script("""
@@ -73,7 +99,8 @@ def check_handle_picker(m):
       doc.querySelector('.af-disconnect [data-cancel]').click()
       if(menu.open)return done('cancel')
       trigger.click()
-      if(!doc.querySelector('.af-disconnect').open)disconnect.click()
+      if(doc.querySelector('.af-disconnect').open)return done('stale confirmation')
+      disconnect.click()
       if (doc.documentElement.scrollWidth > frame.clientWidth) return done('overflow')
       frame.onload=()=>done(!!frame.contentDocument.querySelector('[role=status]') &&
         !frame.contentDocument.querySelector('form[action="/settings/disconnect"]'))

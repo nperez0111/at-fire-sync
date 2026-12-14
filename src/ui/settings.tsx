@@ -1,4 +1,5 @@
 import { Devices, effect, Timestamp, type Device } from './devices.tsx'
+import { asset } from './assets.ts'
 
 type SyncStatus = {
   usage?: { bytes?: number; limit: number; manifest: number; manifestLimit: number }
@@ -185,7 +186,7 @@ export function dashboard({
   const clients = <Devices devices={devices} linked={linked} />
   return String(
     <div class="af-setup af-account dashboard">
-      <link rel="stylesheet" href="/dashboard.css" />
+      <link rel="stylesheet" href={asset('dashboard.css')} />
       {welcome && (
         <section class="orbit-welcome orbit-arrival" role="status">
           <div>
@@ -196,7 +197,7 @@ export function dashboard({
             </p>
             <a href="/setup#add">Add another device →</a>
           </div>
-          <img src="/flight.svg" alt="" width="1000" height="454" />
+          <img src={asset('flight.svg')} alt="" width="1000" height="454" />
         </section>
       )}
       <div class="af-row dashboard-heading">

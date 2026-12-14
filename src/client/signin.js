@@ -55,8 +55,7 @@ function setupLogin() {
       if (recovery.value !== generated) {
         recovery.value = generated
         saved.checked = false
-        status.textContent =
-          'Save the generated key exactly as shown. A different password won’t work.'
+        status.textContent = 'Save this key exactly as shown. A different password won’t work.'
       }
       next.disabled = !saved.checked
     }
@@ -90,7 +89,7 @@ function setupLogin() {
     status.removeAttribute('data-success')
     const match = /^(\d{13})-([\w-]{86})$/.exec(generated ?? recovery.value.trim())
     if (!match && !accountBackup) {
-      status.textContent = 'Autofill or paste the full recovery key saved on your first device.'
+      status.textContent = 'Autofill or paste the full recovery key you saved for this account.'
       recovery.focus()
       return
     }
@@ -126,7 +125,7 @@ function setupLogin() {
       status.dataset.pending = 'true'
       status.textContent = ios
         ? 'Your account will open when Firefox starts syncing.'
-        : 'Firefox accepted the login. Your account will open when syncing starts.'
+        : 'Firefox accepted your sign-in. Your account will open when syncing starts.'
       select('#view-account').hidden = false
       void watchSync()
       return true
@@ -141,6 +140,6 @@ function setupLogin() {
 }
 
 function showManual() {
-  select('#manual-key summary').textContent = 'Use a recovery key'
+  select('#manual-key summary').textContent = 'Use your recovery key'
   select('#manual-key').open = true
 }

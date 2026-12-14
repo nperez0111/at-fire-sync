@@ -12,6 +12,16 @@ for (const form of document.querySelectorAll('form[action="/settings/rename"]'))
   const reauth = form.querySelector('[data-reauth]')
   const save = form.querySelector('button')
   const input = form.elements.namedItem('name')
+  const label = save.textContent
+  const actions = form.closest('.af-controls').querySelectorAll('summary, [data-cancel]')
+  function setSaving(saving) {
+    save.disabled = input.readOnly = saving
+    save.textContent = saving ? 'Saving…' : label
+    for (const action of actions) {
+      if (saving) action.setAttribute('aria-disabled', 'true')
+      else action.removeAttribute('aria-disabled')
+    }
+  }
   form.addEventListener('reset', () => {
     error.textContent = ''
     reauth.hidden = true
@@ -21,7 +31,7 @@ for (const form of document.querySelectorAll('form[action="/settings/rename"]'))
     if (save.disabled) return
     error.textContent = ''
     reauth.hidden = true
-    save.disabled = input.readOnly = true
+    setSaving(true)
     try {
       const response = await fetch(form.action, {
         method: 'POST',
@@ -44,7 +54,7 @@ for (const form of document.querySelectorAll('form[action="/settings/rename"]'))
     } catch {
       error.textContent = 'Couldn’t confirm the new name. Check your connection and try again.'
     } finally {
-      save.disabled = input.readOnly = false
+      setSaving(false)
     }
   })
 }
@@ -58,7 +68,7 @@ for (const controls of document.querySelectorAll('.af-controls')) {
   })
   menu.addEventListener('toggle', () => {
     if (!menu.open) confirm.open = false
-    else if (!confirm.open) confirm.querySelector('summary').focus({ preventScroll: true })
+    else if (!confirm.open) confirm.querySelector('summary').focus()
   })
   confirm.addEventListener('toggle', () => {
     if (confirm.open) confirm.querySelector('[data-cancel]').focus()
@@ -67,6 +77,7 @@ for (const controls of document.querySelectorAll('.af-controls')) {
     const active = controls.querySelector(':scope > details[open]')
     if (!active) return
     event.preventDefault()
+    if (active.querySelector('button:disabled')) return
     active.querySelector('form').reset()
     confirm.open = false
     active.open = false
@@ -74,6 +85,9 @@ for (const controls of document.querySelectorAll('.af-controls')) {
   }
   controls.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') close(event)
+  })
+  controls.addEventListener('click', (event) => {
+    if (event.target.closest('summary[aria-disabled="true"]')) event.preventDefault()
   })
   controls
     .querySelectorAll('[data-cancel]')
@@ -101,7 +115,7 @@ if (start) {
     link.setAttribute('aria-current', 'true')
     start.href = link.href
     start.querySelector('strong').textContent =
-      'Set up ' + (link.hash === '#configure' ? 'Firefox' : link.textContent)
+      link.hash === '#configure' ? 'Set up Firefox' : `Set up Firefox on ${link.textContent.trim()}`
   }
   for (const link of platforms) {
     if (link.hash === preferred) choose(link)
@@ -115,32 +129,27 @@ if (start) {
 
 const wizard = document.querySelector('.af-setup[data-wizard]')
 if (wizard) {
-  const desktop = wizard.querySelector('[data-desktop]')
+  const guides = wizard.querySelectorAll('[data-guide]')
   const devices = wizard.querySelectorAll('.af-devices a')
-  const steps = [...desktop.querySelectorAll('section')]
+  const steps = [...wizard.querySelectorAll('section.af-panel')]
   const links = wizard.querySelectorAll('nav a')
   function showStep(focus) {
     if (focus && location.hash === '#main') return
     const hash = location.hash || preferred
-    const selected = [...devices].find((device) => device.hash === hash) || devices[0]
-    desktop.hidden = selected !== devices[0]
+    const current = steps.find((step) => step.id === hash.slice(1)) || steps[0]
+    const selected = current.closest('[data-guide]')
+    for (const guide of guides) guide.hidden = guide !== selected
     for (const device of devices) {
-      if (device === selected) device.setAttribute('aria-current', 'page')
+      if (device.hash === '#' + selected.dataset.guide) device.setAttribute('aria-current', 'page')
       else device.removeAttribute('aria-current')
-      if (device !== devices[0]) wizard.querySelector(device.hash).hidden = device !== selected
     }
-    const current = desktop.hidden
-      ? wizard.querySelector(selected.hash)
-      : steps.find((step) => step.id === hash.slice(1)) || steps[0]
-    if (current.id === 'android') current.open = true
-    steps.forEach((step, i) => {
-      step.hidden = step !== current
-      if (step === current) links[i].setAttribute('aria-current', 'step')
-      else links[i].removeAttribute('aria-current')
-    })
+    for (const step of steps) step.hidden = step !== current
+    for (const link of links) {
+      if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'step')
+      else link.removeAttribute('aria-current')
+    }
     if (focus) {
-      const target = current.id === 'android' ? current.querySelector('summary') : current
-      target.focus({ preventScroll: true })
+      current.focus({ preventScroll: true })
       wizard.scrollIntoView({ block: 'start' })
     }
   }

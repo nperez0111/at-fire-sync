@@ -1,5 +1,6 @@
 import { raw } from 'hono/html'
 import { Home, Arrow } from './home.tsx'
+import { asset } from './assets.ts'
 const accountDefault = 'https://at-fire-sync.nickthesick.com'
 
 export const accountOrigin = () => process.env.ORIGIN || accountDefault
@@ -7,7 +8,7 @@ export const accountOrigin = () => process.env.ORIGIN || accountDefault
 function Brand() {
   return (
     <>
-      <img width="44" height="44" alt="" src="/mark.svg?v=2" />
+      <img width="44" height="44" alt="" src={asset('mark.svg')} />
       AT Fire Sync
     </>
   )
@@ -34,7 +35,14 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta name="viewport" content="width=device-width,initial-scale=1" />
       <title>{label}</title>
       <meta name="color-scheme" content="dark light" />
-      <script src="/theme.js"></script>
+      <link rel="stylesheet" href={asset('site.css')} />
+      {home ? (
+        <link rel="preload" href={asset('flight.svg')} as="image" />
+      ) : (
+        <link rel="stylesheet" href={asset('setup.css')} />
+      )}
+      <link rel="preload" href={asset('mark.svg')} as="image" />
+      <script src={asset('theme.js')}></script>
       <meta name="description" content={description} />
       {path ? (
         <>
@@ -56,14 +64,8 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:image" content={image} />
       <meta name="twitter:image:alt" content={imageAlt} />
-      <link rel="icon" href="/mark.svg?v=2" type="image/svg+xml" />
-      <link rel="stylesheet" href="/site.css" />
-      <script type="module" src="/setup.js"></script>
-      {home ? (
-        <link rel="preload" href="/flight.svg" as="image" />
-      ) : (
-        <link rel="stylesheet" href="/setup.css" />
-      )}
+      <link rel="icon" href={asset('mark.svg')} type="image/svg+xml" />
+      <script type="module" src={asset('setup.js')}></script>
     </head>
   )
 }
@@ -139,7 +141,7 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?
       <h1>{qr ? 'Pair a mobile device' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
       <p>
         {qr
-          ? 'Sign in with the AT handle you already use for Sync. Have your saved recovery key ready.'
+          ? 'Sign in with the same handle you use for Sync. Then unlock with your passkey or recovery key.'
           : target
             ? 'Sign in with your AT handle to manage your Firefox devices. You won’t need your Sync recovery key.'
             : 'Your provider will ask you to sign in and approve access to your Firefox Space. We’ll create it if needed.'}
@@ -163,11 +165,11 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?
         <p id="search-status" role="status" hidden></p>
         {ios !== undefined && <input type="hidden" name="ios" value={ios} />}
         {target ? <input type="hidden" name="return" value={target} /> : null}
-        <button class="pill primary">
-          Continue with AT Protocol <Arrow />
+        <button class="pill primary" data-continue="">
+          Continue <Arrow />
         </button>
       </form>
-      <p>Enter your handle here. Your password stays with your provider.</p>
+      <p>You’ll enter your password only on your provider’s site.</p>
       <a href={accountOrigin() + '/setup'}>View setup instructions</a>
     </section>,
   )
@@ -186,8 +188,9 @@ export const privacy = String(
     <p>
       AT Fire Sync uses AT Protocol OAuth to sign you in and request access to your Firefox Space.
       It stores authorization state, provider tokens, your identity, Firefox sessions, device
-      details, a signing secret and a key fingerprint. Short-lived cookies keep your browser signed
-      in for ten minutes.
+      details, a signing secret and a key fingerprint. A secure cookie keeps you signed in across
+      browser restarts. On a shared computer, sign out from <a href="/settings">Account</a> when
+      you’re done.
     </p>
     <h2>Storage</h2>
     <p>
@@ -205,9 +208,8 @@ export const privacy = String(
     <p>
       The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
       the server as you would any provider of software handling secrets. Save the key privately and
-      never share it. This browser stays signed in across restarts. An encrypted local copy of your
-      key is available for pairing and recovery for 15 minutes or until you sign out, whichever
-      comes first.
+      never share it. An encrypted local copy of your key is available for pairing and recovery for
+      15 minutes or until you sign out, whichever comes first.
     </p>
     <p>
       For each passkey, your browser encrypts a copy of the recovery key. Your personal Space stores

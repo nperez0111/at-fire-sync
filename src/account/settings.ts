@@ -5,30 +5,7 @@ import { dashboard } from '../ui/settings.tsx'
 import type { Device } from '../ui/devices.tsx'
 import { deviceGrant, removeDevice, managedDevices } from './registry.ts'
 import { onboarding } from './onboarding.ts'
-
-export async function displayName({ db, oauth }: Context, did: string) {
-  const key = 'display:' + did
-  const cached = db.get(key)
-  if (cached) return cached
-  try {
-    const identity = await oauth.identityResolver.resolve(did, {
-      signal: AbortSignal.timeout(3500),
-    })
-    if (identity.did === did && identity.handle && identity.handle !== 'handle.invalid') {
-      const name = '@' + identity.handle
-      db.set(key, name, 3600)
-      return name
-    }
-  } catch {
-    // A slow handle lookup should not block an authenticated device.
-  }
-  return 'AT Fire Sync'
-}
-
-export async function syncUsername(context: Context, did: string) {
-  const name = await displayName(context, did)
-  return name.startsWith('@') ? name.slice(1) : did
-}
+export { displayName, syncUsername } from './handle.ts'
 
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context

@@ -11,7 +11,8 @@ const digest = async (value) =>
 
 async function validate(value) {
   const match = /^(\d{13})-([\w-]{86})$/.exec(value)
-  if (!match) throw Error('Paste the complete recovery key including its timestamp.')
+  if (!match)
+    throw Error('Paste the full recovery key, including the numbers and dash at the start.')
   const { kid, proof } = await derive(match)
   if ((await digest(`${kid}:${await digest(proof)}`)) !== button.dataset.checksum)
     throw Error(
@@ -28,7 +29,7 @@ async function verify() {
   field.readOnly = true
   try {
     await validate(value)
-    verdict.textContent = 'This key matches your Firefox account.'
+    verdict.textContent = 'This recovery key matches your Sync account.'
   } catch (error) {
     verdict.textContent = error.message
   } finally {
@@ -160,7 +161,7 @@ async function sessionValue() {
   const value = await recalled()
   if (!value) {
     remembered = false
-    throw Error('Your recovery key has locked. Reload the page to unlock it again.')
+    throw Error('Your recovery key is locked again. Reload the page to see your options.')
   }
   return value
 }
@@ -169,6 +170,7 @@ async function refresh() {
   retry.hidden = add.hidden = select('#key-access').hidden = true
   list.textContent = ''
   info.textContent = 'Checking your Space…'
+  const passkeys = Promise.all([post('/passkey/load', {}), supported()]).catch(() => null)
   remembered = await recalled()
     .then(async (value) => {
       if (!value) return false
@@ -178,10 +180,12 @@ async function refresh() {
     .catch(() => false)
   select('#key-access').hidden = !remembered
   select('#key-help').textContent = remembered
-    ? 'Your key unlocks for 15 minutes. Keep a separate copy somewhere private.'
-    : 'Use a passkey to view or download your key. Keep it somewhere private.'
+    ? 'Your key stays unlocked for 15 minutes. Keep a separate copy somewhere private.'
+    : 'Use a passkey to view or download your recovery key. Keep it private.'
   try {
-    ;[account, available] = await Promise.all([post('/passkey/load', {}), supported()])
+    const loaded = await passkeys
+    if (!loaded) throw Error()
+    ;[account, available] = loaded
     const count = account.entries.length
     list.replaceChildren(...account.entries.map(row))
     add.hidden = !available || count >= 10
@@ -214,7 +218,7 @@ function edit(action, entry) {
         ? 'This is your last passkey. Re-enter your saved recovery key to keep access to Sync. '
         : '') + 'Removing the encrypted backup won’t delete the passkey from your password manager.'
     : action === 'Add'
-      ? 'Choose a unique name. You’ll create a passkey, then use it once to encrypt your backup.'
+      ? 'Choose a unique name. You’ll create a passkey, then use it to encrypt a copy of your recovery key.'
       : 'Only the name shown on this site will change.'
   select('#name-field').hidden = removing
   name.value = entry?.name ?? ''
