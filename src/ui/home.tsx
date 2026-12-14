@@ -131,8 +131,8 @@ export function Home() {
             In <em>your</em> orbit.
           </h1>
           <p>
-            Sync your devices through your own AT Protocol Space. AT Fire Sync is{' '}
-            <a href={repository}>open source</a>, so you can run it yourself.
+            Pick up where you left off on any device. Sync your Firefox tabs, bookmarks and
+            passwords through your own AT Protocol Space.
           </p>
           <nav class="platforms" aria-label="Setup guides by device">
             {[
