@@ -1,5 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-70 -70 140 140">
-<g id="fox">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-85 -85 170 170">
+<circle r="82" fill="white" stroke="#302e4d" stroke-width="4"/>
+<circle r="71" fill="#28345f" stroke="#302e4d" stroke-width="4"/>
+<g transform="translate(0 6) scale(.99)">
 <path fill="#f35c25" d="M-53 3Q-65-57-57-60Q-47-62-22-35Q0-43 22-35Q47-62 57-60Q65-57 53 3L65 14Q46 40 0 51Q-46 40-65 14Z"/>
 <path fill="#7e3534" d="M-48-45L-31-30L-48-18Z M48-45L31-30L48-18Z"/>
 <path fill="#ff872e" d="M-54 1Q0-76 54 1L0 44Z"/>
@@ -7,4 +9,5 @@
 <g fill="#282236"><ellipse cx="-24" cy="3" rx="4" ry="7"/><ellipse cx="24" cy="3" rx="4" ry="7"/><path d="M-8 24Q0 21 8 24Q8 30 0 33Q-8 30-8 24"/></g>
 <path d="M0 32q3 8 11 2" fill="none" stroke="#282236" stroke-width="2.8" stroke-linecap="round"/>
 </g>
+<path stroke="white" opacity=".8" stroke-width="7" stroke-linecap="round" fill="none" d="M-35-52q19-15 43-11"/>
 </svg>

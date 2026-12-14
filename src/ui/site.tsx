@@ -7,7 +7,7 @@ export const accountOrigin = () => process.env.ORIGIN || accountDefault
 function Brand() {
   return (
     <>
-      <img width="44" height="44" alt="" src="/mark.svg" />
+      <img width="44" height="44" alt="" src="/mark.svg?v=2" />
       AT Fire Sync
     </>
   )
@@ -56,7 +56,7 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:image" content={image} />
       <meta name="twitter:image:alt" content={imageAlt} />
-      <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+      <link rel="icon" href="/mark.svg?v=2" type="image/svg+xml" />
       <link rel="stylesheet" href="/site.css" />
       <script type="module" src="/setup.js"></script>
       {home ? (
