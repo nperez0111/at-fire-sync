@@ -134,7 +134,7 @@ test('public pages, redirects and rejected storage requests expose only named ti
   }
 })
 
-test('connect overlaps handle resolution and restore, renders the DID and reuses a late result', async () => {
+test('connect with an existing Space hint overlaps handle resolution and restore and reuses a late result', async () => {
   const db = new Store(':memory:')
   const check = gate()
   const handle = gate()
@@ -156,6 +156,7 @@ test('connect overlaps handle resolution and restore, renders the DID and reuses
   } as unknown as Service['oauth']
   try {
     db.set('at:' + did, {})
+    db.set('existing:' + did, true, 600)
     const app = testApp(db, origin, { oauth })
     const headers = { cookie: browserCookie(db, did) }
     const page = app.request('/connect', { headers })
@@ -236,6 +237,10 @@ test('fresh sign-in resolves a handle during preflight and skips a second restor
     expect(await page.text()).toContain('alice.example.org')
     expect(restores).toBe(1)
     expect(lookups).toBe(1)
+    // The preflight absence is only valid for the immediate redirect.
+    const reload = await app.request('/connect', { headers: { cookie } })
+    expect(await reload.text()).toContain('autocomplete="new-password"')
+    expect(restores).toBe(2)
   } finally {
     db.db.close()
   }

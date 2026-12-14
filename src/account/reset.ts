@@ -1,10 +1,12 @@
 import { keys } from '../core/keys.ts'
 import type { H3Event } from 'nitro'
-import { check } from '../core/validation.ts'
+import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
 import type { RequestContext } from '../http/context.ts'
 import { render } from '../http/render.ts'
+import { ResetFailure } from '../http/errors.tsx'
+import { ProviderFailure } from '../space/remote.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
 import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
@@ -43,9 +45,12 @@ function show(ctx: RequestContext, action: Action) {
       'standard',
       403,
     )
-  const { did, browser } = account(ctx)
+  const { did, browser, binding } = account(ctx)
   const ticket = ctx.db.get(keys.resetAuth(browser))
-  const auth = ticket?.action === action ? ticket : undefined
+  const auth =
+    ticket?.action === action && ticket.did === did && ticket.binding === binding
+      ? ticket
+      : undefined
   const csrf = auth?.csrf ?? random()
   if (!auth) ctx.db.set(startKeys[action](browser), csrf, 600)
   const pending = !!ctx.db.get(keys.resetPending(did))
@@ -65,7 +70,7 @@ async function start(ctx: RequestContext, event: H3Event, action: Action) {
   const erase = action === 'reset' || option.length === 1
   check(erase || !ctx.db.get(keys.resetPending(owner.did)), 409)
   ctx.db.del(key)
-  const state = 'reset-' + random()
+  const state = (action === 'delete' ? 'reset-delete-' : 'reset-') + random()
   ctx.db.set(keys.resetFlow(hash(state)), { ...owner, action, erase }, 600)
   const url = await ctx.oauth.authorize(owner.did, { scope: ctx.scope, state, prompt: 'login' })
   return redirectWithCookie(event, '__Host-flow', state, url.href)
@@ -75,11 +80,15 @@ function revision(records: Map<string, string>) {
   return hash(JSON.stringify([...records].sort()))
 }
 
-function retry(action: Action, changed = false) {
+function retry(action: Action, { error, changed }: { error?: unknown; changed?: boolean }) {
+  const message = changed
+    ? 'Your Sync data changed while you were confirming. Pause Sync on other devices and try again.'
+    : error instanceof ProviderFailure && error.reason === 'authorization'
+      ? 'Sign in again and allow access to your personal Firefox Space.'
+      : 'Could not check the records in your personal Firefox Space. Try again shortly.'
   return render(
     `<section class="sheet"><h1>Could not verify your Firefox Space</h1>
-    <p>${changed ? 'Your Sync data changed while you were confirming.' : 'Check that your provider allows access to your personal Firefox Space.'}
-    No data was deleted by this attempt. Pause Sync on other devices and sign in again to retry.</p>
+    <p>${message} No data was deleted by this attempt.</p>
     <a href="${paths[action]}">Try again</a></section>`,
     'standard',
     changed ? 409 : 503,
@@ -98,17 +107,26 @@ export async function resetCallback(ctx: RequestContext, event: H3Event, state: 
     403,
   )
   db.del(key)
-  const result = await authorization.run({ did, browser }, () =>
-    oauth.callback(ctx.url.searchParams),
-  )
-  check(result.session.did === did, 403)
+  let result
+  try {
+    result = await authorization.run({ did, browser }, () => oauth.callback(ctx.url.searchParams))
+  } catch (error) {
+    if (db.get(keys.browser(browser)) !== did) throw new ResetFailure(action, error, 'expired')
+    if (ctx.url.searchParams.get('error') === 'access_denied')
+      throw new ResetFailure(action, error, 'denied')
+    // The SDK may wrap a grant-store rejection. Keep the outer HTTP status.
+    const cause = error instanceof Error && error.cause instanceof Failure ? error.cause : error
+    const mismatch = cause instanceof Failure && cause.status === 403
+    throw new ResetFailure(action, error, mismatch ? 'account' : 'provider')
+  }
+  if (result.session.did !== did) throw new ResetFailure(action, new Failure(403), 'account')
   let plan
   if (erase) {
     try {
       await requireSpaceGrant(result.session)
       plan = await planReset(await ctx.getRemote(oauth, did), did)
-    } catch {
-      return retry(action)
+    } catch (error) {
+      return retry(action, { error })
     }
   }
   check(account(ctx).binding === binding, 409)
@@ -148,10 +166,10 @@ function confirm(ctx: RequestContext, event: H3Event, action: Action) {
       let plan
       try {
         plan = await planReset(await ctx.getRemote(oauth, did), did)
-      } catch {
-        return retry(action)
+      } catch (error) {
+        return retry(action, { error })
       }
-      if (revision(plan.records) !== ticket.revision) return retry(action, true)
+      if (revision(plan.records) !== ticket.revision) return retry(action, { changed: true })
       check(account(ctx).binding === binding, 403)
       const mobile = db.get(keys.mobileBrowser(browser))
       // Persist the fence before the first potentially ambiguous remote mutation.

@@ -27,41 +27,52 @@ export async function requireSpaceGrant(session: Session) {
     throw new ProviderFailure('authorization')
 }
 
+// Only /finish may create a Space. A missing Space and a confirmed empty
+// collection are the only results that allow first setup.
+export async function inspectSpace({ oauth, getRemote }: Service, did: string, list = true) {
+  const call = await getRemote(oauth, did)
+  const space = ref(did)
+  const result = await call('getSpace', { space }, 'SpaceNotFound')
+  if (result === null) return false
+  if (!isPersonal(result, did)) throw new ProviderFailure('unavailable')
+  if (!list) return
+  const page = await call('listRecords', {
+    space,
+    repo: did,
+    collection,
+    limit: 1,
+    excludeValues: true,
+  })
+  if (!Array.isArray(page?.records)) throw new ProviderFailure('unavailable')
+  if (page.cursor !== undefined && (typeof page.cursor !== 'string' || !page.cursor))
+    throw new ProviderFailure('unavailable')
+  return page.records.length > 0 || page.cursor !== undefined
+}
+
 export async function preflight(
-  { oauth, getRemote, db }: Service,
+  service: Service,
   session: Session,
   flow: 'mobile' | 'pair' | 'signin',
 ) {
   const started = Date.now()
+  const { oauth, db } = service
+  const { did } = session
   try {
     await requireSpaceGrant(session)
-    const linked = db.get(keys.link(session.did))
-    if (flow !== 'pair' || linked) void lookupHandle({ db, oauth }, session.did).catch(() => {})
-
-    const call = await getRemote(oauth, session.did)
-    const space = ref(session.did)
-    const result = await call('getSpace', { space }, 'SpaceNotFound')
-    // A new account has no Space yet. Only /finish may create it.
-    if (result === null) {
-      db.del(keys.existing(session.did))
-      return
+    const linked = db.get(keys.link(did))
+    if (flow !== 'pair' || linked) void lookupHandle({ db, oauth }, did).catch(() => {})
+    const list = flow !== 'pair' && !linked
+    const existing = await inspectSpace(service, did, list)
+    if (
+      list &&
+      started > (db.get(keys.deletedAt(hash(did))) ?? -1) &&
+      started > (db.get(keys.resetAt(did)) ?? -1)
+    ) {
+      const key = keys.existing(did)
+      if (existing) db.set(key, true, 600)
+      // One redirect only. Never overwrite a concurrent /finish mismatch.
+      else if (db.get(key) !== true) db.set(key, 'empty', 10)
     }
-    if (isPersonal(result, session.did)) {
-      if (flow !== 'pair' && !linked) {
-        const page = await call('listRecords', {
-          space,
-          repo: session.did,
-          collection,
-          limit: 1,
-          excludeValues: true,
-        })
-        if (!Array.isArray(page?.records)) throw new ProviderFailure('unavailable')
-        if (started > (db.get(keys.deletedAt(hash(session.did))) ?? -1))
-          db.set(keys.existing(session.did), !!(page.records.length || page.cursor), 600)
-      }
-      return
-    }
-    throw new ProviderFailure('unavailable')
   } catch (error) {
     const denied =
       error instanceof ProviderFailure

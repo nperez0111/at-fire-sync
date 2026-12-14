@@ -70,6 +70,9 @@ export function connectAccount(
         {reset && <p>Sync has been reset. Replace your old key with this one.</p>}
         {linked ? (
           <>
+            <button type="button" class="af-action" id="use-local-key" hidden>
+              Use the key unlocked in this browser
+            </button>
             <button type="button" class="af-action" id="unlock-passkey" hidden>
               Unlock with passkey
             </button>
@@ -82,6 +85,9 @@ export function connectAccount(
           form
         )}
         <output aria-live="polite"></output>
+        <p id="use-existing" hidden>
+          <a href="/connect">Continue with your existing recovery key</a>
+        </p>
         <p id="profile-help" hidden>
           <a href="/setup#profile-limit" {...newTab}>
             Seeing “Account limit reached for this profile”? ↗

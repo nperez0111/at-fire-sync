@@ -23,27 +23,40 @@ export function currentLogin(db: Store, did: string, started: number) {
 
 export function grantStore(db: Store) {
   const store = db.adapter(keys.at.prefix)
+  // The SDK reads and revokes an existing grant *before* storing a replacement,
+  // then attempts deletion again if persistence fails. Fence all three operations.
+  function checkCallback(did: string) {
+    const flow = authorization.getStore()
+    if (!flow) return false
+    if ('did' in flow) check(flow.did === did && db.get(keys.browser(flow.browser)) === did, 403)
+    else currentLogin(db, did, flow.started)
+    return true
+  }
   return {
-    get: store.get,
+    async get(did: string) {
+      checkCallback(did)
+      return store.get(did)
+    },
     async set(did: string, value: unknown) {
-      const flow = authorization.getStore()
-      if (flow) {
-        if ('did' in flow) {
-          check(flow.did === did && db.get(keys.browser(flow.browser)) === did, 403)
-        } else currentLogin(db, did, flow.started)
-      } else {
+      if (!checkCallback(did)) {
         // A refresh in flight at deletion must not recreate its missing root.
         check(!db.get(keys.deletedAt(hash(did))) || db.get(keys.at(did)), 403)
       }
       await store.set(did, value)
     },
     async del(did: string) {
+      if (checkCallback(did)) {
+        // A callback rotates the provider grant, not the user's browser sessions.
+        forgetCheck(db, did)
+        return store.del(did)
+      }
       // When OAuth refresh detects a revoked grant, end every web session
       // for that DID. A later sign-in must not revive an old cookie.
       for (const key of db.keys(keys.browser.prefix, keys.browser.end)) {
         if (db.get(key) === did) {
           db.del(key)
           db.del(keys.unlock(key.slice(keys.browser.prefix.length)))
+          db.del(keys.setupDraft(key.slice(keys.browser.prefix.length)))
         }
       }
       forgetCheck(db, did)

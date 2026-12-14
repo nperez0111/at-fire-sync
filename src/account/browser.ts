@@ -6,7 +6,7 @@ import { lookupHandle } from './handle.ts'
 import { perAccount } from './pending.ts'
 import { markChecked, recentlyChecked } from '../oauth/checks.ts'
 
-const browserLifetime = 365 * 86400
+export const browserLifetime = 365 * 86400
 const restoreOnce = perAccount<boolean>()
 
 function cookie(event: H3Event, name: string, value: string) {
@@ -60,7 +60,19 @@ export async function renewBrowser(
 export function session(ctx: Context, event: H3Event, did: string, mobile: unknown, path: string) {
   const sid = random()
   const browser = hash(sid)
-  if (ctx.browser) ctx.db.del(keys.browser(ctx.browser))
+  if (ctx.browser) {
+    const previous = keys.browser(ctx.browser)
+    const draft = keys.setupDraft(ctx.browser)
+    // Same-browser reauthentication during first setup must not replace a
+    // downloaded key. Never carry an established unlock across a login.
+    if (ctx.db.get(previous) === did && !ctx.db.get(keys.link(did))) {
+      const value = ctx.db.get(draft)
+      if (value) ctx.db.set(keys.setupDraft(browser), value, browserLifetime)
+    }
+    ctx.db.del(draft)
+    ctx.db.del(keys.unlock(ctx.browser))
+    ctx.db.del(previous)
+  }
   if (mobile) ctx.db.set(keys.mobileBrowser(browser), mobile, 600)
   // The provider just authenticated this grant. Don't restore it again on redirect.
   if (ctx.url.pathname === '/callback') markChecked(ctx.db, did)

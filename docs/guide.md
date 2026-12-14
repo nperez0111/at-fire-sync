@@ -25,8 +25,8 @@ https://at-fire-sync.nickthesick.com
    If your manager doesn’t offer to save it, copy it manually or download it
    and keep the file private. Choose the downloaded `.txt` file on the same
    page to check it before confirming. The file stays on your device.
-   With browser storage available, reloading setup in the same session reuses
-   the encrypted draft for up to 15 minutes. If you see a new key, save it instead.
+   Until setup finishes, the same signed-in browser can reuse the encrypted
+   draft for up to a year if local storage is available. If you see a new key, save it instead.
    On subsequent devices, use the same server, Atmosphere account and passkey or saved key.
    **Signing back in to your Atmosphere account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark
@@ -45,7 +45,7 @@ on shared computers. Separately, the browser keeps one AES-GCM encrypted
 copy in local storage. Open [/pair](https://at-fire-sync.nickthesick.com/pair)
 in the same browser to pair a mobile device without retyping the key. You can
 also download it again or add a passkey from Account → Passkeys & recovery.
-The wrapping key is specific to the session, account and Sync generation and
+**The recovery key itself does not expire.** The temporary unlock is specific to the session, account and Sync generation and
 expires 15 minutes after sign-in or a manual pairing unlock. Viewing the
 dashboard or using a cached key does not extend this window.
 Sign-out, expiry or reset makes the local copy unusable. Keep your own backup.

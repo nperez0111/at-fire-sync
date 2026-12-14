@@ -2,6 +2,7 @@ export const select = (id) => document.querySelector(id)
 export const status = select('.af-setup output')
 export const recovery = select('#recovery')
 const binding = select('[data-account-binding]')?.dataset.accountBinding
+export class KeyMismatch extends Error {}
 
 export function saveKey(value = recovery.value) {
   const download = document.createElement('a')
@@ -39,7 +40,7 @@ export async function post(path, data) {
   if (r.status === 409 && (path === '/finish' || path === '/pair/start')) {
     const conflict = await r.json().catch(() => null)
     if (conflict?.code === 'recovery_key_mismatch')
-      throw Error(
+      throw new KeyMismatch(
         'Recovery key does not match. Check the account, then try another saved file or the key in your password manager.',
       )
   }

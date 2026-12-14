@@ -20,6 +20,8 @@ const deletion = '/settings/delete'
 
 function fixture(path = '/reset') {
   const db = new Store(':memory:')
+  const grants = grantStore(db)
+  db.set(keys.at(did), { token: 'original' })
   const records = new Map([
     ['generation', 'first'],
     ['head', 'second'],
@@ -77,8 +79,16 @@ function fixture(path = '/reset') {
       db.set(keys.state('fixture'), { appState: options.state })
       return new URL('https://auth.example.org')
     },
-    callback: async () => {
-      if (path === deletion) await grantStore(db).set(provider.did, { token: 'fresh' })
+    callback: async (params: URLSearchParams) => {
+      db.del(keys.state(params.get('state')!))
+      if (params.has('error')) throw Error('private provider details')
+      // The SDK attempts to revoke an existing grant before storing its replacement.
+      try {
+        if (await grants.get(provider.did)) await grants.del(provider.did)
+      } catch {
+        // A failed revoke does not prevent the SDK from attempting the set.
+      }
+      await grants.set(provider.did, { token: 'fresh' })
       return {
         session: { did: provider.did, getTokenInfo: async () => ({ scope: provider.scope }) },
       }
@@ -93,7 +103,7 @@ function fixture(path = '/reset') {
       headers:
         path === '/begin'
           ? pageHeaders(source, db.get(keys.browser(hash(session.split('=')[1]))) ?? did, session)
-          : { cookie: session, origin: source },
+          : { cookie: session, origin: source, accept: 'text/html' },
       method: body === undefined ? 'GET' : 'POST',
       body,
     })
@@ -105,11 +115,14 @@ function fixture(path = '/reset') {
     const text = await (await request(path)).text()
     return 'csrf=' + text.match(/name="csrf" value="(\w+)"/)![1]
   }
-  async function reauth(option = '') {
+  async function start(option = '') {
     const login = await request(path + '/login', (await csrf()) + option)
     expect(login.status).toBe(303)
     const flow = login.headers.get('set-cookie')!.split(';')[0]
-    return request('/callback?state=fixture', undefined, cookie + '; ' + flow)
+    return cookie + '; ' + flow
+  }
+  async function reauth(option = '') {
+    return request('/callback?state=fixture', undefined, await start(option))
   }
   async function confirmation(option = '') {
     const response = await reauth(option)
@@ -117,8 +130,71 @@ function fixture(path = '/reset') {
     rotate(response)
     return (await csrf()) + '&confirm=DELETE'
   }
-  return { db, records, provider, request, rotate, csrf, reauth, confirmation }
+  return { db, records, provider, request, rotate, csrf, start, reauth, confirmation }
 }
+
+test.each(['/reset', deletion])(
+  '%s protects the other account during grant replacement',
+  async (path) => {
+    const f = fixture(path)
+    browserCookie(f.db, other, 'neighbor')
+    f.db.set(keys.at(other), { token: 'keep' })
+    f.provider.did = other
+    const response = await f.reauth()
+    expect(response.status).toBe(403)
+    const html = await response.text()
+    expect(html).toContain('same Atmosphere account')
+    expect(html).toContain(`href="${path}"`)
+    expect(f.db.get(keys.at(other))).toEqual({ token: 'keep' })
+    expect(f.db.get(keys.browser(hash('neighbor')))).toBe(other)
+    expect(f.db.get(keys.at(did))).toEqual({ token: 'original' })
+    expect(f.db.liveKeys([keys.resetAuth.kind])).toEqual([])
+    expect(f.provider.reads).toBe(0)
+    f.provider.did = did
+    await f.confirmation()
+    expect(f.db.get(keys.at(did))).toEqual({ token: 'fresh' })
+    expect(f.db.get(keys.browser(hash('fixture')))).toBeUndefined()
+  },
+)
+
+test.each(['/reset', deletion])(
+  '%s retries in place without exposing callback details',
+  async (path) => {
+    const f = fixture(path)
+    const cookies = await f.start()
+    for (const [query, session] of [
+      ['state=fixture', '__Host-session=fixture'],
+      ['state=fixture&state=duplicate', cookies],
+      ['state=expired', cookies],
+      ['state=fixture', cookies.split('; ')[1]],
+    ]) {
+      const response = await f.request('/callback?' + query, undefined, session)
+      expect(response.status).toBe(403)
+      const html = await response.text()
+      expect(html).toContain('same browser')
+      expect(html).toContain(`href="${path}"`)
+    }
+    const denied = await f.request(
+      '/callback?state=fixture&error=access_denied&error_description=private',
+      undefined,
+      cookies,
+    )
+    expect(denied.status).toBe(503)
+    const html = await denied.text()
+    expect(html).toContain('canceled or denied')
+    expect(html).toContain(`href="${path}"`)
+    expect(html).not.toMatch(/private|fixture|\/signin/)
+    expect(f.db.get(keys.at(did))).toEqual({ token: 'original' })
+    expect(f.provider.reads).toBe(0)
+    const body = await f.confirmation()
+    const invalid = await f.request(path, body.replace('DELETE', 'delete'))
+    expect(invalid.status).toBe(400)
+    expect(await invalid.text()).toContain('Type DELETE')
+    const expired = await f.request(path, 'csrf=invalid')
+    expect(expired.status).toBe(403)
+    expect(await expired.text()).toContain(`href="${path}"`)
+  },
+)
 
 test('delete requires fresh same-account OAuth and a purpose-bound, single-use confirmation', async () => {
   const f = fixture(deletion)
@@ -165,6 +241,7 @@ test('delete rejects a reset ticket, expired confirmation or changed account lin
   expect((await f.request(deletion, first)).status).toBe(403)
   const second = await f.confirmation()
   createLink(f.db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
+  expect(await (await f.request(deletion)).text()).not.toContain('name="confirm"')
   expect((await f.request(deletion, second)).status).toBe(403)
   expect(f.db.get(keys.link(did))).toBeDefined()
   expect(f.db.get(keys.at(did))).toBeDefined()
@@ -242,7 +319,10 @@ test('Space deletion checks grant and inventory, fences partial erasure and retr
   const f = fixture(deletion)
   const option = '&space=erase'
   f.provider.scope = 'atproto'
-  expect((await f.reauth(option)).status).toBe(503)
+  const missing = await f.reauth(option)
+  expect(missing.status).toBe(503)
+  expect(await missing.text()).toContain('allow access to your personal Firefox Space')
+  expect(f.provider.reads).toBe(0)
   f.provider.scope = scope
   const body = await f.confirmation(option)
   expect(await (await f.request(deletion)).text()).toContain('Delete account and erase Sync data')

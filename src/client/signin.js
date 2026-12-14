@@ -1,8 +1,8 @@
-import { select, recovery, status, post, saveKey, lastSync } from './form.js'
+import { select, recovery, status, post, saveKey, lastSync, KeyMismatch } from './form.js'
 import { encode, scope, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { setupQR } from './pair.jsx'
-import { remember, setupKey } from './session.js'
+import { remember, setupKey, recalled } from './session.js'
 import { setupKeyFile } from './key-file.js'
 import { supported, unlock } from './passkey.js'
 const newKey = () => Date.now() + '-' + encode(crypto.getRandomValues(new Uint8Array(64)))
@@ -39,6 +39,7 @@ async function setupLogin() {
   const next = select('#key-submit')
   const connect = next
   const passkey = select('#unlock-passkey')
+  const local = select('#use-local-key')
   const profileHelp = select('#profile-help')
   let generated
   const clear = () => {
@@ -89,6 +90,10 @@ async function setupLogin() {
   }
   setupKeyFile(recovery, saved ? () => generated : undefined)
   if (passkey) {
+    void recalled().then((value) => {
+      if (value && local && !connect.disabled) local.hidden = false
+    })
+    if (local) local.onclick = () => submit(undefined, true)
     Promise.all([supported(), post('/passkey/load', {})])
       .then(([available, account]) => {
         if (connect.disabled) return
@@ -98,18 +103,27 @@ async function setupLogin() {
       })
       .catch(showManual)
   }
-  async function submit(accountBackup) {
+  async function submit(accountBackup, useLocal = false) {
     if (connect.disabled) return
     profileHelp.hidden = true
     status.textContent = ''
     status.removeAttribute('data-success')
-    const match = /^(\d{13})-([\w-]{86})$/.exec(generated ?? recovery.value.trim())
+    const match = /^(\d{13})-([\w-]{86})$/.exec(
+      useLocal ? await recalled() : (generated ?? recovery.value.trim()),
+    )
+    if (connect.disabled) return
+    if (useLocal && !match) {
+      local.hidden = true
+      status.textContent = 'The temporary unlock ended. Use your saved key or a passkey.'
+      return
+    }
     if (!match && !accountBackup) {
       status.textContent = 'Autofill or paste the full recovery key you saved for this account.'
       recovery.focus()
       return
     }
     connect.disabled = true
+    if (local) local.disabled = true
     if (passkey) passkey.disabled = true
     recovery.readOnly = true
     connect.textContent = 'Waiting for Firefox…'
@@ -149,6 +163,7 @@ async function setupLogin() {
       clear()
       if (passkey) select('#manual-key').hidden = true
       if (passkey) passkey.hidden = true
+      if (local) local.hidden = true
       connect.textContent = 'Connecting to your Space…'
       status.dataset.pending = 'true'
       status.textContent = mobile
@@ -158,6 +173,15 @@ async function setupLogin() {
       void watchSync()
       return true
     } catch (e) {
+      if (saved && e instanceof KeyMismatch) {
+        form.hidden = true
+        clear()
+        status.textContent =
+          'This account already has a different key. Use the one saved when Sync was first connected.'
+        select('#use-existing').hidden = false
+        return
+      }
+      if (local) local.disabled = false
       recovery.readOnly = false
       if (passkey) passkey.disabled = false
       connect.disabled = false

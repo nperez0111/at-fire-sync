@@ -1,13 +1,145 @@
 import { expect, test } from 'vitest'
 import { hash } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
 import { scope } from '../src/space/personal.ts'
-import { testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
+import { marker } from './generation.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
 const mobile = { platform: 'android', code_challenge: hash('verifier') }
+
+test.each([did, 'did:plc:other'])(
+  'only same-account reauthentication preserves an unfinished draft: %s',
+  async (previous) => {
+    const db = new Store(':memory:')
+    const oauth = { callback: async () => ({ session: { did } }) } as unknown as Service['oauth']
+    try {
+      const app = testApp(db, origin, { oauth, getRemote: async () => async () => null })
+      const cookie = browserCookie(db, previous)
+      const headers = { cookie }
+      expect((await app.request('/connect', { headers })).status).toBe(200)
+      const browser = hash('fixture')
+      const draft = db.get(keys.setupDraft(browser))
+      expect(draft).toBeTruthy()
+      db.set(keys.unlock(browser), 'short-lived')
+      db.set(keys.state('fixture'), { appState: 'flow' })
+      db.set(keys.returnTo(hash('flow')), '/settings')
+      const response = await app.request('/callback?state=fixture', {
+        headers: { cookie: cookie + '; __Host-flow=flow' },
+      })
+      const sid = response.headers.get('set-cookie')!.match(/__Host-session=([^;]+)/)![1]
+      expect(db.get(keys.setupDraft(hash(sid)))).toBe(previous === did ? draft : undefined)
+      expect(db.get(keys.setupDraft(browser))).toBeUndefined()
+      expect(db.get(keys.unlock(hash(sid)))).toBeUndefined()
+      expect(db.get(keys.unlock(browser))).toBeUndefined()
+    } finally {
+      db.db.close()
+    }
+  },
+)
+
+test('direct connect checks remote records without a fresh positive hint and reuses the result', async () => {
+  const db = new Store(':memory:')
+  const headers = { cookie: browserCookie(db, did) }
+  const calls: string[] = []
+  const app = testApp(db, origin, {
+    getRemote: async () => async (op, args) => {
+      calls.push(op)
+      if (op === 'getSpace')
+        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+      return { records: [{ rkey: 'generation' }] }
+    },
+  })
+  try {
+    for (const hint of [undefined, false, true]) {
+      if (hint !== undefined) db.set(keys.existing(did), hint, hint ? 0 : 600)
+      calls.length = 0
+      for (let i = 0; i < 2; i++) {
+        const page = await (await app.request('/connect', { headers })).text()
+        expect(page).toContain('autocomplete="current-password"')
+        expect(page).not.toContain('data-draft-key')
+      }
+      expect(calls).toEqual(['getSpace', 'listRecords'])
+    }
+  } finally {
+    db.db.close()
+  }
+})
+
+test('connect fails closed on uncertain Space state and retries without caching the failure', async () => {
+  const db = new Store(':memory:')
+  const headers = { cookie: browserCookie(db, did) }
+  let state = 'offline'
+  const app = testApp(db, origin, {
+    getRemote: async () => async (op, args) => {
+      if (state === 'offline') throw Error('offline')
+      if (state === 'wrong policy') return { space: args.space }
+      if (op === 'getSpace')
+        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+      return state === 'empty' ? { records: [] } : {}
+    },
+  })
+  try {
+    for (state of ['offline', 'wrong policy', 'malformed listing']) {
+      const response = await app.request('/connect', { headers })
+      expect(response.status).toBe(503)
+      const page = await response.text()
+      expect(page).toContain('href="/connect"')
+      expect(page).not.toContain('id="key-form"')
+      expect(db.get(keys.setupDraft(hash('fixture')))).toBeUndefined()
+    }
+    state = 'empty'
+    expect(await (await app.request('/connect', { headers })).text()).toContain('data-draft-key')
+  } finally {
+    db.db.close()
+  }
+})
+
+test('a concurrent initialization mismatch switches setup to recovery on reload without issuing a link', async () => {
+  const db = new Store(':memory:')
+  const headers = pageHeaders(origin, did, browserCookie(db, did))
+  const kid = '1700000000000-abcdefghijklmnopqrstuv'
+  let initialized = false
+  const calls: string[] = []
+  const app = testApp(db, origin, {
+    getRemote: async () => async (op, args) => {
+      calls.push(op)
+      if (op === 'getSpace')
+        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+      if (op === 'getRecord' && initialized) return marker(did, kid)
+      return { records: [] }
+    },
+  })
+  try {
+    expect(await (await app.request('/connect', { headers })).text()).toContain('data-draft-key')
+    initialized = true
+    const { transaction } = await result(
+      await app.request('/begin', { method: 'POST', headers, body: '{}' }),
+    )
+    const finish = await app.request('/finish', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        transaction,
+        kid,
+        proof: hash('wrong'),
+        challenge: hash('pkce'),
+        jwe: '',
+      }),
+    })
+    expect(finish.status).toBe(409)
+    expect(await finish.json()).toMatchObject({ code: 'recovery_key_mismatch' })
+    expect(db.get(keys.link(did))).toBeUndefined()
+    const page = await (await app.request('/connect', { headers })).text()
+    expect(page).toContain('autocomplete="current-password"')
+    expect(calls).toEqual(['getSpace', 'listRecords', 'getSpace', 'getRecord'])
+  } finally {
+    db.db.close()
+  }
+})
 
 async function callback(respond: (space: string) => Response, grant = scope, flow = 'signin') {
   const db = new Store(':memory:')

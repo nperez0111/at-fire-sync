@@ -5,8 +5,9 @@ import { resetCallback } from './reset.ts'
 import { authorization, currentLogin } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
 import { render } from '../http/render.ts'
+import { ResetFailure } from '../http/errors.tsx'
 import { login } from '../ui/site.tsx'
-import { check } from '../core/validation.ts'
+import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { nativeRequest } from '../firefox/native.ts'
 import { redirectWithCookie, session } from './browser.ts'
@@ -37,14 +38,23 @@ export async function callback(ctx: RequestContext, event: H3Event) {
   const { db, url, oauth } = ctx
   const state = getCookie(event, '__Host-flow')
   const param = url.searchParams.get('state')
-  check(
-    state &&
-      param &&
-      url.searchParams.getAll('state').length === 1 &&
-      db.get(keys.state(param))?.appState === state,
-    403,
-  )
-  if (state.startsWith('reset-')) return resetCallback(ctx, event, state)
+  const expected = param && db.get(keys.state(param))?.appState
+  const valid = param && expected === state && url.searchParams.getAll('state').length === 1
+  // An unmatched state can select only the retry page, never authorize a callback.
+  const hint = typeof expected === 'string' && expected ? expected : state
+  if (hint?.startsWith('reset-')) {
+    const flow = db.get(keys.resetFlow(hash(hint)))
+    const action =
+      flow?.action === 'delete' || hint.startsWith('reset-delete-') ? 'delete' : 'reset'
+    if (!valid || !state) throw new ResetFailure(action, new Failure(403))
+    try {
+      return await resetCallback(ctx, event, state)
+    } catch (error) {
+      if (error instanceof ResetFailure) throw error
+      throw new ResetFailure(action, error)
+    }
+  }
+  check(valid && state, 403)
   const started = db.get(keys.loginStart(hash(state))) ?? 0
   const result = await authorization.run({ started }, () => oauth.callback(url.searchParams))
   // The account isn't known at /login. Don't turn an older, still outstanding
