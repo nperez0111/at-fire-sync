@@ -50,6 +50,19 @@ function fixture() {
     }
   return { db, call, app, signed, fail: () => (outage = true) }
 }
+test('Zen Sync from preferences opens connect without forwarding URL credentials', async () => {
+  const { app, db } = fixture()
+  const start = await app.request(
+    '/?context=oauth_webchannel_v1&entrypoint=preferences&action=email&service=sync&client_id=5882386c6d801776&response_type=code&state=unused&code_challenge=unused&keys_jwk=unused',
+  )
+  assert.equal(start.status, 303)
+  assert.equal(start.headers.get('location'), '/connect')
+  assert.match(await (await app.request('/connect')).text(), /action="\/login"/)
+  const connected = await app.request('/connect', { headers: { cookie: browserCookie(db, did) } })
+  assert.match(await connected.text(), /id="recovery"/)
+  assert.equal((await app.request('/?service=sync')).status, 200)
+})
+
 test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {
   const { signed, app, db } = fixture()
   const cookie = browserCookie(db, did)
