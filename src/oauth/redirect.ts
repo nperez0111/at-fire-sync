@@ -16,16 +16,16 @@ function cookie(event: H3Event, name: string, value: string) {
   })
 }
 
-export async function renewBrowser(
-  event: H3Event,
+// Public pages can start this work without renewing the cookie or reading private pages.
+export async function checkBrowser(
   { db, oauth }: Pick<Context, 'db' | 'oauth'>,
   sid: string,
+  path: string,
 ) {
   const key = 'browser:' + hash(sid)
   const did = db.get(key)
   if (did) {
     if (!db.get('checked:' + did) && db.get('at:' + did)) {
-      const path = event.url.pathname
       if (path === '/connect' || (path === '/pair' && db.get('link:' + did)))
         void lookupHandle({ db, oauth }, did).catch(() => {})
       // Don't let parallel page loads bypass an outstanding revocation check.
@@ -37,7 +37,18 @@ export async function renewBrowser(
       })
       if (db.get(key) !== did) return
     }
-    db.renew(key, browserLifetime)
+    return key
+  }
+}
+
+export async function renewBrowser(
+  event: H3Event,
+  config: Pick<Context, 'db' | 'oauth'>,
+  sid: string,
+) {
+  const key = await checkBrowser(config, sid, event.url.pathname)
+  if (key && config.db.get(key)) {
+    config.db.renew(key, browserLifetime)
     cookie(event, '__Host-session', sid)
   }
 }

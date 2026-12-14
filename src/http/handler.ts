@@ -5,7 +5,7 @@ import { service, type Service } from './service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
 import { log } from '../core/log.ts'
-import { renewBrowser } from '../oauth/redirect.ts'
+import { checkBrowser, renewBrowser } from '../oauth/redirect.ts'
 
 export type RequestContext = Context & Service & { res: ProtocolReply }
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
@@ -24,12 +24,13 @@ export function handler(run: Endpoint, storage = false) {
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
       const sid = getCookie(event, '__Host-session')
       const browser = hash(sid || '')
-      if (
-        sid &&
-        req.method === 'GET' &&
-        /^\/(settings(\/.*)?|connect|pair|reset)$/.test(url.pathname)
-      )
-        await renewBrowser(event, config, sid)
+      if (sid && req.method === 'GET') {
+        if (/^\/(settings(\/.*)?|connect|pair|reset)$/.test(url.pathname))
+          await renewBrowser(event, config, sid)
+        else if (['/', '/setup', '/privacy'].includes(url.pathname))
+          void checkBrowser(config, sid, url.pathname).catch(() => {})
+      }
+      const sessionMs = Date.now() - started
       const res = new ProtocolReply()
       const body = await readBody(req, storage)
       const result = await run(
@@ -49,6 +50,18 @@ export function handler(run: Endpoint, storage = false) {
         event,
       )
       response = result instanceof Response ? result : res.response(result)
+      if (
+        req.method === 'GET' &&
+        ['/settings', '/settings/clients'].includes(url.pathname) &&
+        db.get('browser:' + browser)
+      ) {
+        const duration = Date.now() - started
+        response.headers.set(
+          'server-timing',
+          `session;dur=${sessionMs}, dashboard;dur=${duration - sessionMs}`,
+        )
+        log({ event: 'dashboard', session_ms: sessionMs, duration_ms: duration })
+      }
     } catch (error) {
       response = failureResponse(error, event)
     }

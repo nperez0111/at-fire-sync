@@ -9,7 +9,7 @@ export * from './validation.ts'
 export * from './hawk.ts'
 export const pagePolicy =
   "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
-export function html(res: Reply, content: string, path = '') {
+export function html(res: Reply, content: string, path = '', dashboard = false) {
   // Only the handle picker needs third-party resources. Keep key entry same-origin.
   if (content.includes('<actor-typeahead')) {
     res.setHeader(
@@ -20,7 +20,7 @@ export function html(res: Reply, content: string, path = '') {
     res.setHeader('content-security-policy', `${pagePolicy}; form-action 'none'`)
   }
   res.setHeader('content-type', 'text/html; charset=utf-8')
-  res.end(page(content, path))
+  res.end(page(content, path, dashboard))
 }
 export type Context = {
   req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>

@@ -17,7 +17,7 @@ const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
 const description =
   'Sign in once with your AT Protocol handle to sync Firefox bookmarks, tabs and history through your personal Space.'
 
-function Head({ account, path }: { account: string; path: string }) {
+function Head({ account, path, dashboard }: { account: string; path: string; dashboard: boolean }) {
   const home = path === '/'
   const image = account + '/night-flight.png'
   const imageAlt =
@@ -28,7 +28,9 @@ function Head({ account, path }: { account: string; path: string }) {
       ? 'Set up Firefox Sync | AT Fire Sync'
       : path === '/privacy'
         ? 'Privacy | AT Fire Sync'
-        : 'Connect | AT Fire Sync'
+        : dashboard
+          ? 'Account & devices | AT Fire Sync'
+          : 'Connect | AT Fire Sync'
   return (
     <head>
       <meta charset="utf-8" />
@@ -41,6 +43,7 @@ function Head({ account, path }: { account: string; path: string }) {
       ) : (
         <link rel="stylesheet" href={asset('setup.css')} />
       )}
+      {dashboard && <link rel="stylesheet" href={asset('dashboard.css')} />}
       <link rel="preload" href={asset('mark.svg')} as="image" />
       <script src={asset('theme.js')}></script>
       <meta name="description" content={description} />
@@ -109,13 +112,13 @@ function Footer({ account }: { account: string }) {
 }
 // Callers supply rendered fragments; only this boundary accepts trusted markup.
 
-export function page(content: string, path = '') {
+export function page(content: string, path = '', dashboard = false) {
   const account = accountOrigin()
   return (
     '<!doctype html>' +
     String(
       <html lang="en">
-        <Head account={account} path={path} />
+        <Head account={account} path={path} dashboard={dashboard} />
         <body>
           <a class="skip" href="#main">
             Skip to content

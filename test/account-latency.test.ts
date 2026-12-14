@@ -17,6 +17,37 @@ function gate() {
   return { wait, release }
 }
 
+test('public navigation starts the session check without waiting or consuming dashboard state', async () => {
+  const db = new Store(':memory:')
+  const check = gate()
+  let restores = 0
+  const oauth = {
+    async restore() {
+      restores++
+      await check.wait
+    },
+  } as unknown as Service['oauth']
+  try {
+    db.set('at:' + did, {})
+    const app = testApp(db, origin, { oauth })
+    const headers = { cookie: browserCookie(db, did) }
+    const home = await app.request('/', { headers })
+    expect(home.headers.has('set-cookie')).toBe(false)
+    expect(await home.text()).not.toContain(did)
+    expect(restores).toBe(1)
+    check.release()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(db.get('checked:' + did)).toBe(true)
+    const dashboard = await app.request('/settings', { headers })
+    expect(dashboard.headers.get('server-timing')).toContain('dashboard;dur=')
+    expect(await dashboard.text()).toContain('Synced data')
+    expect(restores).toBe(1)
+  } finally {
+    check.release()
+    db.db.close()
+  }
+})
+
 test('parallel browsers wait for the same revocation check before renewing or rendering', async () => {
   const db = new Store(':memory:')
   const check = gate()
@@ -32,6 +63,8 @@ test('parallel browsers wait for the same revocation check before renewing or re
   try {
     db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
+    await app.request('/setup', { headers: { cookie: browserCookie(db, did, 'warm') } })
+    expect(restores).toBe(1)
     const requests = ['first', 'second'].map((sid) =>
       app.request('/settings', { headers: { cookie: browserCookie(db, did, sid) } }),
     )

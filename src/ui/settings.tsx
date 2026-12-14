@@ -186,7 +186,6 @@ export function dashboard({
   const clients = <Devices devices={devices} linked={linked} />
   return String(
     <div class="af-setup af-account dashboard">
-      <link rel="stylesheet" href={asset('dashboard.css')} />
       {welcome && (
         <section class="orbit-welcome orbit-arrival" role="status">
           <div>

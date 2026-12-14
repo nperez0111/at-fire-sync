@@ -45,6 +45,8 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       clientsFirst: path === '/settings/clients',
     }),
     '',
+    200,
+    { dashboard: true },
   )
 }
 

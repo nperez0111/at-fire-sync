@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 
 // Keep the event vocabulary closed. Never accept free-form URLs, errors or identifiers.
 type Event =
+  | { event: 'dashboard'; session_ms: number; duration_ms: number }
   | { event: 'request'; area: 'storage' | 'account'; status: number; duration_ms: number }
   | {
       event: 'space'
