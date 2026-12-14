@@ -1,0 +1,83 @@
+import { decode, encode, text } from './keys.js'
+
+const random = (size) => crypto.getRandomValues(new Uint8Array(size))
+const unavailable = 'This browser or passkey can’t unlock Sync. Use your saved recovery key.'
+
+export async function supported() {
+  if (!globalThis.PublicKeyCredential || !navigator.credentials) return false
+  const capabilities = await PublicKeyCredential.getClientCapabilities?.().catch(() => null)
+  return capabilities?.['extension:prf'] !== false
+}
+
+// WebAuthn supplies a device-protected secret, not an account login. AT OAuth
+// authenticates the requests. No credential response or PRF output leaves here.
+export async function register(did) {
+  const salt = random(32)
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      rp: { name: 'AT Fire Sync' },
+      user: { id: random(32), name: `Firefox · ${did.slice(-8)}`, displayName: 'AT Fire Sync' },
+      challenge: random(32),
+      pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })),
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+      extensions: { prf: { eval: { first: salt } } },
+      timeout: 60000,
+    },
+  })
+  if (!credential?.getClientExtensionResults().prf?.enabled) throw Error(unavailable)
+  return { id: encode(new Uint8Array(credential.rawId)), salt: encode(salt) }
+}
+
+async function keyFor({ id, salt }) {
+  const credential = await navigator.credentials.get({
+    publicKey: {
+      challenge: random(32),
+      allowCredentials: [{ type: 'public-key', id: decode(id) }],
+      extensions: { prf: { eval: { first: decode(salt) } } },
+      userVerification: 'required',
+      timeout: 60000,
+    },
+  })
+  const secret = credential?.getClientExtensionResults().prf?.results?.first
+  if (credential?.id !== id || secret?.byteLength !== 32) throw Error(unavailable)
+  try {
+    return await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  } finally {
+    new Uint8Array(secret).fill(0)
+  }
+}
+
+function params(did, { id, salt, iv }) {
+  return {
+    name: 'AES-GCM',
+    iv: decode(iv),
+    additionalData: text.encode(
+      JSON.stringify(['AT Fire Sync v1', location.origin, did, id, salt]),
+    ),
+  }
+}
+
+export async function wrap(did, registration, recovery) {
+  const key = await keyFor(registration)
+  const envelope = { ...registration, iv: encode(random(12)) }
+  const ciphertext = await crypto.subtle.encrypt(params(did, envelope), key, text.encode(recovery))
+  return { ...envelope, ciphertext: encode(new Uint8Array(ciphertext)) }
+}
+
+export async function unlock({ did, envelope }) {
+  try {
+    const key = await keyFor(envelope)
+    const bytes = await crypto.subtle.decrypt(
+      params(did, envelope),
+      key,
+      decode(envelope.ciphertext),
+    )
+    const value = new TextDecoder().decode(bytes)
+    new Uint8Array(bytes).fill(0)
+    if (/^\d{13}-[\w-]{86}$/.test(value)) return value
+  } catch (error) {
+    if (error.name === 'NotAllowedError')
+      throw Error('Passkey cancelled or unavailable. Try again or paste your recovery key.')
+  }
+  throw Error(unavailable)
+}

@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { post } from './form.js'
 import { text, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
+import { supported, unlock } from './passkey.js'
 
 async function comparisonNumber(key, flow) {
   const bytes = await crypto.subtle.digest(
@@ -19,6 +20,7 @@ function Pairing({ phone, fragment }) {
   const active = useRef(true)
   const timer = useRef()
   const [busy, setBusy] = useState(false)
+  const [backup, setBackup] = useState(null)
   const [error, setError] = useState('')
   const [screen, setScreen] = useState({
     initial: true,
@@ -41,6 +43,13 @@ function Pairing({ phone, fragment }) {
   }
 
   useEffect(() => {
+    if (!phone) {
+      Promise.all([supported(), post('/passkey/load', {})])
+        .then(([available, account]) => {
+          if (active.current && available && account.envelope) setBackup(account)
+        })
+        .catch(() => {}) // Pairing with the manual key still works offline from the vault.
+    }
     const leave = () => finish('Start over to pair a device.')
     addEventListener('pagehide', leave)
     return () => {
@@ -90,8 +99,10 @@ function Pairing({ phone, fragment }) {
     })
   }
 
-  async function show() {
-    const match = /^(\d{13})-([\w-]{86})$/.exec(recovery.current.value.trim())
+  async function show(usePasskey) {
+    const value = usePasskey ? await unlock(backup) : recovery.current.value.trim()
+    if (!active.current) return
+    const match = /^(\d{13})-([\w-]{86})$/.exec(value)
     if (!match) throw Error('Paste your full saved recovery key.')
     const { proof, kid, k } = await derive(match)
     const { id, key } = await post('/pair/start', { proof, kid })
@@ -129,12 +140,14 @@ function Pairing({ phone, fragment }) {
     })
   }
 
-  async function run() {
+  async function run(usePasskey = false) {
     if (busy || !active.current) return
     setBusy(true)
     setError('')
     try {
-      await (screen.confirm ?? (phone ? scan : show))()
+      if (screen.confirm) await screen.confirm()
+      else if (phone) await scan()
+      else await show(usePasskey)
     } catch (e) {
       if (!active.current) return
       if (!recovery.current || !screen.initial) finish('Start over to pair a device.')
@@ -152,6 +165,11 @@ function Pairing({ phone, fragment }) {
       {!phone && (
         <>
           <div hidden={!screen.initial}>
+            {backup && (
+              <button type="button" class="af-action" disabled={busy} onClick={() => run(true)}>
+                Unlock with passkey
+              </button>
+            )}
             <label for="recovery">Sync recovery key</label>
             <input
               ref={recovery}
@@ -172,7 +190,13 @@ function Pairing({ phone, fragment }) {
       )}
       <strong id="qr-number">{screen.number}</strong>
       {screen.label && (
-        <button type="button" class="af-action" id="qr-action" disabled={busy} onClick={run}>
+        <button
+          type="button"
+          class="af-action"
+          id="qr-action"
+          disabled={busy}
+          onClick={() => run()}
+        >
           {screen.label}
         </button>
       )}

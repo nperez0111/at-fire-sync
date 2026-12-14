@@ -6,7 +6,12 @@ export function connectAccount(linked: boolean, reset = false): string {
       <p class="af-kicker">AT Fire Sync / Account</p>
       <h1>Connect Firefox</h1>
       <div class="af-panel">
-        <p>
+        {linked && (
+          <button type="button" class="af-action" id="unlock-passkey" hidden>
+            Unlock with passkey
+          </button>
+        )}
+        <p id="key-instructions">
           {reset
             ? 'Reset complete. Generate and save a new recovery key, then reconnect each device using that key.'
             : linked

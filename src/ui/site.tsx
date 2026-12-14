@@ -204,6 +204,11 @@ export const privacy = String(
       the server as you would any provider of software handling secrets. Save the key privately and
       never share it.
     </p>
+    <p>
+      If you enable a passkey, your browser encrypts a backup of the key and stores it in your
+      personal Space with the credential ID and encryption parameters. Your passkey secret stays on
+      your device or with your passkey provider. Removing the backup doesn’t delete the passkey.
+    </p>
     <h2>Disconnecting</h2>
     <p>
       Send Tab commands stay in the receiving device’s queue for up to 28 days or 256 messages.

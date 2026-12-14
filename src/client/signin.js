@@ -2,6 +2,7 @@ import { select, recovery, status, post, connect, generate, saveKey, lastSync } 
 import { encode, scope, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { setupQR } from './pair.jsx'
+import { supported, unlock } from './passkey.js'
 function updateActions() {
   const hasKey = !!recovery.value.trim()
   select('#af-generated').textContent = ''
@@ -74,12 +75,24 @@ function setupLogin() {
     status.textContent = ''
     select('[data-copy="recovery"]').focus()
   })
-  connect.onclick = async () => {
+  const passkey = select('#unlock-passkey')
+  if (passkey) {
+    Promise.all([supported(), post('/passkey/load', {})])
+      .then(([available, account]) => {
+        if (!account.envelope || !available || recovery.readOnly) return
+        select('#key-instructions').textContent = 'Or paste your saved recovery key.'
+        passkey.hidden = false
+        passkey.onclick = () => submit(account)
+      })
+      .catch(() => {}) // A failed backup lookup must not block manual sign-in.
+  }
+  connect.onclick = () => submit()
+  async function submit(accountBackup) {
     if (connect.disabled) return
     status.textContent = ''
     status.removeAttribute('data-success')
     const match = /^(\d{13})-([\w-]{86})$/.exec(recovery.value.trim())
-    if (!match) {
+    if (!match && !accountBackup) {
       status.textContent = generate
         ? 'Enter a saved recovery key or generate one on the first device.'
         : 'Paste the full recovery key saved on your first device.'
@@ -87,12 +100,14 @@ function setupLogin() {
       return
     }
     connect.disabled = true
+    if (passkey) passkey.disabled = true
     const saved = select('#key-saved')
     if (saved) saved.disabled = true
     recovery.readOnly = true
     connect.textContent = 'Waiting for Firefox…'
     try {
-      const { proof, kid, k } = await derive(match)
+      const key = accountBackup ? /^(\d{13})-([\w-]{86})$/.exec(await unlock(accountBackup)) : match
+      const { proof, kid, k } = await derive(key)
       const { transaction, ios, ...account } = await post('/begin', {})
       if (!(await firefox('can_link_account', account, ios?.platform))?.ok)
         throw Error('Firefox cancelled sign-in.')
@@ -125,6 +140,7 @@ function setupLogin() {
     } catch (e) {
       if (saved) saved.disabled = false
       recovery.readOnly = false
+      if (passkey) passkey.disabled = false
       connect.disabled = false
       connect.textContent = 'Try again'
       status.textContent = e.message

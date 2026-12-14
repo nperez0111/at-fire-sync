@@ -2,10 +2,10 @@ export function verification(checksum: string) {
   return String(
     <section class="sheet">
       <a href="/settings">← Account overview</a>
-      <h1>Verify saved key</h1>
+      <h1>Passkeys &amp; recovery</h1>
       <p>
-        Check that your backup matches the key you used to connect Firefox. This check runs in your
-        browser and doesn’t change your account.
+        A passkey lets you unlock Sync after AT sign-in. Your browser encrypts a copy of your
+        recovery key for your personal Space. Keep the original in case your passkey is unavailable.
       </p>
       <label for="backup">Recovery key</label>
       <input
@@ -16,9 +16,23 @@ export function verification(checksum: string) {
         autocapitalize="off"
       />
       <button type="button" id="verify" data-checksum={checksum}>
-        Check key
+        Check key locally
       </button>
       <p role="status" id="verdict"></p>
+      <h2>Passkey</h2>
+      <p id="passkey-info" role="status">
+        Checking your Space…
+      </p>
+      <button type="button" id="add-passkey" hidden>
+        Create passkey
+      </button>
+      <button type="button" id="test-passkey" hidden>
+        Test passkey
+      </button>
+      <button type="button" id="remove-passkey" hidden>
+        Remove encrypted backup
+      </button>
+      <p id="passkey-result" role="status"></p>
       <script type="module" src="/verify.js"></script>
     </section>,
   )

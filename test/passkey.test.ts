@@ -1,0 +1,155 @@
+import { expect, test } from 'vitest'
+import { hash, Store } from '../src/core/shared.ts'
+import { createLink } from '../src/firefox/link.ts'
+import { verifyGeneration } from '../src/storage/recovery.ts'
+import type { Call } from '../src/storage/remote.ts'
+import { planReset } from '../src/storage/reset.ts'
+import { collection, ref } from '../src/storage/spaces.ts'
+import { browserCookie, testApp } from './app.ts'
+
+const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+const origin = 'https://sync.example.org'
+const kid = '1700000000000-' + hash('key').slice(0, 22)
+const proof = hash('proof')
+const bytes = (size: number) => Buffer.alloc(size, 255).toString('base64url')
+const envelope = { id: bytes(1), salt: bytes(32), iv: bytes(12), ciphertext: bytes(116) }
+const save = { did, kid, proof, envelope }
+const remove = { did, kid, proof, id: envelope.id }
+
+async function fixture() {
+  const db = new Store(':memory:')
+  const records = new Map<string, any>()
+  const provider = { exists: true, onRead: () => {} }
+  const call: Call = async (op, args: any) => {
+    expect(args.space).toBe(ref(did))
+    expect(JSON.stringify(args)).not.toContain(proof)
+    if (op === 'getSpace')
+      return provider.exists
+        ? { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+        : null
+    expect(args.repo).toBe(did)
+    if (op === 'applyWrites') {
+      for (const w of args.writes) {
+        expect(w.collection).toBe(collection)
+        if (w.$type === 'com.atproto.space.applyWrites#create') {
+          expect(records.has(w.rkey)).toBe(false)
+          records.set(w.rkey, w.value)
+        } else {
+          expect(w.$type).toBe('com.atproto.space.applyWrites#delete')
+          records.delete(w.rkey)
+        }
+      }
+      return {}
+    }
+    expect(args.collection).toBe(collection)
+    if (op === 'listRecords')
+      return { records: [...records.keys()].map((rkey) => ({ rkey, collection, cid: hash(rkey) })) }
+    expect(op).toBe('getRecord')
+    provider.onRead()
+    return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
+  }
+  await verifyGeneration(call, did, kid, proof)
+  createLink(db, did, origin, kid, proof)
+  const cookie = browserCookie(db, did)
+  function client(site: string) {
+    const app = testApp(db, site, { getRemote: async () => call })
+    return (action: string, body: unknown = {}, headers = {}) =>
+      app.request('/passkey/' + action, {
+        method: 'POST',
+        headers: { origin: site, cookie, 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      })
+  }
+  return { db, records, provider, call, client, post: client(origin) }
+}
+
+test('one wrapped key per origin, readable before linking and erased with the Space', async () => {
+  const { db, post, client, records, call } = await fixture()
+  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
+  const other = { ...save, envelope: { ...envelope, id: bytes(1023) } }
+  const [first, second] = await Promise.all([post('save', save), post('save', other)])
+  expect(await first.json()).toEqual({ ok: true })
+  expect(second.status).toBe(409)
+  expect(records.size).toBe(2)
+  db.del('link:' + did)
+  expect(await (await post('load')).json()).toEqual({ did, envelope })
+  const another = client('https://other.example.org')
+  expect(await (await another('load')).json()).toEqual({ did, envelope: null })
+  createLink(db, did, origin, kid, proof)
+  expect((await post('remove', { ...remove, id: bytes(2) })).status).toBe(409)
+  expect(await (await post('remove', remove)).json()).toEqual({ ok: true })
+  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
+  expect((await post('save', other)).status).toBe(200)
+  await (await planReset(call, did)).erase()
+  expect(records.size).toBe(0)
+})
+
+test('every action requires a current same-origin browser and respects the reset fence', async () => {
+  const { db, post } = await fixture()
+  for (const [action, body] of Object.entries({ load: {}, save, remove })) {
+    expect((await post(action, body, { cookie: '' })).status).toBe(403)
+    expect((await post(action, body, { origin: 'https://other.example.org' })).status).toBe(403)
+    db.set('reset-pending:' + did, true)
+    expect((await post(action, body)).status).toBe(409)
+    db.del('reset-pending:' + did)
+  }
+})
+
+test('writes need matching local and remote proof and cannot bootstrap a generation', async () => {
+  const { db, records, post, provider } = await fixture()
+  for (const [action, body] of Object.entries({ save, remove })) {
+    if (action === 'remove') expect((await post('save', save)).status).toBe(200)
+    expect((await post(action, { ...body, did: 'did:plc:other' })).status).toBe(403)
+    expect((await post(action, { ...body, proof: hash('wrong') })).status).toBe(409)
+    db.del('link:' + did)
+    expect((await post(action, body)).status).toBe(409)
+    createLink(db, did, origin, kid, proof)
+    const generation = records.get('generation')
+    records.set('generation', { ...generation, digest: hash('other') })
+    expect((await post(action, body)).status).toBe(409)
+    records.delete('generation')
+    expect((await post(action, body)).status).toBe(409)
+    expect(records.size).toBe(action === 'save' ? 0 : 1)
+    records.set('generation', generation)
+  }
+  provider.exists = false
+  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
+  expect((await post('save', save)).status).toBe(409)
+})
+
+test('logout during remote reads fences writes and disclosure', async () => {
+  const { db, post, provider, records } = await fixture()
+  provider.onRead = () => db.del('browser:' + hash('fixture'))
+  expect((await post('save', save)).status).toBe(403)
+  expect(records.size).toBe(1)
+  browserCookie(db, did)
+  expect((await post('load')).status).toBe(403)
+})
+
+test('only canonical, exact-size envelopes cross the API in either direction', async () => {
+  const { post, records } = await fixture()
+  expect((await post('load', { proof })).status).toBe(400)
+  expect((await post('save', { ...save, extra: true })).status).toBe(400)
+  for (const change of [
+    { id: '' },
+    { id: bytes(1024) },
+    { id: '_x' },
+    { id: '/w' },
+    { salt: bytes(31) },
+    { salt: bytes(32) + '=' },
+    { iv: bytes(13) },
+    { ciphertext: bytes(115) },
+    { ciphertext: null },
+    { extra: true },
+  ]) {
+    const body = { ...save, envelope: { ...envelope, ...change } }
+    expect((await post('save', body)).status).toBe(400)
+  }
+  expect((await post('save', save)).status).toBe(200)
+  const stored = [...records.values()].find((value) => value.envelope)
+  stored.envelope.id = '_x'
+  expect((await post('load')).status).toBe(503)
+  stored.envelope.id = envelope.id
+  stored.version = 2
+  expect((await post('load')).status).toBe(503)
+})

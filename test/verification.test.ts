@@ -34,6 +34,12 @@ test('verify saved backup offline against the linked account without revealing t
   try {
     // @ts-expect-error Browser entrypoint is plain JS.
     await import('../src/client/verify.js')
+    // The passkey panel probes for a wrapped key before any user input.
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      '/passkey/load',
+      expect.objectContaining({ method: 'POST', body: '{}' }),
+    )
+    request.mockClear()
     input.value = prefix + secret
     await listeners.click()
     expect(input.textContent).toContain('key matches')

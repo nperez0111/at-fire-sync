@@ -213,13 +213,13 @@ export function dashboard({
               <summary>Account identifier</summary>
               <code>{did}</code>
             </details>
-            <p>Keep your recovery key private. You’ll need it to connect another device.</p>
+            <p>Use a passkey to unlock Sync. Keep your recovery key as a backup.</p>
             <p>
               <a href="/reset">Forgot your recovery key?</a>
             </p>
             {linked && (
               <p>
-                <a href="/settings/recovery">Verify saved key</a>
+                <a href="/settings/recovery">Passkeys &amp; recovery</a>
               </p>
             )}
             <dl>
