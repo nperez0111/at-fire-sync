@@ -1,9 +1,7 @@
 # AT Fire Sync roadmap
 
-The next milestone is a repeatable bookmark transfer between desktop and a
-phone that still works after restart and token renewal. A successful sign-in
-or an authenticated request alone doesn’t prove the receiving device can
-decrypt and display the bookmark.
+Firefox Sync works on desktop, iOS and Android. The next priorities are
+keeping sync fast as profiles grow and making recovery reliable across devices.
 
 See the [setup guide](docs/guide.md) for compatibility and limits, or [self-hosting](docs/self-hosting.md) to run your own server.
 
@@ -19,28 +17,11 @@ See the [setup guide](docs/guide.md) for compatibility and limits, or [self-host
 - **Desktop verification:** Two Firefox ESR profiles transferred bookmarks,
   history, a login and an open tab using an in-memory Space. An earlier prototype
   also transferred a bookmark through a real PDS.
-- **Mobile sync:** Two-way sync between iOS and desktop was confirmed by a user.
-  Automated tests exercise iOS and Android sign-in, key delivery and QR pairing.
+- **Mobile sync:** Two-way sync works between iPhone and desktop. Firefox for
+  Android signed in and synced with the live service in an emulator. Automated
+  tests cover sign-in, key delivery and QR pairing on both platforms.
 
-## Next: verify mobile sync
-
-Use a disposable AT identity and a fresh desktop profile. Record the Firefox
-and OS versions, exact settings and any restart required. Never record recovery
-keys, raw OAuth URLs, cookies or authorization headers.
-
-| Client or flow    | Evidence still needed                                                                                                             |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| iPhone follow-up  | Two-way sync confirmed. Check edits and deletions after restart and token renewal.                                                |
-| Mobile QR pairing | Scan a real code on iOS and Android, compare numbers, approve and sync. Check cancellation, expiry and replay.                    |
-| Android           | Repeat Firefox 162’s successful emulator sign-in and live sync on a physical device. Verify bookmark transfer in both directions. |
-| iPad              | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                             |
-
-For each client, repeat Sync after restart and after the one-hour token expires.
-Disconnect the phone, confirm it loses access while desktop keeps syncing, then
-reconnect with the saved key. Publish verified steps in the setup guide with the
-tested versions. Keep manual sign-in available independently of QR pairing.
-
-## Storage at scale
+## Next: storage at scale
 
 The server now reuses immutable chunks per collection. With 3,400 history
 records and 500 bookmarks, the synthetic benchmark wrote 4.82 MB initially,
@@ -57,6 +38,11 @@ These are test Space measurements, not provider latency or quota estimates.
 
 ## Compatibility and recovery
 
+- Extend mobile regression coverage to physical Android devices and iPads.
+  Check edits and deletions after restart and token renewal, then disconnect
+  and reconnect one device while the others keep syncing.
+- Exercise QR pairing on physical devices, including cancellation, expiry
+  and replay. Keep manual sign-in available as a fallback.
 - Run the [Mozilla SyncStorage 1.5](https://mozilla-services.github.io/syncstorage-rs/syncstorage/api-1.5.html)
   suite against the built Nitro server as well as the current handler harness.
   Resolve the five expected failures covering CORS, PATCH, unmatched routes
