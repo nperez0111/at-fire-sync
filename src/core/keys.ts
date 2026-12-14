@@ -7,6 +7,7 @@ function family(kind: string) {
 const batch = family('batch')
 
 export const keys = {
+  oauthSigningKey: 'oauth-signing-key',
   at: family('at'),
   state: family('state'),
   loginStart: family('login-start'),

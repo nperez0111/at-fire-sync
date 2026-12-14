@@ -63,7 +63,7 @@ These are test Space measurements, not provider latency or quota estimates.
   and single-record limits. Three other cases depend on Mozilla credentials
   or reproducing batch-ID collisions.
 - Repeat the live PDS trial on the current deployment. Test provider
-  reauthorization and restoring SQLite with its original key volume. Confirm
+  reauthorization and restoring SQLite with its original `DB_ENCRYPTION_KEY`. Confirm
   existing devices can sync again without creating a new Space or key generation.
 - Verify Send Tab between physical devices, including offline delivery and
   expiry. The server currently queues commands for polling without push wakeups.

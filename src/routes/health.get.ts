@@ -2,7 +2,7 @@ import { handler } from '../http/handler.ts'
 
 export default handler(
   ({ db }) => {
-    db.health()
+    db.hasRecords()
     return { ok: true }
   },
   { lane: 'health' },

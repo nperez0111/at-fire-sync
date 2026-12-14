@@ -24,11 +24,12 @@ production Nitro build. The current baseline is 59 passes, three skips and five
 strict expected failures. See [the roadmap](../ROADMAP.md) for compatibility gaps.
 
 For a [local Docker build](self-hosting.md#build-from-source), use `at-fire-sync:local`.
-To run the Node build directly, export `ORIGIN` with your public HTTPS origin and run
+To run the Node build directly, export `ORIGIN` with your public HTTPS origin and
+`DB_ENCRYPTION_KEY` with 64 hex digits. Generate it once with `openssl rand -hex 32`
+and reuse it for the same database. Run
 `HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default
-`unified.sqlite` path. Set `DB_KEY_FILE` to a file containing 64 hex digits,
-or use `DB=:memory:` for a disposable database. Without `OAUTH_KEY_FILE` (a private P-256 JWK),
-the AT client uses public OAuth.
+`unified.sqlite` path or use `DB=:memory:` for a disposable database. The server
+generates the OAuth signing JWK and stores it encrypted in the database.
 
 See [System architecture](architecture.md) for workflow ownership, credential lifetimes and storage guarantees.
 

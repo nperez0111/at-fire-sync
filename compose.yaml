@@ -13,14 +13,10 @@ services:
     environment:
       PORT: '8000'
       TRUST_REAL_IP: ${TRUST_REAL_IP:-0}
-      DB_KEY_FILE: /keys/db.key
-      OAUTH_KEY_FILE: /keys/oauth.jwk
+      DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?Set DB_ENCRYPTION_KEY to 64 hex digits}
       ORIGIN: ${ORIGIN:?Set ORIGIN to your public HTTPS origin}
       SPACE_TYPE: ${SPACE_TYPE:-com.nickthesick.at-fire-sync.space}
     ports: ['127.0.0.1:8000:8000']
-    volumes: ['sync:/data', 'sync-key:/keys:ro']
+    volumes: ['sync:/data']
 volumes:
   sync:
-  sync-key:
-    external: true
-    name: ${COMPOSE_PROJECT_NAME}_sync-key

@@ -1,40 +1,36 @@
 #!/usr/bin/env bash
 # Variables in sh -ec snippets expand inside the helper container.
 # shellcheck disable=SC2016
+set +x
 set -euo pipefail
 umask 077
 die() { echo "$*" >&2; exit 1; }
 [[ $# == 2 ]] || die 'Usage: backup.sh {backup-live|backup|verify|restore} FILE.age'
+[[ ${DB_ENCRYPTION_KEY:-} =~ ^[0-9a-fA-F]{64}$ ]] || die 'Set DB_ENCRYPTION_KEY to 64 hexadecimal digits'
 script_dir=$(cd "$(dirname "$0")" && pwd)
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-files=(service.sqlite db.key oauth.jwk)
 validate() { (cd "$stage" && node "$script_dir/validate-backup.mjs"); }
 
 if [[ $1 != verify ]]; then
   project=${COMPOSE_PROJECT_NAME:?Set the explicit Compose project name}
   [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die 'Invalid Compose project name'
   data=${project}_sync
-  keys=${project}_sync-key
   helper=(docker run --rm --network none --read-only)
 fi
 
 case $1 in
   backup-live|backup)
     : "${AGE_RECIPIENT:?Set the age public recipient}"
-    docker volume inspect "$data" "$keys" >/dev/null
+    docker volume inspect "$data" >/dev/null
     if [[ $1 == backup ]]; then
-      for vol in "$data" "$keys"; do
-        active=$(docker ps -q --filter "volume=$vol")
-        [[ -z $active ]] || die "Stop containers using $vol first"
-      done
+      active=$(docker ps -q --filter "volume=$data")
+      [[ -z $active ]] || die "Stop containers using $data first"
     fi
-    "${helper[@]}" -v "$data:/data:ro" -v "$keys:/keys:ro" --tmpfs /stage node:24-alpine sh -ec '
+    "${helper[@]}" -v "$data:/data:ro" --tmpfs /stage node:24-alpine sh -ec '
       mode=$1
-      for f in /data/service.sqlite /keys/db.key /keys/oauth.jwk; do
-        test -f "$f" && test ! -L "$f" || exit 1
-      done
-      set -- data/service.sqlite keys/db.key keys/oauth.jwk
+      test -f /data/service.sqlite && test ! -L /data/service.sqlite || exit 1
+      set -- data/service.sqlite
       for f in /data/service.sqlite-*; do
         if test ! -e "$f" && test ! -L "$f"; then continue; fi
         test -f "$f" && test ! -L "$f" || { echo "Unsafe SQLite sidecar" >&2; exit 1; }
@@ -56,7 +52,7 @@ try {
   db.close()
 }
 JS
-        set -- stage/service.sqlite keys/db.key keys/oauth.jwk
+        set -- stage/service.sqlite
       fi
       tar cf - -C / "$@"
     ' sh "$1" | tar xf - --strip-components=1 --no-same-owner -C "$stage"
@@ -74,7 +70,7 @@ JS
     # Validate exactly the standalone database that will be archived.
     rm -f -- "$stage/service.sqlite-wal" "$stage/service.sqlite-shm"
     validate
-    tar cf - -C "$stage" "${files[@]}" | age -r "$AGE_RECIPIENT" > "$stage/encrypted"
+    tar cf - -C "$stage" service.sqlite | age -r "$AGE_RECIPIENT" > "$stage/encrypted"
     # Publish only complete ciphertext, without replacing an earlier backup.
     output=$(mktemp -- "$2.partial.XXXXXXXX")
     trap 'rm -rf -- "$stage" "$output"' EXIT
@@ -84,27 +80,19 @@ JS
   verify|restore)
     age -d -i "${AGE_IDENTITY:?Set the age identity file}" < "$2" > "$stage/archive"
     # Never extract paths, symlinks, permissions or ownership from an input archive.
-    for file in "${files[@]}"; do
-      tar -xOf "$stage/archive" "$file" > "$stage/$file"
-    done
+    tar -xOf "$stage/archive" service.sqlite > "$stage/service.sqlite"
     validate
     if [[ $1 == restore ]]; then
       volumes=$(docker volume ls -q)
-      for vol in "$data" "$keys"; do
-        if grep -Fxq "$vol" <<< "$volumes"; then die "Refusing existing volume $vol"; fi
-      done
+      if grep -Fxq "$data" <<< "$volumes"; then die "Refusing existing volume $data"; fi
       docker volume create --label "com.docker.compose.project=$project" \
         --label com.docker.compose.volume=sync "$data" >/dev/null
-      docker volume create "$keys" >/dev/null
-      tar cf - -C "$stage" "${files[@]}" |
-        "${helper[@]}" -i -v "$data:/data" -v "$keys:/keys" --tmpfs /stage node:24-alpine sh -ec '
-          test -z "$(ls -A /data)" && test -z "$(ls -A /keys)" || exit 1
-          cd /stage
-          tar xf -
-          chown 1000:1000 /data
-          install -o 1000 -g 1000 -m 400 db.key oauth.jwk /keys/
-          install -o 1000 -g 1000 -m 600 service.sqlite /data/
-        '
+      "${helper[@]}" -i -v "$data:/data" node:24-alpine sh -ec '
+        test -z "$(ls -A /data)"
+        umask 077
+        cat > /data/service.sqlite
+        chown 1000:1000 /data /data/service.sqlite
+      ' < "$stage/service.sqlite"
     fi
     ;;
   *) die 'Expected backup-live, backup, verify or restore' ;;

@@ -353,10 +353,8 @@ with tempfile.TemporaryDirectory() as provider:
     space=Path(provider,"records.json")
     space.write_text("[]")
     for host in ["127.0.0.1","127.0.0.2"]:
-        db_key=Path(provider,"db.key")
-        db_key.write_text(os.urandom(32).hex())
         server=sp.Popen(["node","--import","tsx","test/desktop.ts",host,str(space)],
-                        env={**os.environ,"NODE_ENV":"test","DB_KEY_FILE":str(db_key)},stdout=sp.PIPE,text=True)
+                        env={**os.environ,"NODE_ENV":"test","DB_ENCRYPTION_KEY":os.urandom(32).hex()},stdout=sp.PIPE,text=True)
         try:
             assert server.stdout.readline().strip()=="ready"
             if host=="127.0.0.1":

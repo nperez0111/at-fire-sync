@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { generateKeyPairSync } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { hash } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
@@ -52,19 +52,28 @@ export function grantStore(db: Store) {
   }
 }
 
-export async function oauthClient(db: Store, origin: string, scope: string, keyFile?: string) {
-  const key = keyFile ? await JoseKey.fromJWK(readFileSync(keyFile, 'utf8')) : undefined
-  const auth = key
-    ? ({
-        token_endpoint_auth_method: 'private_key_jwt',
-        token_endpoint_auth_signing_alg: 'ES256',
-        jwks_uri: origin + '/jwks.json',
-      } as const)
-    : ({ token_endpoint_auth_method: 'none' } as const)
+function signingKey(db: Store) {
+  db.transaction(() => {
+    if (db.get(keys.oauthSigningKey)) return
+    if (db.hasRecords()) throw new Error('Existing database is missing its OAuth signing key')
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const jwk = {
+      ...privateKey.export({ format: 'jwk' }),
+      kid: 'sync-1',
+      key_ops: ['sign'],
+      alg: 'ES256',
+    }
+    db.set(keys.oauthSigningKey, jwk, 'permanent')
+  })
+  return JoseKey.fromJWK(db.get(keys.oauthSigningKey))
+}
+
+export async function oauthClient(db: Store, origin: string, scope: string) {
+  const key = await signingKey(db)
   return new NodeOAuthClient({
     fetch: secureFetch,
     requestLock: locked,
-    keyset: key ? [key] : undefined,
+    keyset: [key],
     clientMetadata: {
       client_id: origin + '/client-metadata.json',
       client_uri: origin,
@@ -75,7 +84,9 @@ export async function oauthClient(db: Store, origin: string, scope: string, keyF
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       dpop_bound_access_tokens: true,
-      ...auth,
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_signing_alg: 'ES256',
+      jwks_uri: origin + '/jwks.json',
     },
     stateStore: db.adapter(keys.state.prefix, 600),
     sessionStore: grantStore(db),

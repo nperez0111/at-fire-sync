@@ -28,10 +28,8 @@ export async function createService() {
   if (!process.env.ORIGIN) throw new Error('Set ORIGIN to the public HTTPS origin of AT Fire Sync.')
   const origin = https(process.env.ORIGIN)
   const path = process.env.DB || 'unified.sqlite'
-  if (path !== ':memory:' && !process.env.DB_KEY_FILE)
-    throw new Error('Persistent storage requires DB_KEY_FILE. Run init-keys.sh before startup.')
   const db = new Store(path)
-  const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
+  const oauth = await oauthClient(db, origin, scope)
   warmDashboard()
   setInterval(() => maintain(db, path), 60000).unref()
   return {

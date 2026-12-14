@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -8,7 +9,7 @@ target="${source_project}-restore"
 cleanup() {
   docker rm -f "$source_project" >/dev/null 2>&1 || true
   rm -rf -- "$tmp"
-  docker volume rm "$source_project"_sync{,-key} "$target"_sync{,-key} >/dev/null 2>&1 || true
+  docker volume rm "${source_project}_sync" "${target}_sync" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 reject() {
@@ -17,17 +18,22 @@ reject() {
 export COMPOSE_PROJECT_NAME=$source_project AGE_IDENTITY=$tmp/identity
 age-keygen -o "$AGE_IDENTITY"
 AGE_RECIPIENT=$(age-keygen -y "$AGE_IDENTITY")
-export AGE_RECIPIENT
+DB_ENCRYPTION_KEY=$(node -p 'crypto.randomBytes(32).toString("hex")')
+export AGE_RECIPIENT DB_ENCRYPTION_KEY
 archive=$tmp/state.age
 tool=(bash scripts/backup.sh)
 ORIGIN=https://sync.example.org docker compose config --quiet
-sh init-keys.sh
 docker volume create "${source_project}_sync" >/dev/null
 helper=(docker run --network none --rm)
-"${helper[@]}" -v "${source_project}_sync-key:/keys:ro" node:24-alpine cat /keys/db.key > "$tmp/db.key"
-DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp/service.sqlite" <<'JS'
+node --input-type=module - "$tmp/service.sqlite" <<'JS'
+import { generateKeyPairSync } from 'node:crypto'
+import { keys } from './src/core/keys.ts'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
+const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+store.set(keys.oauthSigningKey, {
+  ...privateKey.export({ format: 'jwk' }), kid: 'sync-1', key_ops: ['sign'], alg: 'ES256',
+}, 'permanent')
 store.set('fixture', { value: 'restored' })
 store.db.close()
 JS
@@ -35,10 +41,15 @@ JS
   sh -c 'cat > /data/service.sqlite' < "$tmp/service.sqlite"
 "${tool[@]}" backup "$tmp/clean.age"
 "${tool[@]}" verify "$tmp/clean.age"
+reject env -u DB_ENCRYPTION_KEY "${tool[@]}" verify "$tmp/clean.age"
+DB_ENCRYPTION_KEY=invalid reject "${tool[@]}" verify "$tmp/clean.age"
+wrong=$(node -p 'crypto.randomBytes(32).toString("hex")')
+DB_ENCRYPTION_KEY=$wrong reject "${tool[@]}" backup "$tmp/wrong.age"
+test ! -e "$tmp/wrong.age"
 
 # Freeze the files before close can checkpoint the second commit.
 mkdir "$tmp/crash"
-DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp" <<'JS'
+node --input-type=module - "$tmp" <<'JS'
 import { copyFileSync } from 'node:fs'
 import { Store } from './src/core/store.ts'
 const dir = process.argv[2]
@@ -72,7 +83,7 @@ reject "${tool[@]}" backup "$archive"
 "${tool[@]}" verify "$archive"
 mkdir "$tmp/cold"
 age -d -i "$AGE_IDENTITY" "$archive" | tar xf - -C "$tmp/cold"
-DB_KEY_FILE=$tmp/cold/db.key node --input-type=module - "$tmp/cold/service.sqlite" <<'JS'
+node --input-type=module - "$tmp/cold/service.sqlite" <<'JS'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
 if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing cold WAL commit')
@@ -106,26 +117,36 @@ reject "${tool[@]}" backup-live "$archive"
 head -c -1 "$archive" > "$tmp/truncated.age"
 reject "${tool[@]}" verify "$tmp/truncated.age"
 export COMPOSE_PROJECT_NAME=$target
-age -d -i "$AGE_IDENTITY" "$archive" | tar xf - -C "$tmp"
-[[ ! -e $tmp/service.sqlite-wal && ! -e $tmp/service.sqlite-shm ]]
-for file in db.key oauth.jwk service.sqlite; do
-  mv "$tmp/$file" "$tmp/original"
-  printf '%064d' 0 > "$tmp/$file"
-  tar cf - -C "$tmp" db.key oauth.jwk service.sqlite | age -r "$AGE_RECIPIENT" > "$tmp/bad.age"
-  reject "${tool[@]}" restore "$tmp/bad.age"
-  mv "$tmp/original" "$tmp/$file"
-done
+age -d -i "$AGE_IDENTITY" "$archive" > "$tmp/live.tar"
+[[ $(tar tf "$tmp/live.tar") == service.sqlite ]]
+tar xf "$tmp/live.tar" -C "$tmp"
+DB_ENCRYPTION_KEY=$wrong reject "${tool[@]}" verify "$archive"
+DB_ENCRYPTION_KEY=$wrong reject "${tool[@]}" restore "$archive"
+mkdir "$tmp/bad"
+cp "$tmp/service.sqlite" "$tmp/bad/service.sqlite"
+node --input-type=module - "$tmp/bad/service.sqlite" <<'JS'
+import { keys } from './src/core/keys.ts'
+import { Store } from './src/core/store.ts'
+const store = new Store(process.argv[2])
+store.del(keys.oauthSigningKey)
+store.db.close()
+JS
+tar cf - -C "$tmp/bad" service.sqlite | age -r "$AGE_RECIPIENT" > "$tmp/bad.age"
+reject "${tool[@]}" restore "$tmp/bad.age"
+printf 'not SQLite' > "$tmp/bad/service.sqlite"
+tar cf - -C "$tmp/bad" service.sqlite | age -r "$AGE_RECIPIENT" > "$tmp/bad.age"
+reject "${tool[@]}" restore "$tmp/bad.age"
 "${tool[@]}" restore "$archive"
 reject "${tool[@]}" restore "$archive"
-"${helper[@]}" --user 1000:1000 -v "${target}_sync:/data" -v "${target}_sync-key:/keys:ro" \
+# Inspect the volume inside the helper container.
+# shellcheck disable=SC2016
+"${helper[@]}" --user 1000:1000 -v "${target}_sync:/data" \
   node:24-alpine sh -ec '
-    test -w /data && test -w /data/service.sqlite && test -r /keys/db.key && test -r /keys/oauth.jwk
-    tar cf - -C / data/service.sqlite keys/db.key keys/oauth.jwk
-  ' > "$tmp/restored.tar"
-for file in db.key oauth.jwk service.sqlite; do
-  tar xOf "$tmp/restored.tar" --wildcards "*/$file" | cmp - "$tmp/$file"
-done
-DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp/service.sqlite" <<'JS'
+    test -w /data && test -w /data/service.sqlite
+    test "$(ls -A /data)" = service.sqlite
+    cat /data/service.sqlite
+  ' | cmp - "$tmp/service.sqlite"
+node --input-type=module - "$tmp/service.sqlite" <<'JS'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
 if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing WAL commit')

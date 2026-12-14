@@ -58,7 +58,7 @@ Your AT account gets you into your Space, but it can’t decrypt your Firefox da
 
 ## Run your own server
 
-The [self-hosting guide](docs/self-hosting.md) walks you through setting up Docker Compose, a public HTTPS origin and persistent keys. Compose pulls `ghcr.io/nperez0111/at-fire-sync:main` by default. You can also build from source.
+Docker Compose needs just `ORIGIN` (your public HTTPS origin) and `DB_ENCRYPTION_KEY` (64 hex digits from `openssl rand -hex 32`). Protect `.env` and save the key separately from your database backup. The server generates its OAuth signing key and stores it encrypted in SQLite. Follow the [self-hosting guide](docs/self-hosting.md) to use the published image or build from source.
 
 ---
 

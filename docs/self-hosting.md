@@ -7,35 +7,46 @@ origin and one SQLite database. The same AT authorization covers sign-in
 and access to SyncStorage records. The service checks or creates the personal
 Space when you connect.
 
-For a **new installation**, install Docker with Compose and choose a public
+For a **new installation**, install Docker with Compose and OpenSSL. Choose a public
 HTTPS origin. Replace `https://sync.example.org` below with your origin, without
-a path or trailing slash. You only need two files to run the published image:
+a path or trailing slash. Generate the database encryption key **once**:
 
 ```sh
 mkdir at-fire-sync
 cd at-fire-sync
 base=https://raw.githubusercontent.com/nperez0111/at-fire-sync/main
 curl -fsSLO "$base/compose.yaml"
-curl -fsSLO "$base/init-keys.sh"
-printf '%s\n' 'ORIGIN=https://sync.example.org' > .env
-sh init-keys.sh
+(
+  umask 077
+  set -C
+  key=$(openssl rand -hex 32) || exit 1
+  printf 'ORIGIN=https://sync.example.org\nDB_ENCRYPTION_KEY=%s\n' "$key" > .env
+)
 docker compose up -d --wait --pull always sync
 curl -fsS http://127.0.0.1:8000/health
 ```
 
-Compose pulls `ghcr.io/nperez0111/at-fire-sync:main`. It requires `ORIGIN` and
-defaults to project `at-fire-sync`. The database lives in `at-fire-sync_sync`
-and the keys in `at-fire-sync_sync-key`. Keep the same origin and project name.
+Compose pulls `ghcr.io/nperez0111/at-fire-sync:main`. Only `ORIGIN` and
+`DB_ENCRYPTION_KEY` (64 hex digits) are required. The default project,
+`at-fire-sync`, uses one volume, `at-fire-sync_sync`, mounted at `/data`.
+On first start the server generates a private OAuth signing JWK and stores
+it encrypted in SQLite. It reuses that key on subsequent starts.
 
-**Existing installation?** Before running any commands, check the project name
-with `docker compose ls` and verify both volumes with `docker volume ls`.
+Protect `.env` with `chmod 600 .env`. Never commit it or share the output of
+`docker compose config`, which includes the key. Save `DB_ENCRYPTION_KEY`
+in a password manager separately from your database backups. A new key
+cannot decrypt an existing database.
+
+**Existing installation?** Keep the same origin and database encryption key.
+Check the project name with `docker compose ls` and verify the data volume
+with `docker volume ls`.
 If your project has a different name, export `COMPOSE_PROJECT_NAME` with that
 name in every shell before running Compose or the scripts. The shell scripts
 don’t read `.env`. Changing the project name can start an empty database.
 
 ## Build from source
 
-From the repository root, configure `.env` and initialize keys as above for a
+From the repository root, configure `.env` as above for a
 new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local` to `.env`, then run:
 
 ```sh
@@ -77,7 +88,8 @@ Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect
 ## Backups, upgrades and sessions
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.
-After backing up and verifying the volumes, repeat `docker compose up -d --wait --pull always sync`
+After backing up the `sync` volume and verifying your saved encryption key,
+repeat `docker compose up -d --wait --pull always sync`
 to update the published image, or repeat the source build commands for a local image.
 
 To **move to another operator**, first verify your saved key in Settings and back
@@ -89,11 +101,7 @@ those records. Sign devices in again; local grants,
 device names and pending commands don’t migrate. Verify a bookmark on another device. Losing the key is different from losing the server:
 the Space cannot recover that key.
 
-- Stop the service and back up the `sync` data volume and `sync-key` volume separately.
-  Keep both `db.key` and `oauth.jwk`. Before an upgrade, verify you’re using
-  the original volumes, then rerun `sh init-keys.sh`.
-  It creates missing keys without replacing existing ones. A newly generated key
-  cannot decrypt an old database. Avoid `docker compose down -v`.
+- Avoid `docker compose down -v`: it deletes the database and OAuth signing key.
 - Keep `SPACE_TYPE` consistent and avoid two deployments writing to the same
   Space during migration. The defaults are `com.nickthesick.at-fire-sync.space`,
   key `firefox`, and collection `com.nickthesick.at-fire-sync.snapshot`.

@@ -1,7 +1,6 @@
-import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { testApp } from './app.ts'
 import { oauthClient } from '../src/oauth/client.ts'
 import { scope } from '../src/space/personal.ts'
@@ -43,14 +42,12 @@ test('OAuth redirects bind the callback to its browser and preserve the settings
 
 test('confidential AT client exposes only its public signing key and keeps Firefox discovery separate', async () => {
   const dir = mkdtempSync(tmpdir() + '/at-fire-')
-  const db = new Store(':memory:')
+  vi.stubEnv('DB_ENCRYPTION_KEY', 'ab'.repeat(32))
+  const file = dir + '/service.sqlite'
+  let db = new Store(file)
   const origin = 'https://sync.example.org'
   try {
-    const keyFile = dir + '/oauth.jwk'
-    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-    const key = { ...privateKey.export({ format: 'jwk' }), kid: 'test', use: 'sig', alg: 'ES256' }
-    writeFileSync(keyFile, JSON.stringify(key))
-    const oauth = await oauthClient(db, origin, scope, keyFile)
+    const oauth = await oauthClient(db, origin, scope)
     const app = testApp(db, origin, { oauth })
     const json = async (path: string) => (await app.request(path)).json()
     expect(await json('/client-metadata.json')).toMatchObject({
@@ -59,7 +56,7 @@ test('confidential AT client exposes only its public signing key and keeps Firef
       jwks_uri: origin + '/jwks.json',
     })
     const keys = await json('/jwks.json')
-    expect(keys).toMatchObject({ keys: [{ kid: 'test', x: key.x, y: key.y }] })
+    expect(keys).toMatchObject({ keys: [{ kid: 'sync-1', alg: 'ES256', crv: 'P-256' }] })
     expect(keys.keys[0]).not.toHaveProperty('d')
     expect(await json('/v1/jwks')).toEqual({ keys: [] })
     const signin = await app.request('/signin')
@@ -68,8 +65,23 @@ test('confidential AT client exposes only its public signing key and keeps Firef
       403,
     )
     expect((await app.request('/1.5/1/storage/x', { method: 'POST', body: '[]' })).status).toBe(401)
+    expect(db.db.prepare('select v from kv where k=?').get('oauth-signing-key')?.v).toMatch(
+      /^enc:v1:/,
+    )
+    db.db.close()
+    vi.stubEnv('DB_ENCRYPTION_KEY', 'cd'.repeat(32))
+    db = new Store(file)
+    await expect(oauthClient(db, origin, scope)).rejects.toThrow()
+    db.db.close()
+    vi.stubEnv('DB_ENCRYPTION_KEY', 'ab'.repeat(32))
+    db = new Store(file)
+    expect((await oauthClient(db, origin, scope)).jwks).toEqual(keys)
+    db.set('account', true)
+    db.del('oauth-signing-key')
+    await expect(oauthClient(db, origin, scope)).rejects.toThrow(/missing its OAuth/)
   } finally {
     db.db.close()
+    vi.unstubAllEnvs()
     rmSync(dir, { recursive: true })
   }
 })

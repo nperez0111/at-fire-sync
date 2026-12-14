@@ -1,5 +1,4 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 
 // Outside the JSON grammar used for cleartext Store values.
 const prefix = 'enc:v1:'
@@ -10,11 +9,10 @@ export class Vault {
   readonly #secret?: Buffer
 
   constructor() {
-    const path = process.env.DB_KEY_FILE
-    if (path === undefined) return
-    const hex = readFileSync(path, 'utf8').replace(/\r?\n$/, '')
+    const hex = process.env.DB_ENCRYPTION_KEY
+    if (hex === undefined) return
     if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
-      throw new Error('DB_KEY_FILE must contain exactly 64 hexadecimal digits')
+      throw new Error('DB_ENCRYPTION_KEY must contain exactly 64 hexadecimal digits')
     }
     this.#secret = Buffer.from(hex, 'hex')
   }
@@ -35,7 +33,7 @@ export class Vault {
 
   open(key: string, stored: string): string {
     if (!this.#secret) {
-      if (stored.startsWith('enc:')) throw new Error('Encrypted value requires DB_KEY_FILE')
+      if (stored.startsWith('enc:')) throw new Error('Encrypted value requires DB_ENCRYPTION_KEY')
       return stored
     }
     if (!stored.startsWith(prefix)) throw new Error('Expected an encrypted v1 value')

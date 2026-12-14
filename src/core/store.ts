@@ -11,6 +11,8 @@ export class Store {
   private statements = new Map<string, StatementSync>()
   db: DatabaseSync
   constructor(path: string) {
+    if (path !== ':memory:' && !process.env.DB_ENCRYPTION_KEY)
+      throw new Error('Persistent storage requires DB_ENCRYPTION_KEY')
     this.db = new DatabaseSync(path)
     this.db.exec(
       `PRAGMA trusted_schema=OFF;
@@ -61,12 +63,12 @@ export class Store {
     const row = this.one('SELECT v FROM kv WHERE k=? AND expires>?', k, now())
     return row && JSON.parse(this.vault.open(k, String(row.v)))
   }
-  set(k: string, value: unknown, ttl = 315360000) {
+  set(k: string, value: unknown, ttl: number | 'permanent' = 315360000) {
     this.run(
       'INSERT OR REPLACE INTO kv VALUES(?,?,?)',
       k,
       this.vault.seal(k, JSON.stringify(value)),
-      now() + ttl,
+      ttl === 'permanent' ? Number.MAX_SAFE_INTEGER : now() + ttl,
     )
   }
   // Slide active grants at most daily; never revive a revoked or expired row.
@@ -83,8 +85,8 @@ export class Store {
   del(k: string) {
     this.run('DELETE FROM kv WHERE k=?', k)
   }
-  health() {
-    this.one('SELECT 1 FROM kv LIMIT 1')
+  hasRecords() {
+    return !!this.one('SELECT 1 FROM kv LIMIT 1')
   }
   prune() {
     this.run('DELETE FROM kv WHERE expires<=?', now())

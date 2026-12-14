@@ -29,19 +29,45 @@ To pin a deployment, set `AT_FIRE_SYNC_IMAGE` in `.env` to
 Compose commands. The hosted service deploys from `main` after publication
 through its configured Portainer webhook. Release tags don't deploy.
 
+## Recovery secrets
+
+Save `DB_ENCRYPTION_KEY` in a separate secret manager **before relying on
+backups**. It is exactly 64 hexadecimal digits. A new random
+value cannot recover old records. Neither a database backup nor the `age`
+identity can replace this secret.
+
+The server generates a random OAuth signing key on first startup and stores
+it as a permanent encrypted record in `/data/service.sqlite`. Record the
+public `/jwks.json` for comparison at recovery.
+
+Export `DB_ENCRYPTION_KEY` into the environment of every backup, verification,
+restore and Compose command. The scripts do not load `.env`. Use your secret
+manager or, in an interactive Bash session, enter it without echo:
+
+```bash
+set +x
+read -rs -p 'DB_ENCRYPTION_KEY: ' DB_ENCRYPTION_KEY
+printf '\n'
+export DB_ENCRYPTION_KEY
+```
+
+Keep the value out of command arguments, shell history, logs and snapshots.
+Restrict access to process environments and Docker metadata. Unset the variable
+when finished.
+
 ## Scheduled Backrest backups
 
-For Backrest, use a dedicated plan per encrypted repository. Include the key
-volume (`db.key`, `oauth.jwk`) and a staged `service.sqlite` in the same
-snapshot. A snapshot-start hook should take an online SQLite `.backup`
+For Backrest, use a dedicated plan per encrypted repository. Include only
+the staged `service.sqlite`. A snapshot-start hook should take an online SQLite `.backup`
 to a private temporary file, require `PRAGMA integrity_check` to return `ok`,
 check the `kv` table, then atomically move the file into place. Abort the
 snapshot on hook failure. Never copy a live SQLite file without its WAL.
 
 The hosted service schedules a primary snapshot every eight hours and a daily
 copy to a second provider. For a recovery drill, restore one snapshot into
-isolated memory-backed storage, verify all three files and run the database
-checks below. Never point a drill at production volumes. These snapshots
+isolated memory-backed storage. With the saved secret exported, run
+`node /path/to/checkout/scripts/validate-backup.mjs` from the directory
+containing `service.sqlite`. Never point a drill at production volumes. These snapshots
 contain server state, **not** the Firefox data stored in users' personal Spaces.
 
 ## Encrypted live and offline backups
@@ -53,13 +79,11 @@ with `age-keygen -o recovery.key`; store it securely offline. Copy only the
 public recipient from `age-keygen -y recovery.key` to the server. Test recovery
 before relying on this key.
 
-The archive contains `service.sqlite`, `db.key` and `oauth.jwk` together.
-Anyone with the archive and identity can read server credentials. Use a private
-encrypted filesystem or adequately sized tmpfs for `TMPDIR`: staging contains
-plaintext keys and needs room for multiple copies. Do not rotate keys, replace
-volumes or redeploy during backup. Set `COMPOSE_PROJECT_NAME` explicitly to
-the **existing** project; the tool expects `<project>_sync` and
-`<project>_sync-key`. Pre-pull `node:24-alpine` before the first run.
+The archive contains only `service.sqlite`. Use a private encrypted filesystem
+or adequately sized tmpfs for `TMPDIR`: staging needs room for multiple copies.
+Do not rotate keys, replace the volume or redeploy during backup. Set
+`COMPOSE_PROJECT_NAME` explicitly to the **existing** project; the tool expects
+`<project>_sync`. Pre-pull `node:24-alpine` before the first run.
 
 ```bash
 export COMPOSE_PROJECT_NAME=at-fire-sync
@@ -68,12 +92,12 @@ archive="/secure/backups/sync-$(date -u +%Y%m%dT%H%M%SZ).age"
 bash scripts/backup.sh backup-live "$archive"
 ```
 
-Leave Sync running for `backup-live`. The helper mounts both volumes read-only
+Leave Sync running for `backup-live`. The helper mounts `/data` read-only
 and uses Node's native `node:sqlite` backup API in a read transaction. The
 standalone snapshot includes committed WAL data as of the first read, excluding
 pending and later writes. Allow space for the database in the helper's `/stage`
 tmpfs and for WAL growth while the snapshot is open. Both modes validate the
-snapshot and keys before publishing a complete encrypted archive.
+snapshot with the exported key on the host before publishing the archive.
 
 If SQLite cannot open the live WAL read-only or the live backup fails, check
 the error. For an offline retry, use a fresh archive name and stop all writers:
@@ -107,9 +131,11 @@ users' recovery keys.
 ## Recovery drill and cutover
 
 On an isolated recovery host, use the matching checkout and a trusted archive.
+Retrieve and export `DB_ENCRYPTION_KEY` from the separate secret manager.
 `verify` needs no Docker access. It authenticates the ciphertext, checks SQLite
 integrity, opens every encrypted value with the application vault and tests
-OAuth signing. An empty store cannot establish a database key match. Compare
+OAuth signing. A wrong database key, empty store or missing permanent signing
+key fails validation before restore creates a volume. Compare
 the public signing key with the previously recorded `/jwks.json` before cutover.
 
 ```bash
@@ -120,10 +146,10 @@ export COMPOSE_PROJECT_NAME=sync-recovery-20261214
 bash scripts/backup.sh restore "$archive"
 ```
 
-Restore validates first and refuses either existing target volume. It creates
-the two volumes with permissions for UID 1000. It does not start Sync. If
-interrupted, inspect any partial volumes and retry with another fresh name.
-Do not initialize replacement keys. Keep the old project stopped and intact;
+Restore refuses an existing target volume. It creates `<project>_sync` with
+permissions for UID 1000. It does not start Sync. If interrupted, inspect the
+partial volume and retry with another fresh name. Configure the recovered
+service with the same `DB_ENCRYPTION_KEY`. Keep the old project stopped and intact;
 never run two writers against the same Space. Review grants and device
 revocations since the backup because restoring may undo local revocations.
 
@@ -132,10 +158,11 @@ start the matching release under the recovery project, verify `/health`,
 `/.well-known/fxa-client-configuration` and `/jwks.json`, then restore routing
 and test a controlled Sync. Before accepting writes, rollback is to stop the
 recovery project and restart the original project with its original image and
-volumes. After new writes, reconcile state first. Avoid `docker compose down -v`.
+volume. After new writes, reconcile state first. Avoid `docker compose down -v`.
 
 Run `bash scripts/test-backup.sh` for a synthetic drill. It uses random project
-names, disposable volumes and a temporary identity, checks corrupted inputs
+names, disposable volumes, a temporary database key and an `age` identity,
+checks wrong keys, missing OAuth signing records, corrupted inputs
 and overwrite refusal, checks offline WAL recovery without source changes,
 and restores a live snapshot taken with an uncommitted transaction open.
 

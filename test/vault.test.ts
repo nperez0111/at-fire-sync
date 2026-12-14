@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test, vi } from 'vitest'
@@ -10,13 +10,10 @@ import { now } from '../src/core/time.ts'
 const secret = 'aB'.repeat(32)
 const plain = JSON.stringify({ token: 'private 🔑' })
 let dir: string
-let path: string
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'vault-'))
-  path = join(dir, 'key')
-  writeFileSync(path, secret + '\n')
-  vi.stubEnv('DB_KEY_FILE', path)
+  vi.stubEnv('DB_ENCRYPTION_KEY', secret)
 })
 
 afterEach(() => {
@@ -28,11 +25,11 @@ test('only accepts cleartext when unconfigured, and rejects encrypted rows witho
   const vault = new Vault()
   assert.throws(() => vault.open('a', plain), /encrypted/)
   const stored = vault.seal('a', plain)
-  vi.stubEnv('DB_KEY_FILE', undefined)
+  vi.stubEnv('DB_ENCRYPTION_KEY', undefined)
   const disabled = new Vault()
   assert.equal(disabled.seal('a', plain), plain)
   assert.equal(disabled.open('a', plain), plain)
-  assert.throws(() => disabled.open('a', stored), /DB_KEY_FILE/)
+  assert.throws(() => disabled.open('a', stored), /DB_ENCRYPTION_KEY/)
 })
 
 test('encrypted reservations and range deletion roll back together across restart', () => {
@@ -84,12 +81,12 @@ test('rejects row swaps, altered ciphertext, malformed envelopes and another ser
   }
   assert.throws(() => vault.open('a', stored + '!'))
   assert.throws(() => vault.open('a', prefix))
-  writeFileSync(path, 'cd'.repeat(32))
+  vi.stubEnv('DB_ENCRYPTION_KEY', 'cd'.repeat(32))
   const other = new Vault()
   assert.throws(() => other.open('a', stored))
 })
 
-test('rejects missing files and invalid keys instead of disabling encryption', () => {
+test('rejects missing and invalid keys before opening a persistent database', () => {
   for (const value of [
     '',
     secret.slice(1),
@@ -98,9 +95,9 @@ test('rejects missing files and invalid keys instead of disabling encryption', (
     secret + ' ',
     secret + '\n\n',
   ]) {
-    writeFileSync(path, value)
-    assert.throws(() => new Vault(), /DB_KEY_FILE/)
+    vi.stubEnv('DB_ENCRYPTION_KEY', value)
+    assert.throws(() => new Vault(), /DB_ENCRYPTION_KEY/)
   }
-  vi.stubEnv('DB_KEY_FILE', join(dir, 'missing'))
-  assert.throws(() => new Vault(), /ENOENT/)
+  vi.stubEnv('DB_ENCRYPTION_KEY', undefined)
+  assert.throws(() => new Store(join(dir, 'store.sqlite')), /DB_ENCRYPTION_KEY/)
 })
