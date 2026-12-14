@@ -1,3 +1,27 @@
+import { asset } from './assets.ts'
+
+export function GuideImage({
+  file,
+  width,
+  height,
+}: {
+  file: string
+  width: number
+  height: number
+}) {
+  // The adjacent instruction describes the highlighted control.
+  return (
+    <img
+      class="af-guide-image"
+      src={asset(`guide-${file}`)}
+      alt=""
+      width={width}
+      height={height}
+      loading="lazy"
+    />
+  )
+}
+
 export const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const
 
 export function Copy({

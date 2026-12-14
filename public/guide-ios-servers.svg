@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="286" viewBox="0 0 360 286" role="img" aria-labelledby="title desc">
+  <title id="title">Enable only Use Custom FxA Content Server</title>
+  <desc id="desc">Paste the address in Custom Account Content Server URI, directly below the green switch. Leave the stage, React and Sync Token switches off.</desc>
+  <defs>
+    <g id="off">
+      <rect width="47" height="28" rx="14" fill="#dedee5"/>
+      <circle cx="14" cy="14.5" r="12" fill="#fff" stroke="#000" stroke-opacity=".08"/>
+    </g>
+  </defs>
+  <rect width="360" height="286" rx="18" fill="#f2f2f7"/>
+  <rect x="12" y="12" width="336" height="80" rx="13" fill="#fff"/>
+  <rect x="13" y="102" width="334" height="82" rx="13" fill="#fff3e9" stroke="#e46722" stroke-width="2.5"/>
+  <rect x="12" y="194" width="336" height="80" rx="13" fill="#fff"/>
+  <path d="M27 52h321M27 234h321" stroke="#dddde4"/>
+  <path d="M27 143h319" stroke="#f0cbb2"/>
+  <use href="#off" x="287" y="18"/>
+  <use href="#off" x="287" y="58"/>
+  <use href="#off" x="287" y="200"/>
+  <rect x="287" y="109" width="47" height="28" rx="14" fill="#30bc59"/>
+  <circle cx="320" cy="123" r="12" fill="#fff" stroke="#000" stroke-opacity=".08"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="15.5" fill="#51515e">
+    <text x="27" y="37">Use stage servers</text>
+    <text x="27" y="77">Use React Content Server</text>
+    <text x="27" y="128" fill="#171721">Use Custom FxA Content Server</text>
+    <text x="31" y="169" fill="#624533">Custom Account Content Server URI</text>
+    <text x="27" y="219">Use Custom Sync Token Server</text>
+    <text x="27" y="259" fill="#70707d">Custom Sync Token Server URI</text>
+  </g>
+  <path d="M26 153v21" stroke="#0068dc" stroke-width="2" stroke-linecap="round"/>
+</svg>

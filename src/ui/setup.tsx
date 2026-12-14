@@ -1,4 +1,4 @@
-import { newTab, SignInSteps, Value, type SetupProps } from './controls.tsx'
+import { GuideImage, newTab, SignInSteps, Value, type SetupProps } from './controls.tsx'
 import { IOSSetup, AndroidSetup } from './mobile.tsx'
 
 export const escape = (s: string) =>
@@ -14,12 +14,17 @@ function Configure({ origin, platform }: GuideProps) {
   return (
     <>
       <p>
-        You’ll need an Atmosphere account that supports personal Spaces. Start with Firefox signed
-        out.
+        {platform === 'android'
+          ? 'Firefox normally sends you to Mozilla to sign in. You’ll change one setting so it opens AT Fire Sync instead. You’ll need a Bluesky or other Atmosphere account that supports personal Spaces.'
+          : 'You’ll need an Atmosphere account that supports personal Spaces. Start with Firefox signed out.'}
       </p>
       <p class="af-note">
-        <strong>Already signed in to Mozilla?</strong> Sync now, then sign out in Firefox. Keep your
-        bookmarks and passwords on this device. Leave any option to delete local data unchecked.
+        <strong>Already signed in to Mozilla?</strong>{' '}
+        {platform === 'android'
+          ? 'In Firefox, tap the three dots (⋮), then your account name. Tap Sync now. When it finishes, tap Sign out.'
+          : 'Sync now, then sign out in Firefox.'}{' '}
+        Keep your bookmarks and passwords on this device. Leave any option to delete local data
+        unchecked.
       </p>
       {platform === 'configure' && (
         <ol>
@@ -33,8 +38,13 @@ function Configure({ origin, platform }: GuideProps) {
             <Value id="pref" text="identity.fxaccounts.autoconfig.uri" />
           </li>
           <li>
-            Click the pencil to edit. If the preference is missing, choose <strong>String</strong>{' '}
-            and click <strong>+</strong>.
+            Click the pencil on the right to edit the setting.
+            <GuideImage file="desktop-edit.svg" width={320} height={112} />
+            <details>
+              <summary>See a plus sign instead of a pencil?</summary>
+              Choose <strong>String</strong> and click <strong>+</strong> to add the setting.
+              <GuideImage file="desktop-add.svg" width={320} height={96} />
+            </details>
           </li>
           <li>
             Paste this address exactly as shown, without a slash at the end. Press{' '}
@@ -97,7 +107,9 @@ function SignIn({ origin, platform }: GuideProps) {
         <li>
           {platform === 'configure' && (
             <>
-              Open <strong>Menu → Settings → Sync</strong> and choose <strong>Sign in</strong>.
+              Open <strong>Menu → Settings → Sync</strong> and choose{' '}
+              <strong>Sign in to sync</strong>.
+              <GuideImage file="desktop-signin.svg" width={320} height={112} />
             </>
           )}
           {platform === 'ios' && (
@@ -108,10 +120,19 @@ function SignIn({ origin, platform }: GuideProps) {
           )}
           {platform === 'android' && (
             <>
-              Open Firefox and tap <strong>Menu → Sign in</strong>.
+              In Firefox, tap the <strong>three dots (⋮)</strong>, then <strong>Sign in</strong>.
+              <GuideImage file="android-menu.png" width={532} height={271} />
             </>
           )}
         </li>
+        {platform === 'android' && (
+          <li>
+            Look for the fox in a helmet and <strong>AT Fire Sync</strong> above “Sign in to
+            Firefox.” If Mozilla asks for your email, go back and{' '}
+            <a href="#android">check the account address</a> before signing in.
+            <GuideImage file="android-connect.png" width={532} height={347} />
+          </li>
+        )}
         <SignInSteps origin={origin} />
       </ol>
     </>
@@ -135,7 +156,7 @@ function CheckSync({ platform }: Pick<GuideProps, 'platform'>) {
           )}
           {platform === 'android' && (
             <>
-              Open <strong>Menu → your handle</strong> and check the time under{' '}
+              Tap the <strong>three dots (⋮)</strong>, then your account name. Check the time under{' '}
               <strong>Sync now</strong>.
             </>
           )}
@@ -167,7 +188,7 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
             Make sure you’re signed out of Firefox.{' '}
             {platform === 'ios'
               ? 'Tap the Firefox version row five times in Settings, then scroll back up.'
-              : 'Open About Firefox, tap the Firefox logo repeatedly, then return to the top of Settings.'}{' '}
+              : 'Open About Firefox and tap the Firefox logo five times. Go back to Settings and scroll to the top. Repeat this after restarting Firefox if you need to see Sync Debug again.'}{' '}
             If the option still doesn’t appear, try <a href="#configure">desktop setup</a>.
           </p>
         </details>
@@ -177,7 +198,8 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
         <p>
           Stop before signing in. Check the <a href={'#' + platform}>account address</a>.{' '}
           {platform === 'ios' && 'Only Use Custom FxA Content Server should be on. '}
-          {platform === 'android' && 'Leave Sync and Push empty and React off. Tap Stop Firefox. '}
+          {platform === 'android' &&
+            'In Sync Debug, the address goes only under Custom Mozilla account server, with no slash at the end. Leave Custom Sync server and Custom Push server empty. Keep “Use New React Mozilla Account page” unchecked. Tap Stop Firefox. '}
           Restart Firefox and{' '}
           <a href={platform === 'configure' ? '#signin' : `#${platform}-signin`}>
             sign in from Firefox
@@ -232,7 +254,7 @@ function Guide({ platform, origin }: GuideProps) {
     {
       id: platform,
       label: 'Settings',
-      title: 'Set the server address',
+      title: platform === 'android' ? 'Tell Firefox where to sign in' : 'Set the server address',
       body: <Configure platform={platform} origin={origin} />,
       action: 'Continue to sign-in →',
     },

@@ -129,6 +129,14 @@
 .af-setup ol {
   padding-left: 1.4rem;
 }
+.af-guide-image {
+  display: block;
+  width: min(100%, 23rem);
+  height: auto;
+  margin: 0.75rem 0 1.5rem;
+  border-radius: 0.9rem;
+  border: 1px solid var(--af-line);
+}
 .af-setup li {
   padding-left: 0.35rem;
   margin: 1rem 0;

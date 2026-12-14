@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="112" viewBox="0 0 320 112" role="img" aria-labelledby="title">
+  <title id="title">In about:config, click the pencil beside identity.fxaccounts.autoconfig.uri.</title>
+  <rect x=".5" y=".5" width="319" height="111" rx="12" fill="#fff" stroke="#cdd4e8"/>
+  <rect x="13" y="13" width="294" height="33" rx="5" fill="#fff" stroke="#898994"/>
+  <g fill="none" stroke="#52525e" stroke-width="1.7" stroke-linecap="round">
+    <circle cx="29" cy="28" r="5.5"/>
+    <path d="m33 32 4 4"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#15141a">
+    <text x="46" y="34">identity.fxaccounts.autoconfig.uri</text>
+    <rect x="9" y="56" width="302" height="46" rx="6" fill="#f3f4f8"/>
+    <text x="18" y="84">identity.fxaccounts.autoconfig.uri</text>
+  </g>
+  <rect x="268" y="60" width="38" height="38" rx="8" fill="#fff" stroke="#cf441d" stroke-width="2.5"/>
+  <rect x="272" y="64" width="30" height="30" rx="4" fill="#e5e5ea"/>
+  <path d="m279 87 1-5 10.5-10.5q1.5-1.5 3 0l1 1q1.5 1.5 0 3L284 86Zm9-13 4 4" fill="none" stroke="#15141a" stroke-linejoin="round" stroke-width="1.7"/>
+  <path d="M239 79h18m-6-6 6 6-6 6" fill="none" stroke="#cf441d" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+</svg>

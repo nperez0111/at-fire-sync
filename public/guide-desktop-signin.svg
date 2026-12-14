@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="112" viewBox="0 0 320 112" role="img" aria-labelledby="title">
+  <title id="title">In Firefox Settings, select Sync, then Sign in to sync…</title>
+  <rect x=".5" y=".5" width="319" height="111" rx="12" fill="#fff" stroke="#cdd4e8"/>
+  <path d="M12 1h82v110H12a11 11 0 0 1-11-11V12A11 11 0 0 1 12 1" fill="#f3f4f8"/>
+  <path d="M94 1v110" stroke="#dce1f0"/>
+  <rect x="8" y="52" width="78" height="40" rx="6" fill="#e0eaff"/>
+  <path d="M1 52h3v40H1z" fill="#0060df"/>
+  <path d="M18 72a8 8 0 0 1 15-4m0-4v5h-5m6 3a8 8 0 0 1-15 4m0 4v-5h5" fill="none" stroke="#0060df" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-weight="bold" fill="#15141a">
+    <text x="42" y="77" font-size="14" fill="#0060df">Sync</text>
+    <text x="110" y="23" font-size="18">Sync</text>
+    <text x="110" y="43" font-size="13">Take Your Web With You</text>
+    <rect x="106" y="52" width="148" height="40" rx="8" fill="#fff" stroke="#cf441d" stroke-width="2.5"/>
+    <rect x="110" y="56" width="140" height="32" rx="4" fill="#0060df"/>
+    <text x="180" y="77" text-anchor="middle" font-size="14" fill="#fff">Sign in to sync…</text>
+  </g>
+  <path d="M284 72h-20m6-6-6 6 6 6" fill="none" stroke="#cf441d" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+</svg>

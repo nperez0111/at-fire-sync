@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="164" viewBox="0 0 360 164" role="img" aria-labelledby="title desc">
+  <title id="title">Tap the Firefox version five times</title>
+  <desc id="desc">In About, tap the row between Rate on App Store and Licenses. The version and build numbers are examples.</desc>
+  <rect width="360" height="164" rx="18" fill="#f2f2f7"/>
+  <rect x="12" y="33" width="336" height="119" rx="13" fill="#fff"/>
+  <rect x="13" y="71" width="334" height="43" rx="10" fill="#fff3e9" stroke="#e46722" stroke-width="2.5"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="16" fill="#51515e">
+    <text x="27" y="23" font-size="13" letter-spacing=".5">ABOUT</text>
+    <text x="27" y="58">Rate on App Store</text>
+    <text x="27" y="98" fill="#171721">Firefox 162.0 (12345)</text>
+    <text x="27" y="139">Licenses</text>
+    <rect x="276" y="79" width="58" height="27" rx="13.5" fill="#101733"/>
+    <text x="305" y="98" text-anchor="middle" fill="#fff" font-weight="700">5×</text>
+  </g>
+  <path d="m326 128 5 5-5 5" stroke="#92929e" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
