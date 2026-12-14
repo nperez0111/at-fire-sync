@@ -1,4 +1,4 @@
-import { pairingPage } from '../../firefox/qr.ts'
+import { pairingPage } from '../../account/pairing.ts'
 import { handler } from '../../http/handler.ts'
 
-export default handler((ctx) => pairingPage(ctx))
+export default handler(pairingPage, { browser: 'renew' })

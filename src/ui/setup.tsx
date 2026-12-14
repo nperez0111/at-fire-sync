@@ -1,6 +1,5 @@
 import { newTab, SignInSteps, Value, type SetupProps } from './controls.tsx'
 import { IOSSetup, AndroidSetup } from './mobile.tsx'
-export { connectAccount } from './connect.tsx'
 
 export const escape = (s: string) =>
   s

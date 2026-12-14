@@ -79,7 +79,11 @@ const repository = async () => async (op: string, args: any) => {
       return res.end('<iframe width="360" height="740" src="/settings/clients"></iframe>')
     }
     if (route === 'GET /test-picker') {
-      return html(res, '<script src="/mock-search.js"></script>' + login('/settings/clients'))
+      return html(
+        res,
+        '<script src="/mock-search.js"></script>' + login('/settings/clients'),
+        'picker',
+      )
     }
     if (route === 'GET /mock-search.js') {
       res.setHeader('content-type', 'text/javascript')

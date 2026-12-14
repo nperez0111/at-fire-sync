@@ -1,4 +1,4 @@
-import { beginLogin } from '../firefox/login.ts'
+import { beginLogin } from '../account/connect.ts'
 import { handler } from '../http/handler.ts'
 
-export default handler((ctx) => beginLogin(ctx))
+export default handler(beginLogin)

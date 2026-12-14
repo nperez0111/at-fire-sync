@@ -1,16 +1,16 @@
-import { nativeKey } from './grants.ts'
+import { nativeKey } from '../firefox/grants.ts'
 import { render } from '../http/render.ts'
-import { syncUsername } from '../account/settings.ts'
+import { syncUsername } from './handle.ts'
 import { check } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
 import { type Context } from '../http/context.ts'
-import { nativeRequest } from './native.ts'
-import { profile } from './identity.ts'
-import { nativeCode } from './codes.ts'
+import { nativeRequest } from '../firefox/native.ts'
+import { profile } from '../firefox/identity.ts'
+import { nativeCode } from '../firefox/codes.ts'
 import { login } from '../ui/site.tsx'
 import { screen, setupFirst } from '../ui/pair.tsx'
-import { sessionKey } from '../account/session-key.ts'
+import { sessionKey } from './session-key.ts'
 
 const qrLifetime = 120
 const newKey = () => Buffer.from(random(), 'hex').toString('base64url')
@@ -94,11 +94,9 @@ function ownedChannel(context: Context) {
 
 export async function pairingPage(context: Context) {
   const { db, did } = context
-  if (!did) return render(login('/pair'), '')
-  return render(
-    db.get('link:' + did) ? screen(false, await syncUsername(context, did)) : setupFirst,
-    '',
-  )
+  if (!did) return render(login('/pair'), 'picker')
+  if (!db.get('link:' + did)) return render(setupFirst)
+  return render(screen(false, await syncUsername(context, did)), 'key')
 }
 
 export function joinPairing(context: Context) {

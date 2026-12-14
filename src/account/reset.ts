@@ -33,14 +33,14 @@ export function showReset(ctx: RequestContext) {
   if (!ctx.did)
     return render(
       '<section class="sheet"><a href="/signin">Sign in to Firefox first</a></section>',
-      '',
+      'standard',
       403,
     )
   const { did, browser } = account(ctx)
   const auth = ctx.db.get('reset-auth:' + browser)
   const csrf = auth?.csrf ?? random()
   if (!auth) ctx.db.set('reset-start:' + browser, csrf, 600)
-  return render(resetPage(did, csrf, !!auth, !!ctx.db.get('reset-pending:' + did)), '')
+  return render(resetPage(did, csrf, !!auth, !!ctx.db.get('reset-pending:' + did)))
 }
 
 export async function startReset(ctx: RequestContext, event: H3Event) {
@@ -64,7 +64,7 @@ function retry(changed = false) {
     <p>${changed ? 'Your Sync data changed while you were confirming.' : 'Check that your provider allows access to your personal Firefox Space.'}
     No data was deleted by this attempt. Pause Sync on other devices and sign in again to retry.</p>
     <a href="/reset">Retry reset</a></section>`,
-    '',
+    'standard',
     changed ? 409 : 503,
   )
 }

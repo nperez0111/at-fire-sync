@@ -18,7 +18,7 @@ function warmDashboard() {
       collections: { tabs: { count: 1, bytes: 1536, modified: 1 } },
     },
   })
-  render(content, '', 200, { dashboard: true })
+  render(content, 'dashboard')
 }
 
 export async function createService() {

@@ -1,11 +1,15 @@
 import { check } from '../core/validation.ts'
-import { hash, random } from '../core/crypto.ts'
+import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
-import { type Context } from '../http/context.ts'
-import { checkLink, createLink } from './link.ts'
-import { profile } from './identity.ts'
-import { desktopCode, nativeCode } from './codes.ts'
-import type { remote } from '../storage/spaces.ts'
+import { type Context, type RequestContext } from '../http/context.ts'
+import { checkLink, createLink } from '../firefox/link.ts'
+import { profile } from '../firefox/identity.ts'
+import { desktopCode, nativeCode } from '../firefox/codes.ts'
+import { sessionKey } from './session-key.ts'
+import { render } from '../http/render.ts'
+import { login } from '../ui/site.tsx'
+import { connectAccount } from '../ui/connect.tsx'
+import { syncUsername } from './handle.ts'
 import { verifyGeneration } from '../storage/recovery.ts'
 
 function authenticated({ did, req, origin }: Context) {
@@ -23,7 +27,7 @@ export function beginLogin(context: Context) {
   return { ...profile(did), transaction, ios }
 }
 
-export function finishLogin(context: Context, getRemote: typeof remote) {
+function authorize(context: RequestContext) {
   const did = authenticated(context)
   const { db, browser, body, origin } = context
   const { kid, challenge, jwe, transaction, proof } = JSON.parse(body)
@@ -37,7 +41,7 @@ export function finishLogin(context: Context, getRemote: typeof remote) {
     check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
     const old = checkLink(db, did, origin, kid, proof)
     const active = await locked('sync:' + did, async () => {
-      const call = await getRemote(context.oauth, did)
+      const call = await context.getRemote(context.oauth, did)
       await verifyGeneration(call, did, kid, proof)
       return old ?? createLink(db, did, origin, kid, proof)
     })
@@ -46,4 +50,27 @@ export function finishLogin(context: Context, getRemote: typeof remote) {
       ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })
       : desktopCode(db, authorization)
   })
+}
+
+export async function finishLogin(ctx: RequestContext) {
+  const result = await authorize(ctx)
+  const session = hash(sessionKeys(result.sessionToken).id)
+  ctx.db.set('onboarding:' + ctx.browser, { did: ctx.did, session }, 600)
+  return { ...result, wrappingKey: sessionKey(ctx, true) }
+}
+
+export async function connectPage(context: Context) {
+  const { db, did, browser } = context
+  if (!did) return render(login(), 'picker')
+  if (db.get('reset-pending:' + did))
+    return new Response(null, { status: 303, headers: { location: '/reset' } })
+  const linked = !!db.get('link:' + did) || !!db.get('existing:' + did)
+  return render(
+    connectAccount(
+      await syncUsername(context, did),
+      linked,
+      !linked && !!db.get('reset-complete:' + browser),
+    ),
+    'key',
+  )
 }

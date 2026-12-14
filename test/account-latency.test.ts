@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { displayName, syncUsername } from '../src/account/settings.ts'
+import { displayName, syncUsername } from '../src/account/handle.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
 import { grantStore } from '../src/oauth/client.ts'

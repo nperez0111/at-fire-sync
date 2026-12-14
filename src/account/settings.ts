@@ -7,11 +7,10 @@ import { dashboard } from '../ui/settings.tsx'
 import type { Device } from '../ui/devices.tsx'
 import { deviceGrant, revokeDevice, managedDevices } from '../firefox/registry.ts'
 import { onboarding } from './onboarding.ts'
-export { displayName, syncUsername } from './handle.ts'
 
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
-  if (!did) return render(login(path), '')
+  if (!did) return render(login(path), 'picker')
   const start = performance.now()
   const noticeKey = 'settings-notice:' + browser
   const name = db.get('display:' + did) || 'Your Firefox Sync'
@@ -49,9 +48,7 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       status,
       clientsFirst: path === '/settings/clients',
     }),
-    '',
-    200,
-    { dashboard: true },
+    'dashboard',
   )
   if (context.timings) {
     context.timings.data = loaded - start

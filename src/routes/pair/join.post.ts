@@ -1,4 +1,4 @@
-import { joinPairing } from '../../firefox/qr.ts'
+import { joinPairing } from '../../account/pairing.ts'
 import { handler } from '../../http/handler.ts'
 
-export default handler((ctx) => joinPairing(ctx))
+export default handler(joinPairing)

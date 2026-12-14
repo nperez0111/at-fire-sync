@@ -1,4 +1,4 @@
-import { pairingTransfer } from '../../firefox/qr.ts'
+import { pairingTransfer } from '../../account/pairing.ts'
 import { handler } from '../../http/handler.ts'
 
-export default handler((ctx) => pairingTransfer(ctx))
+export default handler(pairingTransfer)

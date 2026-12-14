@@ -24,7 +24,7 @@ export function failureResponse(error: unknown, event: H3Event) {
           <a href="/settings/clients">Return to devices</a>
         </section>,
       ),
-      '',
+      'standard',
       status,
     )
   }
@@ -44,7 +44,7 @@ export function failureResponse(error: unknown, event: H3Event) {
             <a href="/signin">Try again</a> · <a href="/setup">Setup guide</a>
           </section>,
         ),
-        '',
+        'standard',
         status,
       )
     : Response.json(0, { status })

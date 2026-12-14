@@ -1,4 +1,4 @@
-import { startPairing } from '../../firefox/qr.ts'
+import { startPairing } from '../../account/pairing.ts'
 import { handler } from '../../http/handler.ts'
 
-export default handler((ctx) => startPairing(ctx))
+export default handler(startPairing)

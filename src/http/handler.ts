@@ -3,17 +3,18 @@ import { getCookie } from 'h3'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { pagePolicy } from './render.ts'
-import { type Context } from './context.ts'
+import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
 import { log } from '../core/log.ts'
 import { checkBrowser, renewBrowser } from '../account/browser.ts'
 
-import type { RequestContext } from './context.ts'
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
-export function handler(run: Endpoint, storage = false) {
+type Policy = { browser?: 'renew' | 'background'; storage?: boolean }
+
+export function handler(run: Endpoint, { browser: sessionPolicy, storage = false }: Policy = {}) {
   return defineHandler(async (event) => {
     const started = performance.now()
     const timings: NonNullable<Context['timings']> = {}
@@ -39,9 +40,8 @@ export function handler(run: Endpoint, storage = false) {
       const sid = getCookie(event, '__Host-session')
       const browser = hash(sid || '')
       if (sid && req.method === 'GET') {
-        if (/^\/(settings(\/.*)?|connect|pair|reset)$/.test(url.pathname))
-          await renewBrowser(event, config, sid, timings)
-        else if (['/', '/setup', '/privacy'].includes(url.pathname))
+        if (sessionPolicy === 'renew') await renewBrowser(event, config, sid, timings)
+        else if (sessionPolicy === 'background')
           void checkBrowser(config, sid, url.pathname).catch(() => {})
       }
       const did = sid ? db.get('browser:' + browser) : undefined
@@ -109,4 +109,4 @@ export function handler(run: Endpoint, storage = false) {
   })
 }
 
-export const storageHandler = (run: Endpoint) => handler(run, true)
+export const storageHandler = (run: Endpoint) => handler(run, { storage: true })

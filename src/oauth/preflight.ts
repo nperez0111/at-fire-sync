@@ -1,6 +1,5 @@
 import { Failure } from '../core/validation.ts'
 import { lookupHandle } from '../account/handle.ts'
-import { render } from '../http/render.ts'
 import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../storage/remote.ts'
 import { scope } from '../storage/spaces.ts'
@@ -64,16 +63,6 @@ export async function preflight(
       error instanceof ProviderFailure
         ? error.reason === 'authorization'
         : error instanceof Failure && [401, 403].includes(error.status)
-    const message = denied
-      ? 'Sign in again and allow AT Fire Sync to create and access your Firefox Space.'
-      : 'Check that your AT account provider supports Spaces and try again later.'
-    const retry =
-      flow === 'mobile' ? 'Restart sign-in from Firefox.' : `<a href="/${flow}">Try again</a>`
-    return render(
-      `<section class="sheet"><h1>Could not access your Firefox Space</h1>
-       <p>${message}</p>${retry} · <a href="/setup">Setup guide</a></section>`,
-      '',
-      denied ? 403 : 503,
-    )
+    return denied ? 'denied' : 'unavailable'
   }
 }

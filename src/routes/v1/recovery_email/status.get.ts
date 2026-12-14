@@ -3,7 +3,7 @@ import { check } from '../../../core/validation.ts'
 import { requireSession } from '../../../firefox/auth.ts'
 import { profile } from '../../../firefox/identity.ts'
 
-export default handler(async (ctx) => {
+export default handler((ctx) => {
   const { did, grant } = requireSession(ctx)
   check(!grant, 403)
   return profile(did)
