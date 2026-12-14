@@ -21,6 +21,8 @@ type Account = {
   status: SyncStatus
 }
 
+const numbers = new Intl.NumberFormat('en', { maximumFractionDigits: 1 })
+
 function size(bytes: number) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
   let unit = 0
@@ -28,7 +30,7 @@ function size(bytes: number) {
     bytes /= 1024
     unit++
   }
-  return `${bytes.toLocaleString('en', { maximumFractionDigits: 1 })} ${units[unit]}`
+  return `${numbers.format(bytes)} ${units[unit]}`
 }
 
 function Storage({ status }: { status: SyncStatus }) {
@@ -51,7 +53,7 @@ function Storage({ status }: { status: SyncStatus }) {
         </div>
         <div>
           <dt>Sync records</dt>
-          <dd>{status.collections ? records.toLocaleString('en') : '—'}</dd>
+          <dd>{status.collections ? numbers.format(records) : '—'}</dd>
         </div>
         <div>
           <dt>Collections</dt>
@@ -87,7 +89,7 @@ function Storage({ status }: { status: SyncStatus }) {
                       Modified: <Timestamp seconds={row.modified} />
                     </small>
                   </th>
-                  <td>{row.count.toLocaleString('en')}</td>
+                  <td>{numbers.format(row.count)}</td>
                   <td>
                     {size(row.bytes)}
                     <progress

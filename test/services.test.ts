@@ -1,4 +1,5 @@
 import { test } from 'vitest'
+import { recentlyChecked } from '../src/oauth/checks.ts'
 import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
 import { browserCookie, result as responseBody, testApp, testDevice } from './app.ts'
@@ -205,7 +206,9 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   const pending = request(path + '?batch=true', 'POST', '[{"id":"a","payload":"opaque"}]')
   const { batch } = (await pending.run()) as any
   assert.equal(pending.response?.status, 202)
+  assert.equal(recentlyChecked(db, did), false)
   assert.deepEqual(await request(path).run(), [])
+  assert.equal(recentlyChecked(db, did), true)
   const result = (await request(
     path + '?batch=' + batch + '&commit=true',
     'POST',

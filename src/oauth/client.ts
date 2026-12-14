@@ -3,6 +3,7 @@ import { JoseKey } from '@atproto/jwk-jose'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 import { secureFetch } from '../core/transport.ts'
 import { locked, type Store } from '../core/shared.ts'
+import { forgetCheck } from './checks.ts'
 
 export function grantStore(db: Store) {
   const store = db.adapter('at:')
@@ -18,7 +19,7 @@ export function grantStore(db: Store) {
           db.del('unlock:' + key.slice(8))
         }
       }
-      db.del('checked:' + did)
+      forgetCheck(db, did)
       await store.del(did)
     },
   }

@@ -1,6 +1,24 @@
 import { Store, https, now } from '../core/shared.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope, remote } from '../storage/spaces.ts'
+import { dashboard } from '../ui/settings.tsx'
+import { render } from './protocol.ts'
+
+function warmDashboard() {
+  const content = dashboard({
+    name: 'Firefox Sync',
+    did: 'did:example:warmup',
+    welcome: false,
+    linked: true,
+    clientsFirst: false,
+    devices: [{ id: 'desktop', name: 'Desktop', authorized: true, activity: 1 }],
+    status: {
+      lastSuccess: 1,
+      collections: { tabs: { count: 1, bytes: 1536, modified: 1 } },
+    },
+  })
+  render(content, '', 200, { dashboard: true })
+}
 
 export async function createService() {
   process.umask(0o077)
@@ -9,6 +27,7 @@ export async function createService() {
   const origin = https(process.env.ORIGIN!)
   const db = new Store(process.env.DB || 'unified.sqlite')
   const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
+  warmDashboard()
   setInterval(() => db.db.prepare('DELETE FROM kv WHERE expires<=?').run(now()), 60000).unref()
   return {
     getRemote: remote,

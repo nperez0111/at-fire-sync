@@ -3,6 +3,8 @@ import { displayName, syncUsername } from '../src/account/settings.ts'
 import { Store } from '../src/core/shared.ts'
 import type { Service } from '../src/http/service.ts'
 import { grantStore } from '../src/oauth/client.ts'
+import { markChecked, recentlyChecked } from '../src/oauth/checks.ts'
+import { now } from '../src/core/time.ts'
 import { scope } from '../src/storage/spaces.ts'
 import { browserCookie, testApp } from './app.ts'
 
@@ -37,7 +39,7 @@ test('public navigation starts the session check without waiting or consuming da
     expect(restores).toBe(1)
     check.release()
     await new Promise((resolve) => setImmediate(resolve))
-    expect(db.get('checked:' + did)).toBe(true)
+    expect(recentlyChecked(db, did)).toBe(true)
     const dashboard = await app.request('/settings', { headers })
     const timing = dashboard.headers.get('server-timing')!
     for (const name of ['session', 'dashboard', 'data', 'render', 'total']) {
@@ -69,6 +71,7 @@ test('parallel browsers wait for the same revocation check before renewing or re
     const app = testApp(db, origin, { oauth })
     await app.request('/setup', { headers: { cookie: browserCookie(db, did, 'warm') } })
     expect(restores).toBe(1)
+    markChecked(db, did)
     const requests = ['first', 'second'].map((sid) =>
       app.request('/settings', { headers: { cookie: browserCookie(db, did, sid) } }),
     )
@@ -80,7 +83,32 @@ test('parallel browsers wait for the same revocation check before renewing or re
       expect(response.headers.get('server-timing')).toContain('restore;dur=')
       expect(await response.text()).toContain('action="/login"')
     }
-    expect(db.get('checked:' + did)).toBeUndefined()
+    expect(recentlyChecked(db, did)).toBe(false)
+  } finally {
+    db.db.close()
+  }
+})
+
+test('a stale sync check cannot suppress a new restore or survive revocation', async () => {
+  const db = new Store(':memory:')
+  try {
+    db.set('at:' + did, {})
+    markChecked(db, did, now() - 300)
+    expect(recentlyChecked(db, did)).toBe(false)
+    let restores = 0
+    const oauth = {
+      async restore() {
+        restores++
+      },
+    } as unknown as Service['oauth']
+    const app = testApp(db, origin, { oauth })
+    const headers = { cookie: browserCookie(db, did) }
+    await app.request('/settings', { headers })
+    await app.request('/settings', { headers })
+    expect(restores).toBe(1)
+    await grantStore(db).del(did)
+    expect(recentlyChecked(db, did)).toBe(false)
+    expect(await (await app.request('/settings', { headers })).text()).toContain('action="/login"')
   } finally {
     db.db.close()
   }

@@ -1,4 +1,5 @@
 import { log } from '../core/log.ts'
+import { markChecked } from '../oauth/checks.ts'
 import { Failure, now, type Context } from '../core/shared.ts'
 import { ProviderFailure, type Call, type remote } from './remote.ts'
 import { open, type Snapshot } from './spaces.ts'
@@ -64,6 +65,9 @@ export async function withSpace(
     if (status < 400 && status !== 202)
       bestEffort(() => {
         const time = now()
+        // The Space request already restored and used the same OAuth grant.
+        // Count from request start, not the end of a potentially long transfer.
+        if (calls > 0) markChecked(db, user.did, Math.floor(start / 1000))
         const previous = db.get(key)
         const transfer =
           status === 200 &&
