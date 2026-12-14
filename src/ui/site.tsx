@@ -1,5 +1,5 @@
 import { raw } from 'hono/html'
-import { Home, Arrow } from './home.tsx'
+import { Home, Arrow, repository } from './home.tsx'
 import { asset } from './assets.ts'
 const accountDefault = 'https://at-fire-sync.nickthesick.com'
 
@@ -15,7 +15,7 @@ function Brand() {
 }
 const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
 const description =
-  'Sign in once with your AT Protocol handle to sync Firefox bookmarks, tabs and history through your personal Space.'
+  'Sync Firefox bookmarks, tabs, history and passwords through your own AT Protocol Space. AT Fire Sync is open source and you can host it yourself.'
 
 type PageProps = { account: string; path: string; dashboard: boolean }
 
@@ -115,6 +115,9 @@ function Footer({ account }: { account: string }) {
         <a href={account + '/settings'}>Account & devices</a>
         <a href={account + '/privacy'}>Privacy</a>
         <a href={account + '/#faq'}>FAQ</a>
+        <a href={repository} rel="noreferrer">
+          GitHub
+        </a>
       </nav>
       <label class="theme" hidden>
         Theme{' '}

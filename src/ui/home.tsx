@@ -1,5 +1,7 @@
 import { asset } from './assets.ts'
 
+export const repository = 'https://github.com/nperez0111/at-fire-sync'
+
 export function Arrow() {
   return <span aria-hidden="true">→</span>
 }
@@ -50,7 +52,16 @@ function FAQ() {
           <summary>Where does my data go?</summary>
           <p>
             Your personal data server hosts your Firefox Space. Approve access when you sign in and
-            we’ll find or create that Space for you. You can also self-host AT Fire Sync.
+            we’ll find or create that Space for you.
+          </p>
+        </details>
+        <details>
+          <summary>Can I run my own Sync server?</summary>
+          <p>
+            Yes. AT Fire Sync is open source under the Mozilla Public License 2.0. You can{' '}
+            <a href={repository}>inspect the code on GitHub</a>, contribute a fix or{' '}
+            <a href={`${repository}/blob/main/docs/self-hosting.md`}>host it yourself</a>. If you
+            switch servers, you can keep your Space and recovery key.
           </p>
         </details>
         <details>
@@ -119,7 +130,10 @@ export function Home() {
             <br />
             In <em>your</em> orbit.
           </h1>
-          <p>Pick up where you left off on any device. Sync to your own AT Protocol Space.</p>
+          <p>
+            Sync your devices through your own AT Protocol Space. AT Fire Sync is{' '}
+            <a href={repository}>open source</a>, so you can run it yourself.
+          </p>
           <nav class="platforms" aria-label="Setup guides by device">
             {[
               ['configure', 'Desktop', 'M4 17V5h16v12M1 18h22l-2 2H3Z'],
