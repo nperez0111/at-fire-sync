@@ -62,18 +62,33 @@ test.each([iosClient, androidClient])(
     expect(usedPrevious).toBe(overlap)
     const approve = { id, challenge: ios.code_challenge, jwe: 'encrypted' }
     await expect(call('/pair/approve', approve)).rejects.toMatchObject({ status: 403 })
-    await call('/pair/approve', approve, true)
+    const { receipt } = await call('/pair/approve', approve, true)
+    const progress = () => call('/pair/transfer', { receipt })
+    expect(await progress()).toEqual({ synced: false })
+    await expect(call('/pair/transfer', { receipt: random() })).rejects.toMatchObject({
+      status: 410,
+    })
     await expect(call('/pair/receive', { id, ticket: key })).rejects.toMatchObject({ status: 403 })
-    const { code, sessionToken } = await call('/pair/receive', { id, ticket })
+    const {
+      code,
+      sessionToken,
+      receipt: phoneReceipt,
+    } = await call('/pair/receive', { id, ticket })
+    expect(phoneReceipt).toBe(receipt)
     await expect(call('/pair/receive', { id, ticket })).rejects.toMatchObject({ status: 410 })
     const grant = { client_id, code, grant_type: 'authorization_code' }
     await expect(
       call('/v1/oauth/token', { ...grant, code_verifier: random() }),
     ).rejects.toMatchObject({ status: 401 })
-    expect(await call('/v1/oauth/token', { ...grant, code_verifier: verifier })).toMatchObject({
+    const tokens = await call('/v1/oauth/token', { ...grant, code_verifier: verifier })
+    expect(tokens).toMatchObject({
       keys_jwe: 'encrypted',
       session_token: sessionToken,
     })
+    db.set('activity:ios-refresh:another-device', 100)
+    expect(await progress()).toEqual({ synced: false })
+    db.set('activity:ios-refresh:' + hash(tokens.refresh_token), 101)
+    expect(await progress()).toEqual({ synced: true })
     db.db.close()
   },
 )

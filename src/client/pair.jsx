@@ -118,7 +118,7 @@ function Pairing({ phone, fragment, username }) {
           throw Error('Firefox cancelled sign-in.')
         if (!active.current) return
         await deliver(account, result.sessionToken, result.code, ios.state, ios.platform, 'pairing')
-        finish('Sent to Firefox. Check your Sync settings.')
+        await waitForSync(result.receipt)
       },
     })
   }
@@ -170,10 +170,40 @@ function Pairing({ phone, fragment, username }) {
       async confirm() {
         const jwe = await encrypt(ios, kid, k)
         if (!active.current) return
-        await post('/pair/approve', { id, challenge: ios.code_challenge, jwe })
-        finish('Approved. Finish signing in on your mobile device.')
+        const { receipt } = await post('/pair/approve', { id, challenge: ios.code_challenge, jwe })
+        await waitForSync(receipt)
       },
     })
+  }
+
+  async function waitForSync(receipt) {
+    if (!active.current) return
+    clearTimeout(timer.current)
+    if (canvas.current) canvas.current.width = 0
+    setScreen({
+      message: phone
+        ? 'Waiting for Firefox to start syncing…'
+        : 'Finish signing in on your phone. We’ll show you here when it syncs.',
+    })
+    const deadline = Date.now() + 180000
+    while (active.current && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      if (!active.current) return
+      try {
+        const { synced } = await post('/pair/transfer', { receipt })
+        if (synced && active.current) {
+          clear()
+          setScreen({ synced: true })
+          return
+        }
+      } catch {
+        // A temporary connection failure shouldn't restart pairing.
+      }
+    }
+    if (active.current)
+      finish(
+        'We couldn’t confirm the first sync yet. On your phone, open Firefox Settings → Sync and tap Sync Now.',
+      )
   }
 
   async function run(usePasskey = false) {
@@ -192,6 +222,22 @@ function Pairing({ phone, fragment, username }) {
       setBusy(false)
     }
   }
+
+  if (screen.synced)
+    return (
+      <section class="pair-success orbit-arrival" role="status">
+        <img src="/flight.svg" alt="" width="1000" height="454" />
+        <h2>You’re in orbit!</h2>
+        <p>Your phone just synced with your Space. Pick up where you left off on either device.</p>
+        {phone ? (
+          <p>You can close this tab.</p>
+        ) : (
+          <a class="af-action" href="/settings/clients">
+            View your devices →
+          </a>
+        )}
+      </section>
+    )
 
   return (
     <>

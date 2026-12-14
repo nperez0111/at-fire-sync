@@ -1,6 +1,6 @@
 import { render } from '../http/protocol.ts'
 import { syncUsername } from '../account/settings.ts'
-import { check, hash, now, random, type Context } from '../core/shared.ts'
+import { check, hash, now, random, sessionKeys, type Context } from '../core/shared.ts'
 import { nativeRequest } from './native.ts'
 import { profile } from './identity.ts'
 import { nativeCode } from './codes.ts'
@@ -58,7 +58,7 @@ type Channel = {
   usedPrevious?: boolean
   ios?: ReturnType<typeof nativeRequest>
   ticket?: string
-  result?: ReturnType<typeof nativeCode>
+  result?: ReturnType<typeof nativeCode> & { receipt: string }
 }
 
 function pairingData({ req, origin, body }: Context) {
@@ -153,7 +153,7 @@ export function approvePairing(context: Context) {
   const { channel, data, save } = ownedChannel(context)
   check(channel.ios && data.challenge === channel.ios.code_challenge)
   check(typeof data.jwe === 'string' && data.jwe.length > 0 && data.jwe.length < 4096)
-  channel.result = nativeCode(db, {
+  const result = nativeCode(db, {
     did: channel.did,
     binding: channel.binding,
     challenge: data.challenge,
@@ -161,6 +161,22 @@ export function approvePairing(context: Context) {
     scope: channel.ios.scope,
     clientId: channel.ios.clientId,
   })
+  // The phone doesn't have the desktop's browser cookie. Both screens can
+  // check this one transfer without retaining the grant or the pairing key.
+  const receipt = random()
+  db.set('pair-transfer:' + hash(receipt), hash(sessionKeys(result.sessionToken).id), 300)
+  channel.result = { ...result, receipt }
   save()
-  return {}
+  return { receipt }
+}
+
+export function pairingTransfer(context: Context) {
+  const { receipt } = pairingData(context)
+  check(typeof receipt === 'string', 403)
+  const { db } = context
+  const session = db.get('pair-transfer:' + hash(receipt))
+  check(session, 410)
+  const id = db.get('ios-session:' + session)
+  const grant = 'ios-refresh:' + id
+  return { synced: !!(id && db.get(grant) && db.get('activity:' + grant)) }
 }

@@ -189,7 +189,7 @@ export function dashboard({
     <div class="af-setup af-account dashboard">
       <link rel="stylesheet" href="/dashboard.css" />
       {welcome && (
-        <section class="orbit-welcome" role="status">
+        <section class="orbit-welcome orbit-arrival" role="status">
           <div>
             <h2>You’re in orbit!</h2>
             <p>

@@ -122,10 +122,10 @@ function setupLogin() {
       clear()
       if (passkey) select('#manual-key').hidden = true
       if (passkey) passkey.hidden = true
-      connect.textContent = ios ? 'Sent to Firefox' : 'Profile connected ✓'
+      connect.textContent = 'Connecting to your Space…'
       status.dataset.pending = 'true'
       status.textContent = ios
-        ? 'Check Firefox Settings for your account. Waiting for sync…'
+        ? 'Your account will open when Firefox starts syncing.'
         : 'Firefox accepted the login. Your account will open when syncing starts.'
       select('#view-account').hidden = false
       void watchSync()
