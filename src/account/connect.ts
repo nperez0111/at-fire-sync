@@ -27,7 +27,7 @@ export function beginLogin(context: Context) {
   return { ...profile(did), transaction, ios }
 }
 
-function authorize(context: RequestContext) {
+export function finishLogin(context: RequestContext) {
   const did = authenticated(context)
   const { db, browser, body, origin } = context
   const { kid, challenge, jwe, transaction, proof } = JSON.parse(body)
@@ -40,23 +40,22 @@ function authorize(context: RequestContext) {
   return locked('link:' + did, async () => {
     check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
     const old = checkLink(db, did, origin, kid, proof)
-    const active = await locked('sync:' + did, async () => {
+    return locked('sync:' + did, async () => {
       const call = await context.getRemote(context.oauth, did)
       await verifyGeneration(call, did, kid, proof, 'initialize')
-      return old ?? createLink(db, did, origin, kid, proof)
+      // Logout or grant removal may have happened during remote verification.
+      // Keep local issuance synchronous from this check through browser unlock.
+      check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
+      const active = old ?? createLink(db, did, origin, kid, proof)
+      const authorization = { did, binding: hash(active.secret), challenge, jwe }
+      const result = flow.ios
+        ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })
+        : desktopCode(db, authorization)
+      const session = hash(sessionKeys(result.sessionToken).id)
+      db.set('onboarding:' + browser, { did, session }, 600)
+      return { ...result, wrappingKey: sessionKey(context, true) }
     })
-    const authorization = { did, binding: hash(active.secret), challenge, jwe }
-    return flow.ios
-      ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })
-      : desktopCode(db, authorization)
   })
-}
-
-export async function finishLogin(ctx: RequestContext) {
-  const result = await authorize(ctx)
-  const session = hash(sessionKeys(result.sessionToken).id)
-  ctx.db.set('onboarding:' + ctx.browser, { did: ctx.did, session }, 600)
-  return { ...result, wrappingKey: sessionKey(ctx, true) }
 }
 
 export async function connectPage(context: Context) {

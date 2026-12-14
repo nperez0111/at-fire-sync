@@ -69,6 +69,20 @@ function instance(call: Call, origin = 'https://new.example') {
   return { db, origin, login, link: () => db.get('link:' + did) }
 }
 
+test('logout during generation verification leaves no local link or credentials', async () => {
+  const { call } = provider()
+  const local = instance(async (op, args) => {
+    const response = await call(op, args)
+    if (op === 'applyWrites') {
+      for (const key of local.db.liveKeys(['browser'])) local.db.del(key)
+    }
+    return response
+  })
+  await assert.rejects(local.login(), { status: 403 })
+  assert.equal(local.link(), undefined)
+  assert.deepEqual(local.db.liveKeys(['session', 'code', 'onboarding', 'unlock']), [])
+})
+
 test('a fresh instance recovers the same generation but issues independent credentials', async () => {
   const { call, records } = provider()
   const first = instance(call, 'https://first.example')

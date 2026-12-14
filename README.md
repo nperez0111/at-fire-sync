@@ -225,11 +225,15 @@ To run the build locally, set `ORIGIN` to your public HTTPS origin and run
 database values are plaintext. Without `OAUTH_KEY_FILE` (a private P-256 JWK),
 the AT client uses public OAuth.
 
+See [System architecture](docs/architecture.md) for workflow ownership, credential lifetimes and storage guarantees.
+
 | Directory                    | Responsibility                                                                |
 | ---------------------------- | ----------------------------------------------------------------------------- |
 | `src/routes/`                | Nitro filesystem routes, one file per HTTP method and path                    |
-| `src/http/`, `src/core/`     | Request handling, SQLite, cryptography and networking                         |
-| `src/oauth/`, `src/account/` | AT authorization, account settings and device registry                        |
-| `src/firefox/`               | Firefox sign-in, grants, pairing and storage credentials                      |
-| `src/storage/`               | SyncStorage 1.5 operations, batches and Space snapshots                       |
+| `src/app/`, `src/http/`      | Runtime composition, request handling, response and session policies          |
+| `src/core/`                  | Encrypted SQLite state, cryptography, locks and networking                    |
+| `src/oauth/`, `src/account/` | AT authorization, browser sign-in, pairing, settings and recovery             |
+| `src/firefox/`               | Firefox credentials, grant lifecycle, devices and commands                    |
+| `src/sync/`                  | SyncStorage 1.5 authentication, operations, batches and diagnostics           |
+| `src/space/`                 | Personal Space policy, generation checks and snapshot publication             |
 | `src/ui/`, `src/client/`     | Hono JSX pages, JSX DOM pairing controls, browser keys and Firefox WebChannel |
