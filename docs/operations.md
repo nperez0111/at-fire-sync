@@ -47,10 +47,17 @@ archive="/secure/backups/sync-$(date -u +%Y%m%dT%H%M%SZ).age"
 docker compose ps sync
 ```
 
+Keep all writers stopped throughout the backup. Both source volumes are mounted
+read-only. After an abrupt shutdown, committed writes may still be in
+`service.sqlite-wal`. The tool copies the database and any WAL into private
+staging, lets SQLite rebuild the `-shm` index and checkpoints the staged copy
+before validating and archiving the standalone database.
+
 Check the backup exit status and `/health` after restart. A running volume
-consumer, unexpected SQLite sidecar, validation error or existing destination
-fails backup. For sidecars, investigate SQLite recovery before retrying;
-never delete journal files to force a backup. Schedule daily and before upgrades,
+consumer, unexpected sidecar (including `-journal`), symlink or nonregular
+sidecar, failed checkpoint, validation error or existing destination fails
+backup. Investigate recovery on a separate copy; never delete source sidecars
+to force a backup. Schedule daily and before upgrades,
 alert on failure or stale backups, and keep multiple dated copies off-host with
 restricted write access. Preserve provenance: anyone with the public recipient
 can encrypt a replacement archive. Server backups exclude PDS records and
@@ -88,7 +95,8 @@ volumes. After new writes, reconcile state first. Avoid `docker compose down -v`
 
 Run `bash scripts/test-backup.sh` for a synthetic drill. It uses random project
 names, disposable volumes and a temporary identity, checks corrupted inputs
-and overwrite refusal, then compares restored files as the runtime user.
+and overwrite refusal, checks that the source files stay intact, and verifies
+that a commit present only in the WAL survives restore.
 
 ## Monitoring
 
@@ -108,7 +116,7 @@ seconds. Failed batches are dropped and emit `export_failed` locally.
 
 ## Request timings
 
-For Sync, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, and `publish` sums remote write times including cleanup. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes queue time. Unreached or incomplete stages can report zero.
+For Sync, `auth` includes saving the replay nonce, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, `publish` sums remote write times including cleanup, and `diagnostics` includes the dashboard and device activity commit. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes authentication and queue time. Unreached or incomplete stages can report zero.
 
 Inspect `Server-Timing` in the browser's Network panel. Dynamic routes report milliseconds from application handler entry to response creation (`total`), split into service initialization (`init`), browser/session checks (`session`), request body (`body`), and route work (`handler` or `dashboard`). On failure, `error` measures creating the error response. Static files, network transit and browser rendering are outside these measurements.
 

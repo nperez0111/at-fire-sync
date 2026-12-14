@@ -32,13 +32,46 @@ store.db.close()
 JS
 "${helper[@]}" -i -v "${source_project}_sync:/data" node:24-alpine \
   sh -c 'cat > /data/service.sqlite' < "$tmp/service.sqlite"
+"${tool[@]}" backup "$tmp/clean.age"
+"${tool[@]}" verify "$tmp/clean.age"
+
+# Freeze the files before close can checkpoint the second commit.
+mkdir "$tmp/crash"
+DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp" <<'JS'
+import { copyFileSync } from 'node:fs'
+import { Store } from './src/core/store.ts'
+const dir = process.argv[2]
+const store = new Store(`${dir}/service.sqlite`)
+store.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0')
+store.set('wal-only', { value: 'committed' })
+for (const suffix of ['', '-wal', '-shm']) {
+  copyFileSync(`${dir}/service.sqlite${suffix}`, `${dir}/crash/service.sqlite${suffix}`)
+}
+store.db.close()
+JS
+test -s "$tmp/crash/service.sqlite-wal"
+source_mount="${source_project}_sync:/data"
+"${helper[@]}" -v "$source_mount" node:24-alpine touch /data/service.sqlite-journal
+reject "${tool[@]}" backup "$tmp/journal.age"
+"${helper[@]}" -v "$source_mount" node:24-alpine sh -ec \
+  'rm /data/service.sqlite-journal; ln -s missing /data/service.sqlite-wal'
+reject "${tool[@]}" backup "$tmp/symlink.age"
+"${helper[@]}" -v "$source_mount" node:24-alpine rm /data/service.sqlite-wal
+tar cf - -C "$tmp/crash" service.sqlite service.sqlite-wal service.sqlite-shm |
+  "${helper[@]}" -i -v "$source_mount" node:24-alpine tar xf - -C /data
 "${tool[@]}" backup "$archive"
+"${helper[@]}" -v "$source_mount:ro" node:24-alpine \
+  tar cf - -C /data service.sqlite service.sqlite-wal service.sqlite-shm > "$tmp/source.tar"
+for file in service.sqlite service.sqlite-wal service.sqlite-shm; do
+  tar xOf "$tmp/source.tar" "$file" | cmp - "$tmp/crash/$file"
+done
 reject "${tool[@]}" backup "$archive"
 "${tool[@]}" verify "$archive"
 head -c -1 "$archive" > "$tmp/truncated.age"
 reject "${tool[@]}" verify "$tmp/truncated.age"
 export COMPOSE_PROJECT_NAME=$target
 age -d -i "$AGE_IDENTITY" "$archive" | tar xf - -C "$tmp"
+[[ ! -e $tmp/service.sqlite-wal && ! -e $tmp/service.sqlite-shm ]]
 for file in db.key oauth.jwk service.sqlite; do
   mv "$tmp/$file" "$tmp/original"
   printf '%064d' 0 > "$tmp/$file"
@@ -56,4 +89,10 @@ reject "${tool[@]}" restore "$archive"
 for file in db.key oauth.jwk service.sqlite; do
   tar xOf "$tmp/restored.tar" --wildcards "*/$file" | cmp - "$tmp/$file"
 done
+DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp/service.sqlite" <<'JS'
+import { Store } from './src/core/store.ts'
+const store = new Store(process.argv[2])
+if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing WAL commit')
+store.db.close()
+JS
 echo 'Isolated recovery passed'
