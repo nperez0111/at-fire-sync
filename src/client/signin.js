@@ -2,7 +2,7 @@ import { select, recovery, status, post, connect, generate, saveKey, lastSync } 
 import { encode, scope, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { setupQR } from './pair.jsx'
-import { register, supported, unlock, wrap } from './passkey.js'
+import { register, supported, unlock, wrap, PasskeyEncryptionError } from './passkey.js'
 const newKey = () => Date.now() + '-' + encode(crypto.getRandomValues(new Uint8Array(64)))
 function updateActions() {
   const hasKey = !!recovery.value.trim()
@@ -224,10 +224,19 @@ async function setupEnrollment(submit) {
       button.textContent = 'Connecting…'
       if (await submit(undefined, { value, backup })) clear()
       else button.textContent = 'Retry connection'
-    } catch {
-      status.textContent =
-        'Passkey cancelled or unsupported. Try again or use a recovery key below.'
+    } catch (error) {
       manual.hidden = false
+      if (error instanceof PasskeyEncryptionError) {
+        clear()
+        info.textContent = error.message
+        button.textContent = 'Try another provider'
+        showManual()
+      } else {
+        status.textContent =
+          error.name === 'NotAllowedError'
+            ? 'Passkey request cancelled or timed out. Try again or use a recovery key.'
+            : 'Couldn’t finish passkey setup. Try again or use a recovery key.'
+      }
     } finally {
       button.disabled = recovery.readOnly
     }

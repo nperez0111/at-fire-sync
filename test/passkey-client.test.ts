@@ -34,7 +34,7 @@ test('passkey backup requires the same credential, account, origin and intact ci
     location.origin = 'https://other.example.org'
     await expect(unlock({ did, envelope })).rejects.toThrow()
     enabled = false
-    await expect(wrap(did, registration, recovery)).rejects.toThrow(/saved recovery key/)
+    await expect(wrap(did, registration, recovery)).rejects.toThrow(/PRF.*isn’t linked/)
   } finally {
     vi.unstubAllGlobals()
   }

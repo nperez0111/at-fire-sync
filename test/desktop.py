@@ -129,6 +129,11 @@ def run_profile(recovery=None):
                 m.find_element("id","key-saved").click()
                 assert m.execute_script("return !document.querySelector('#connect').disabled")
                 m.execute_script("const f=document.querySelector('#recovery');f.value='';f.dispatchEvent(new Event('input'))")
+                m.execute_script("document.body.dataset.noPrf='true'")
+                m.find_element("id","create-passkey").click()
+                assert "isn’t linked" in m.find_element("id","enroll-info").text
+                assert m.find_element("id","generate").is_displayed()
+                m.execute_script("delete document.body.dataset.noPrf")
                 m.find_element("id","create-passkey").click()
                 assert not m.find_element("id","download-backup").is_displayed()
                 m.find_element("id","create-passkey").click()

@@ -80,10 +80,12 @@ const repository = async () => async (op: string, args: any) => {
     if (route === 'GET /mock-search.js') {
       res.setHeader('content-type', 'text/javascript')
       return res.end(`
+        let attempts = 0
         window.fetch = async (input) => {
           const url = new URL(input)
           if (url.origin !== 'https://typeahead.waow.tech' || url.searchParams.get('q') !== 'alice')
             return new Response(null, {status:503})
+          if (!attempts++) return new Response(null, {status:503})
           return Response.json({actors:[{handle:"alice.example.org",did:"${did}"}]})
         }
         document.addEventListener('submit', event => {
@@ -121,7 +123,7 @@ const repository = async () => async (op: string, args: any) => {
           PublicKeyCredential.getClientCapabilities = async () => ({'extension:prf':true});
           navigator.credentials.create = async ({publicKey}) => ({
             rawId: new Uint8Array([1 + publicKey.excludeCredentials.length]).buffer,
-            getClientExtensionResults: () => ({prf:{enabled:true}})
+            getClientExtensionResults: () => document.body.dataset.noPrf ? {} : {prf:{enabled:true}}
           });
           navigator.credentials.get = async ({publicKey}) => {
             const id = btoa(String.fromCharCode(...publicKey.allowCredentials.at(-1).id)).replace(/=/g,'');

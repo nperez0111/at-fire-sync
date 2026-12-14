@@ -19,12 +19,12 @@ export default defineConfig({
             if (!code.includes(method) || !code.includes(request)) {
               this.error('Review the Waow integration after updating actor-typeahead')
             }
-            return code
-              .replace(method, 'xrpc/tech.waow.typeahead.searchActors')
-              .replace(
-                request,
-                `fetch(url, { signal, headers: { 'X-Client': location.hostname } })`,
-              )
+            return (
+              `import { searchHandles } from '/src/client/search.js';\n` +
+              code
+                .replace(method, 'xrpc/tech.waow.typeahead.searchActors')
+                .replace(request, 'searchHandles(url, signal)')
+            )
           },
         },
         nitro({

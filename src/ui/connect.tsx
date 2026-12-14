@@ -14,7 +14,7 @@ export function connectAccount(linked: boolean, reset = false): string {
         ) : (
           <div id="enroll">
             <p id="enroll-info">
-              Create a passkey to unlock Sync with your device or password manager.
+              Choose a device or password manager that supports passkey encryption (PRF).
             </p>
             <button type="button" class="af-action" id="create-passkey" disabled>
               Create passkey

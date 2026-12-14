@@ -13,5 +13,5 @@ export default handler(({ url }) => {
     // Zen opens the content root. Get fresh PKCE and key material via WebChannel on /connect.
     return new Response(null, { status: 303, headers: { location: '/connect' } })
   }
-  return render(home())
+  return render(home(), '/')
 })

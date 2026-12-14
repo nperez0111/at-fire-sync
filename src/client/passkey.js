@@ -2,6 +2,13 @@ import { decode, encode, text } from './keys.js'
 
 const random = (size) => crypto.getRandomValues(new Uint8Array(size))
 const unavailable = 'This browser or passkey can’t unlock Sync. Use your saved recovery key.'
+export class PasskeyEncryptionError extends Error {
+  constructor() {
+    super(
+      'Your provider saved a passkey but didn’t provide the encryption feature (PRF) that Sync needs. This passkey isn’t linked. Choose a different provider or use a recovery key.',
+    )
+  }
+}
 
 export async function supported() {
   if (!globalThis.PublicKeyCredential || !navigator.credentials) return false
@@ -28,7 +35,8 @@ export async function register(did, entries = []) {
       timeout: 60000,
     },
   })
-  if (!credential?.getClientExtensionResults().prf?.enabled) throw Error(unavailable)
+  if (!credential) throw new DOMException('No credential', 'NotAllowedError')
+  if (!credential.getClientExtensionResults().prf?.enabled) throw new PasskeyEncryptionError()
   return { id: encode(new Uint8Array(credential.rawId)), salt: encode(salt) }
 }
 
@@ -52,7 +60,8 @@ async function keyFor(envelopes) {
   })
   const secret = credential?.getClientExtensionResults().prf?.results?.first
   const envelope = envelopes.find((entry) => entry.id === credential?.id)
-  if (!envelope || secret?.byteLength !== 32) throw Error(unavailable)
+  if (!envelope) throw Error(unavailable)
+  if (secret?.byteLength !== 32) throw new PasskeyEncryptionError()
   try {
     const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [
       'encrypt',

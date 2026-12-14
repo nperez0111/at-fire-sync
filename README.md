@@ -63,6 +63,10 @@ AES-GCM. Each passkey protects a separate copy of the same key in your personal 
 Keep the original recovery key for unsupported browsers, moving servers, or loss
 of access to your passkey. A Sync reset deletes the encrypted backups too.
 
+Some providers can store a passkey without supporting PRF. If setup reports
+that the passkey isn’t linked, choose another provider or save a recovery key
+in your password manager. A vault entry alone doesn’t confirm a Sync backup.
+
 ### Lost your recovery key?
 
 Check backups and save local copies first. Stop any other server using this

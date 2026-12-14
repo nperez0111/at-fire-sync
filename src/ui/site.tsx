@@ -160,6 +160,7 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?
             placeholder="alice.bsky.social"
           />
         </actor-typeahead>
+        <p id="search-status" role="status" hidden></p>
         {ios !== undefined && <input type="hidden" name="ios" value={ios} />}
         {target ? <input type="hidden" name="return" value={target} /> : null}
         <button class="pill primary">

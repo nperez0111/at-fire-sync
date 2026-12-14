@@ -26,7 +26,7 @@ export class ProtocolReply implements Reply {
   }
 }
 
-export function render(content: string, path = '/', status = 200) {
+export function render(content: string, path = '', status = 200) {
   const reply = new ProtocolReply()
   reply.statusCode = status
   html(reply, content, path)
