@@ -1,10 +1,12 @@
 import { derive, encode, text } from './keys.js'
 import { select } from './form.js'
 import { setupPasskeys } from './passkey-panel.js'
+import { setupKeyFile } from './key-file.js'
 
 const field = select('#backup')
 const button = select('#verify')
 const verdict = select('#verdict')
+setupKeyFile(field)
 const digest = async (value) =>
   encode(new Uint8Array(await crypto.subtle.digest('SHA-256', text.encode(value))))
 
@@ -24,6 +26,7 @@ async function verify() {
   if (button.disabled) return
   const value = field.value.trim()
   field.value = ''
+  select('#key-file-result').textContent = ''
   button.disabled = true
   field.readOnly = true
   try {
@@ -48,6 +51,7 @@ for (const input of [field, select('#passkey-key')]) {
     clearTimeout(timeout)
     timeout = setTimeout(() => {
       input.value = ''
+      if (input === field) select('#key-file-result').textContent = ''
     }, 120000)
   })
 }

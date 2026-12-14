@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { check, jsonObject } from '../core/validation.ts'
+import { check, jsonObject, RecoveryKeyMismatch } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
 import { collection, personal, ref, isPersonal } from './personal.ts'
@@ -24,10 +24,11 @@ async function get(call: Call, did: string, rkey: string) {
   return record.value
 }
 
-async function matchesMarker(call: Call, did: string, digest: string) {
+async function matchesMarker(call: Call, did: string, digest: string, initializing = false) {
   const value = await get(call, did, rkey)
   if (value === null) return false
   check(v.is(marker, value), 503)
+  if (initializing && value.digest !== digest) throw new RecoveryKeyMismatch()
   check(value.digest === digest, 409)
   return true
 }
@@ -55,7 +56,7 @@ export async function verifyGeneration(
   const repo = { space: ref(did), repo: did }
   const digest = generationDigest(did, kid, proof)
   async function matches() {
-    if (!(await matchesMarker(call, did, digest))) return false
+    if (!(await matchesMarker(call, did, digest, mode === 'initialize'))) return false
     const key = 'head-' + hash(kid)
     if (!(await get(call, did, key))) check(!(await get(call, did, `${key}-1`)), 503)
     return true

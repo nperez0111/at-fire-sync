@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { check, https } from '../core/validation.ts'
+import { check, https, RecoveryKeyMismatch } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
 import { type Store } from '../core/store.ts'
@@ -14,7 +14,8 @@ function verifier(kid: string, proof: string) {
 export function checkLink(db: Store, did: string, origin: string, kid: string, proof: string) {
   const expected = verifier(kid, proof)
   const old: Link | undefined = db.get(keys.link(did))
-  check(!old || (old.origin === origin && old.proof === expected && old.kid === kid), 409)
+  check(!old || old.origin === origin, 409)
+  if (old && (old.proof !== expected || old.kid !== kid)) throw new RecoveryKeyMismatch()
   return old
 }
 

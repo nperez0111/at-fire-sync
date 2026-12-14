@@ -5,7 +5,7 @@ const binding = select('[data-account-binding]')?.dataset.accountBinding
 
 export function saveKey(value = recovery.value) {
   const download = document.createElement('a')
-  download.download = 'at-fire-sync-recovery-key.txt'
+  download.download = `at-fire-sync-recovery-key-${value.slice(0, 13)}.txt`
   download.href = URL.createObjectURL(new Blob([value + '\n'], { type: 'text/plain' }))
   download.click()
   setTimeout(() => URL.revokeObjectURL(download.href), 1000)
@@ -36,16 +36,23 @@ export async function post(path, data) {
     },
     body: JSON.stringify(data),
   })
-  if (path.startsWith('/pair/') && !r.ok && r.status !== 409)
+  if (r.status === 409 && (path === '/finish' || path === '/pair/start')) {
+    const conflict = await r.json().catch(() => null)
+    if (conflict?.code === 'recovery_key_mismatch')
+      throw Error(
+        'Recovery key does not match. Check the account, then try another saved file or the key in your password manager.',
+      )
+  }
+  if (path.startsWith('/pair/') && !r.ok)
     throw Error('Pairing expired or unavailable. Start over at /pair on your computer.')
   if (r.status === 409 && path.startsWith('/passkey/'))
     throw Error(
       'Couldn’t update passkeys. Check for duplicate names or credentials and reload to see the latest list.',
     )
+  if (r.status === 409 && path === '/begin')
+    throw Error('A Sync reset is in progress. Finish the reset before signing in again.')
   if (r.status === 409)
-    throw Error(
-      'Recovery key does not match. Paste the original key saved for this Atmosphere account.',
-    )
+    throw Error('Couldn’t verify your Firefox Space. Reload the page and try again.')
   if (r.status === 401 || r.status === 403)
     throw Error(
       'Sign-in expired. Save your recovery key, then sign in again from Firefox Settings → Sync.',

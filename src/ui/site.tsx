@@ -263,8 +263,9 @@ export const privacy = String(
     <p>
       The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
       the server as you would any provider of software handling secrets. Save the key privately and
-      never share it. An encrypted local copy of your key is available for pairing and recovery for
-      15 minutes or until you sign out, whichever comes first.
+      never share it. Your browser keeps an encrypted draft so you can reload setup for up to 15
+      minutes in the same session. After sign-in, an encrypted local copy is available for pairing
+      and recovery for 15 minutes or until you sign out, whichever comes first.
     </p>
     <p>
       For each passkey, your browser encrypts a copy of the recovery key. Your personal Space stores

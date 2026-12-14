@@ -1,6 +1,6 @@
 import { keys } from '../src/core/keys.ts'
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
 import { hash } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
@@ -69,6 +69,55 @@ function instance(call: Call, origin = 'https://new.example') {
   }
   return { db, origin, login, link: () => db.get(keys.link(did)) }
 }
+
+test('only submitted key mismatches get recovery guidance on sign-in and pairing', async () => {
+  const { call, records } = provider()
+  await verifyGeneration(call, did, kid, proof, 'initialize')
+  const db = new Store(':memory:')
+  const origin = 'https://other.example'
+  const headers = pageHeaders(origin, did, browserCookie(db, did))
+  let missing = false
+  const app = testApp(db, origin, { getRemote: async () => (missing ? async () => null : call) })
+  vi.stubGlobal('document', { querySelector: () => null })
+  vi.stubGlobal('fetch', (path: string, init: RequestInit) =>
+    app.request(path, { ...init, headers }),
+  )
+  try {
+    // @ts-expect-error Browser entrypoint is plain JS.
+    const { post } = await import('../src/client/form.js')
+    const finish = async (key: string) => {
+      const { transaction } = await post('/begin', {})
+      return post('/finish', {
+        transaction,
+        kid: key,
+        proof,
+        challenge: hash('challenge'),
+        jwe: '',
+      })
+    }
+    const pair = () => post('/pair/start', { kid, proof: hash('wrong') })
+    const mismatch = /^Recovery key does not match/
+    await assert.rejects(pair(), { message: /Pairing expired or unavailable/ })
+    await assert.rejects(finish(other), { message: mismatch })
+    await finish(kid)
+    await assert.rejects(finish(other), { message: mismatch })
+    await assert.rejects(pair(), { message: mismatch })
+    db.set(keys.resetPending(did), true)
+    await assert.rejects(finish(kid), { message: /reset is in progress/ })
+    await assert.rejects(pair(), { message: /Pairing expired or unavailable/ })
+    db.del(keys.resetPending(did))
+    records.get('generation')!.value.digest = hash('changed')
+    await assert.rejects(finish(kid), { message: /verify your Firefox Space/ })
+    await assert.rejects(post('/pair/start', { kid, proof }), {
+      message: /Pairing expired or unavailable/,
+    })
+    missing = true
+    await assert.rejects(finish(kid), { message: /verify your Firefox Space/ })
+  } finally {
+    vi.unstubAllGlobals()
+    db.db.close()
+  }
+})
 
 test('logout during generation verification leaves no local link or credentials', async () => {
   const { call } = provider()

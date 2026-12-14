@@ -13,8 +13,9 @@ export function resetPage(did: string, csrf: string, confirm: boolean, pending: 
       )}
       {!pending && (
         <p>
-          Have a passkey? <a href="/settings/recovery">Show your recovery key</a> instead of
-          resetting. Check your password manager and backups first.
+          Before you reset,{' '}
+          <a href="/settings/recovery">check your downloaded key or use a passkey</a>. Try your
+          password manager or a device where you recently signed in, too.
         </p>
       )}
       <p>

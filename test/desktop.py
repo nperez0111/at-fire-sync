@@ -9,6 +9,16 @@ from marionette_driver.marionette import Marionette
 
 origin="https://127.0.0.1:8443"
 
+def load_key_file(m, value, message):
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/"at-fire-sync-recovery-key.txt"
+        path.write_bytes((value+"\r\n").encode())
+        m.find_element("id","key-file").send_keys(str(path))
+        for _ in range(50):
+            if message in m.find_element("id","key-file-result").text:return
+            time.sleep(.1)
+        raise AssertionError("File selection did not give the expected feedback")
+
 def chrome(m, code):
     with m.using_context("chrome"):
         result = m.execute_async_script("""
@@ -193,8 +203,19 @@ def run_profile(recovery=None, space=None):
             m.navigate(url)
             assert m.execute_script("return location.origin")==target
             if not recovery:
-                original=m.execute_script("return document.querySelector('[autocomplete=new-password]').value")
-                assert len(original)==100
+                def setup_key():
+                    for _ in range(50):
+                        value=m.execute_script("return document.querySelector('[autocomplete=new-password]').value")
+                        if len(value)==100:return value
+                        time.sleep(.1)
+                    raise AssertionError("No setup key")
+                original=setup_key()
+                assert m.execute_script("const draft=localStorage.getItem('at-fire-sync:draft');return !!draft && !draft.includes(arguments[0])",script_args=[original])
+                m.navigate(url)
+                assert setup_key()==original
+                load_key_file(m,original,"file matches")
+                assert not m.find_element("id","key-saved").is_selected()
+                print("PASS: encrypted setup draft survives reload and matches a saved key file")
                 assert m.execute_script("return document.querySelector('#key-submit').disabled && !new FormData(document.querySelector('#key-form')).has('password')")
                 m.execute_script("const f=document.querySelector('#recovery');f.value='wrong';f.dispatchEvent(new Event('input'))")
                 assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
@@ -219,7 +240,7 @@ def run_profile(recovery=None, space=None):
                 assert space.read_bytes()==before
                 print("PASS: new host rejected a well-formed wrong key without changing the Space")
                 field.clear()
-                field.send_keys(recovery)
+                load_key_file(m,recovery,"loaded from the file")
                 m.find_element("id","key-submit").click()
             else:
                 for _ in range(50):

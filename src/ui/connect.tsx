@@ -1,13 +1,15 @@
 import { Copy, newTab } from './controls.tsx'
+import { KeyFile } from './key-file.tsx'
 
 export function connectAccount(
   username: string,
   linked: boolean,
   reset: boolean,
   binding: string,
+  draftKey?: string,
 ): string {
   const form = (
-    <form id="key-form" method="post" data-account-binding={binding}>
+    <form id="key-form" method="post" data-account-binding={binding} data-draft-key={draftKey}>
       {!linked && (
         <p>
           This key unlocks your synced data on other devices. Save it as the password for AT Fire
@@ -35,6 +37,7 @@ export function connectAccount(
           </button>
         )}
       </div>
+      <KeyFile compare={!linked} />
       {!linked && (
         <div id="af-generated">
           <p class="af-note">

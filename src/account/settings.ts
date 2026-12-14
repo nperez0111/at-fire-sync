@@ -86,6 +86,7 @@ export function logout(context: Context) {
   const { browser } = authenticated(context)
   context.db.del(keys.browser(browser))
   context.db.del(keys.unlock(browser))
+  context.db.del(keys.setupDraft(browser))
   const response = clientsRedirect()
   response.headers.set(
     'Set-Cookie',

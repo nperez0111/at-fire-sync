@@ -68,6 +68,7 @@ export function finishLogin(context: RequestContext) {
         : desktopCode(db, authorization)
       const session = hash(sessionKeys(result.sessionToken).id)
       db.set(keys.onboarding(browser), { did, session }, 600)
+      db.del(keys.setupDraft(browser))
       return { ...result, wrappingKey: sessionKey(context, true) }
     })
   })
@@ -78,13 +79,26 @@ export async function connectPage(context: Context) {
   if (!did || !browser) return render(login(), 'picker')
   if (db.get(keys.resetPending(did)))
     return new Response(null, { status: 303, headers: { location: '/reset' } })
+  const username = await syncUsername(context, did)
+  check(db.get(keys.browser(browser)) === did, 403)
   const linked = !!db.get(keys.link(did)) || !!db.get(keys.existing(did))
+  // Only the browser has the encrypted draft. Reloading must not rotate either key.
+  let draftKey: string | undefined
+  if (!linked) {
+    const slot = keys.setupDraft(browser)
+    draftKey = db.get(slot)
+    if (!draftKey) {
+      draftKey = hash(random())
+      db.set(slot, draftKey, 900)
+    }
+  }
   return render(
     connectAccount(
-      await syncUsername(context, did),
+      username,
       linked,
       !linked && !!db.get(keys.resetComplete(browser)),
       pageBinding(context),
+      draftKey,
     ),
     'key',
   )

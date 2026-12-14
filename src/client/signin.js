@@ -2,7 +2,8 @@ import { select, recovery, status, post, saveKey, lastSync } from './form.js'
 import { encode, scope, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { setupQR } from './pair.jsx'
-import { remember } from './session.js'
+import { remember, setupKey } from './session.js'
+import { setupKeyFile } from './key-file.js'
 import { supported, unlock } from './passkey.js'
 const newKey = () => Date.now() + '-' + encode(crypto.getRandomValues(new Uint8Array(64)))
 const form = select('#key-form')
@@ -33,7 +34,7 @@ async function watchSync() {
     'Still waiting for your first sync. Choose Settings → Sync → Sync Now in Firefox, then check your account.'
 }
 
-function setupLogin() {
+async function setupLogin() {
   const saved = select('#key-saved')
   const next = select('#key-submit')
   const connect = next
@@ -49,10 +50,17 @@ function setupLogin() {
     if (event.persisted) location.reload()
   })
   if (saved) {
-    generated = recovery.value = newKey()
+    form.hidden = true
+    const { value, note } = await setupKey(form.dataset.draftKey, newKey)
+    generated = recovery.value = value
+    saved.checked = false
+    next.disabled = true
+    status.textContent = note
+    form.hidden = false
     // Expose an ordinary password field to managers, but never accept a
     // replacement password as encryption material on first setup.
     const check = () => {
+      if (recovery.readOnly) return
       if (recovery.value !== generated) {
         recovery.value = generated
         saved.checked = false
@@ -62,6 +70,11 @@ function setupLogin() {
     }
     recovery.oninput = check
     saved.onchange = check
+    select('#key-file').addEventListener('change', () => {
+      if (recovery.readOnly) return
+      saved.checked = false
+      check()
+    })
     select('#download-backup').onclick = () => saveKey(generated)
     form.onsubmit = (event) => {
       event.preventDefault()
@@ -74,6 +87,7 @@ function setupLogin() {
       submit()
     }
   }
+  setupKeyFile(recovery, saved ? () => generated : undefined)
   if (passkey) {
     Promise.all([supported(), post('/passkey/load', {})])
       .then(([available, account]) => {

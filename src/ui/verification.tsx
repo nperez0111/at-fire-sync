@@ -1,4 +1,5 @@
 import { asset } from './assets.ts'
+import { KeyFile } from './key-file.tsx'
 
 export function verification(checksum: string, binding: string) {
   return String(
@@ -54,6 +55,7 @@ export function verification(checksum: string, binding: string) {
           spellcheck={false}
           autocapitalize="off"
         />
+        <KeyFile />
         <button type="button" id="verify" data-checksum={checksum}>
           Check key locally
         </button>

@@ -1,5 +1,5 @@
 import type { H3Event } from 'nitro'
-import { Failure } from '../core/validation.ts'
+import { Failure, RecoveryKeyMismatch } from '../core/validation.ts'
 import { render } from './render.ts'
 
 export function failureResponse(error: unknown, event: H3Event) {
@@ -36,6 +36,9 @@ export function failureResponse(error: unknown, event: H3Event) {
         : event.url.pathname === '/finish' && status === 503
           ? 'Could not open your Space. Confirm that your provider supports Spaces and approve the storage permissions.'
           : 'Could not complete sign-in. Check your handle and try again in the same browser.'
+  const mismatch =
+    error instanceof RecoveryKeyMismatch &&
+    (event.url.pathname === '/finish' || event.url.pathname === '/pair/start')
   const response = event.req.headers.get('accept')?.includes('text/html')
     ? render(
         String(
@@ -47,7 +50,7 @@ export function failureResponse(error: unknown, event: H3Event) {
         'standard',
         status,
       )
-    : Response.json(0, { status })
+    : Response.json(mismatch ? { code: 'recovery_key_mismatch' } : 0, { status })
   if (status === 503) response.headers.set('retry-after', '10')
   return response
 }

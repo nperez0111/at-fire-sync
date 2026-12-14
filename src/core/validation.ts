@@ -7,6 +7,11 @@ export class Failure extends Error {
     this.status = status
   }
 }
+export class RecoveryKeyMismatch extends Failure {
+  constructor() {
+    super(409)
+  }
+}
 export function check(value: unknown, status = 400): asserts value {
   if (!value) throw new Failure(status)
 }

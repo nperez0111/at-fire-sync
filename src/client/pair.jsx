@@ -7,6 +7,7 @@ import { text, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { supported, unlock } from './passkey.js'
 import { recalled, remember } from './session.js'
+import { setupKeyFile } from './key-file.js'
 
 function drawQR(canvas, url) {
   const { data } = encode(url, { ecc: 'M', border: 4 })
@@ -59,6 +60,10 @@ function Pairing({ phone, fragment, username }) {
     clear()
     setScreen({ message })
   }
+
+  useEffect(() => {
+    if (!phone && screen.initial) return setupKeyFile(recovery.current)
+  }, [screen.initial])
 
   useEffect(() => {
     if (!phone) {
@@ -281,6 +286,16 @@ function Pairing({ phone, fragment, username }) {
                     placeholder="Autofill or paste your saved key"
                     readOnly={busy}
                   />
+                  <label for="key-file">Or choose your saved .txt file</label>
+                  <input
+                    type="file"
+                    id="key-file"
+                    accept=".txt"
+                    aria-describedby="key-file-help"
+                    disabled={busy}
+                  />
+                  <small id="key-file-help">The file stays on this device.</small>
+                  <p role="status" id="key-file-result"></p>
                   <button type="submit" class="af-action" id="qr-action" disabled={busy}>
                     Show QR code
                   </button>

@@ -7,7 +7,8 @@ import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
 import { type Context, type RequestContext } from '../http/context.ts'
 import { nativeRequest } from '../firefox/native.ts'
-import { profile } from '../firefox/identity.ts'
+import { base64url32, keyId, profile } from '../firefox/identity.ts'
+import { checkLink } from '../firefox/link.ts'
 import { nativeCode } from '../firefox/codes.ts'
 import { login } from '../ui/site.tsx'
 import { screen, setupFirst } from '../ui/pair.tsx'
@@ -37,14 +38,10 @@ export async function startPairing(context: RequestContext) {
   const { did, browser } = checkPage(context)
   const { db } = context
   const data = pairingData(context)
-  const link = db.get(keys.link(did))
-  check(
-    link &&
-      link.kid === data.kid &&
-      typeof data.proof === 'string' &&
-      hash(data.proof) === link.proof,
-    409,
-  )
+  check(!db.get(keys.resetPending(did)), 409)
+  check(v.is(keyId, data?.kid) && v.is(base64url32, data?.proof), 409)
+  const link = checkLink(db, did, context.origin, data.kid, data.proof)
+  check(link, 409)
   await checkGeneration(context, did, link.generation)
   checkPage(context)
   check(db.get(keys.link(did))?.secret === link.secret, 409)

@@ -23,7 +23,10 @@ https://at-fire-sync.nickthesick.com
 3. **Save your recovery key.** Your browser generates it automatically. Save
    your handle as the username and the key as the password for this site.
    If your manager doesn’t offer to save it, copy it manually or download it
-   and keep the file private. Confirm you saved it to connect Firefox.
+   and keep the file private. Choose the downloaded `.txt` file on the same
+   page to check it before confirming. The file stays on your device.
+   With browser storage available, reloading setup in the same session reuses
+   the encrypted draft for up to 15 minutes. If you see a new key, save it instead.
    On subsequent devices, use the same server, Atmosphere account and passkey or saved key.
    **Signing back in to your Atmosphere account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark
@@ -66,7 +69,11 @@ in your password manager. A vault entry alone doesn’t confirm a Sync backup.
 
 ### Lost your recovery key?
 
-Check backups and save local copies first. Stop any other server using this
+Keep working devices signed in. Open [Passkeys & recovery](https://at-fire-sync.nickthesick.com/settings/recovery)
+→ **Recovery key options** and check your downloaded `.txt` files against the
+account. A passkey or a recent sign-in may also let you show the correct key.
+
+If recovery fails, back up your local copies first. Stop any other server using this
 Firefox Space. From Firefox sign-in or account settings, choose **Forgot your
 recovery key?**, sign in again with the same Atmosphere account, then type `DELETE`
 to confirm. This permanently deletes the Firefox Sync snapshot collection’s

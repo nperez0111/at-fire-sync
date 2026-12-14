@@ -10,7 +10,7 @@ import { androidClient } from '../src/firefox/identity.ts'
 test('desktop profile prompt shows the handle, waits for a decision and offers help on retry', async () => {
   const fields: Record<string, any> = {}
   const querySelector = (id: string) =>
-    (fields[id] ??= { value: '', dataset: {}, removeAttribute() {} })
+    (fields[id] ??= { value: '', dataset: {}, addEventListener() {}, removeAttribute() {} })
   fields['#unlock-passkey'] = false
   const bridge = new EventTarget()
   const requests: any[] = []
@@ -27,6 +27,7 @@ test('desktop profile prompt shows the handle, waits for a decision and offers h
     vi.resetModules()
     // @ts-expect-error Browser entrypoint is plain JS.
     await import('../src/client/signin.js')
+    await vi.waitFor(() => expect(fields['#key-form'].onsubmit).toBeTypeOf('function'))
     fields['#key-saved'].checked = true
     vi.useFakeTimers()
     const submit = async () => {
@@ -152,6 +153,7 @@ for (const client_id of [iosClient, androidClient])
         vi.resetModules()
         // @ts-expect-error Browser entrypoint is plain JS.
         await import('../src/client/signin.js')
+        await vi.waitFor(() => expect(fields['#key-form'].onsubmit).toBeTypeOf('function'))
         const key = fields['#recovery'].value.slice(14)
         expect(key).toHaveLength(86)
         fields['#key-saved'].checked = true

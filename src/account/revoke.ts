@@ -14,6 +14,7 @@ export function clearBrowser(db: Store, browser: string) {
     keys.resetAuth,
     keys.resetComplete,
     keys.unlock,
+    keys.setupDraft,
     keys.onboarding,
   ])
     db.del(key(browser))

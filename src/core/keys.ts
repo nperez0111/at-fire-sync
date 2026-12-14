@@ -18,6 +18,7 @@ export const keys = {
   login: family('login'),
   onboarding: family('onboarding'),
   unlock: family('unlock'),
+  setupDraft: family('setup-draft'),
   settingsNotice: family('settings-notice'),
   display: family('display'),
   displayMiss: family('display-miss'),
