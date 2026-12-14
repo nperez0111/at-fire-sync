@@ -41,14 +41,25 @@ test.each([iosClient, androidClient])(
     await expect(call('/pair/start', { kid, proof: random() }, true)).rejects.toMatchObject({
       status: 409,
     })
-    const { id, key } = await call('/pair/start', { kid, proof }, true)
+    const { id, key, remaining } = await call('/pair/start', { kid, proof }, true)
+    expect(remaining).toBe(120)
+    const channel = db.get('qr:' + id)
+    expect(await call('/pair/status', { id }, true)).not.toHaveProperty('key')
+    db.set('qr:' + id, { ...channel, expires: channel.expires - 100 }, 20)
+    const renewed = await call('/pair/status', { id }, true)
+    expect(renewed.remaining).toBe(120)
+    expect(renewed.key).not.toBe(key)
     await expect(call('/pair/join', { id, key: random(), query })).rejects.toMatchObject({
       status: 403,
     })
-    const { ticket } = await call('/pair/join', { id, key, query })
-    await expect(call('/pair/join', { id, key, query })).rejects.toMatchObject({ status: 403 })
+    const overlap = client_id === iosClient
+    const { ticket } = await call('/pair/join', { id, key: overlap ? key : renewed.key, query })
+    await expect(
+      call('/pair/join', { id, key: overlap ? renewed.key : key, query }),
+    ).rejects.toMatchObject({ status: 403 })
     expect(await call('/pair/receive', { id, ticket })).toEqual({})
-    const { ios } = await call('/pair/status', { id }, true)
+    const { ios, usedPrevious } = await call('/pair/status', { id }, true)
+    expect(usedPrevious).toBe(overlap)
     const approve = { id, challenge: ios.code_challenge, jwe: 'encrypted' }
     await expect(call('/pair/approve', approve)).rejects.toMatchObject({ status: 403 })
     await call('/pair/approve', approve, true)

@@ -173,7 +173,13 @@ def run_profile(recovery=None):
                         return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
                     time.sleep(.25)
                 else:raise RuntimeError("Pairing QR did not render")
-                print("PASS: Firefox rendered the pairing QR without prompting")
+                timer = m.find_element("css selector","[role=timer]")
+                initial = timer.text
+                for _ in range(20):
+                    if timer.text != initial:break
+                    time.sleep(.15)
+                else:raise RuntimeError("Pairing countdown did not advance")
+                print("PASS: Firefox rendered the pairing QR and countdown without prompting")
                 m.execute_script("localStorage.setItem('at-fire-sync:recovery','invalid')")
                 m.navigate(origin+"/pair")
                 for _ in range(50):

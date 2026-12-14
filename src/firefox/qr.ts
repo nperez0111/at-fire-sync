@@ -7,6 +7,15 @@ import { nativeCode } from './codes.ts'
 import { login } from '../ui/site.tsx'
 import { screen, setupFirst } from '../ui/pair.tsx'
 
+const qrLifetime = 120
+const newKey = () => Buffer.from(random(), 'hex').toString('base64url')
+
+function sessionEnd({ db }: Context, browser: string) {
+  const row = db.db.prepare('SELECT expires FROM kv WHERE k=?').get('browser:' + browser)
+  check(row && Number(row.expires) > now(), 410)
+  return Number(row.expires)
+}
+
 export function startPairing(context: Context) {
   const { did, browser, db } = context
   const data = pairingData(context)
@@ -20,13 +29,22 @@ export function startPairing(context: Context) {
     409,
   )
   const id = random().slice(0, 32)
-  const key = Buffer.from(random(), 'hex').toString('base64url')
+  const key = newKey()
+  const end = sessionEnd(context, browser)
+  const remaining = Math.min(qrLifetime, end - now())
   db.set(
     'qr:' + id,
-    { did, browser, binding: hash(link.secret), access: hash(key), expires: now() + 120 },
-    120,
+    {
+      did,
+      browser,
+      binding: hash(link.secret),
+      access: hash(key),
+      expires: now() + remaining,
+      end,
+    },
+    remaining,
   )
-  return { id, key }
+  return { id, key, remaining }
 }
 
 type Channel = {
@@ -34,7 +52,10 @@ type Channel = {
   browser: string
   binding: string
   expires: number
+  end: number
   access?: string
+  previous?: { access: string; expires: number }
+  usedPrevious?: boolean
   ios?: ReturnType<typeof nativeRequest>
   ticket?: string
   result?: ReturnType<typeof nativeCode>
@@ -77,7 +98,16 @@ export async function pairingPage(context: Context) {
 export function joinPairing(context: Context) {
   const { db } = context
   const { channel, data, save } = loadChannel(context)
-  check(!channel.ios && typeof data.key === 'string' && hash(data.key) === channel.access, 403)
+  check(!channel.ios && typeof data.key === 'string', 403)
+  const access = hash(data.key)
+  // A scan started just before rotation can finish under the old code's
+  // original deadline. Both codes claim the same single-use channel.
+  channel.usedPrevious = access !== channel.access
+  if (channel.usedPrevious)
+    check(
+      channel.previous && channel.previous.access === access && channel.previous.expires > now(),
+      403,
+    )
   // Rust begin_pairing_flow omits response_type, unlike email login.
   const params = new URLSearchParams(data.query)
   if (!params.has('response_type')) params.set('response_type', 'code')
@@ -85,6 +115,8 @@ export function joinPairing(context: Context) {
   const ticket = random()
   channel.ticket = hash(ticket)
   delete channel.access
+  delete channel.previous
+  channel.expires = Math.min(channel.end, now() + qrLifetime)
   save()
   return {
     ticket,
@@ -103,8 +135,17 @@ export function receivePairing(context: Context) {
 }
 
 export function pairingStatus(context: Context) {
-  const { channel } = ownedChannel(context)
-  return { ios: channel.ios }
+  const { channel, save } = ownedChannel(context)
+  const time = now()
+  const remaining = channel.expires - time
+  if (channel.ios) return { ios: channel.ios, usedPrevious: channel.usedPrevious, remaining }
+  if (remaining > 20 || channel.expires >= channel.end) return { remaining }
+  const key = newKey()
+  channel.previous = { access: channel.access!, expires: channel.expires }
+  channel.access = hash(key)
+  channel.expires = Math.min(channel.end, time + qrLifetime)
+  save()
+  return { key, remaining: channel.expires - time }
 }
 
 export function approvePairing(context: Context) {

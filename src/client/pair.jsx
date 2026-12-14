@@ -20,6 +20,7 @@ function Pairing({ phone, fragment, username }) {
   const canvas = useRef(null)
   const active = useRef(true)
   const timer = useRef()
+  const [seconds, setSeconds] = useState(0)
   const [busy, setBusy] = useState(false)
   const [backup, setBackup] = useState(null)
   const [error, setError] = useState('')
@@ -79,14 +80,16 @@ function Pairing({ phone, fragment, username }) {
     }
   }
 
-  async function poll(path, data, field) {
-    for (let i = 0; i < 120; i++) {
+  async function poll(path, data, field, update) {
+    for (let i = 0; active.current; i++) {
+      if (phone && i >= 120) throw Error('Pairing timed out. Start over on your computer.')
       await new Promise((resolve) => setTimeout(resolve, 1000))
       if (!active.current) return
       const result = await post(path, data)
+      if (!active.current) return
+      if (update) await update(result)
       if (result[field]) return result
     }
-    throw Error('Pairing timed out. Start over on your computer.')
   }
 
   async function scan() {
@@ -126,28 +129,39 @@ function Pairing({ phone, fragment, username }) {
     const match = /^(\d{13})-([\w-]{86})$/.exec(value)
     if (!match) throw Error('Paste your full saved recovery key.')
     const { proof, kid, k } = await derive(match)
-    const { id, key, wrappingKey } = await post('/pair/start', { proof, kid })
-    if (!cached) await remember(value, wrappingKey)
+    const channel = await post('/pair/start', { proof, kid })
+    const { id } = channel
+    if (!cached) await remember(value, channel.wrappingKey)
     if (!active.current) return
     recovery.current.value = ''
-    await QRCode.toCanvas(
-      canvas.current,
-      `${location.origin}/pair#channel_id=${id}&channel_key=${key}`,
-      {
-        width: 320,
-      },
-    )
-    if (!active.current) return
-    canvas.current.removeAttribute('style')
-    setScreen({
-      qr: true,
-      message: 'Scan with Firefox on your mobile device. This code expires in two minutes.',
-    })
-    timer.current = setTimeout(() => finish('Pairing expired. Start over for a new code.'), 120000)
-    const result = await poll('/pair/status', { id }, 'ios')
+    let key, previous
+    async function update({ key: next, remaining, ios }) {
+      clearTimeout(timer.current)
+      const deadline = Date.now() + remaining * 1000
+      function tick() {
+        const left = Math.ceil((deadline - Date.now()) / 1000)
+        if (left <= 0) return finish('Pairing expired. Start over for a new code.')
+        if (!ios) setSeconds(left)
+        timer.current = setTimeout(tick, 1000)
+      }
+      tick()
+      if (!next || !active.current) return
+      previous = key
+      key = next
+      await QRCode.toCanvas(
+        canvas.current,
+        `${location.origin}/pair#channel_id=${id}&channel_key=${key}`,
+        { width: 320 },
+      )
+      if (!active.current) return
+      canvas.current.removeAttribute('style')
+      setScreen({ qr: true, message: 'Scan with Firefox on your mobile device.' })
+    }
+    await update(channel)
+    const result = await poll('/pair/status', { id }, 'ios', update)
     if (!active.current) return
     const { ios } = result
-    const number = await comparisonNumber(key, ios)
+    const number = await comparisonNumber(result.usedPrevious ? previous : key, ios)
     if (!active.current) return
     setScreen({
       number,
@@ -184,6 +198,15 @@ function Pairing({ phone, fragment, username }) {
       <p id="qr-step" aria-live="polite">
         {!phone && screen.initial && backup === null ? 'Preparing your QR code…' : screen.message}
       </p>
+      {screen.qr && (
+        <p>
+          Valid for{' '}
+          <span role="timer">
+            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+          </span>{' '}
+          · Refreshes automatically
+        </p>
+      )}
       {!phone && (
         <>
           {screen.initial && (

@@ -92,8 +92,10 @@ and save a new key, then reconnect each device with it.
 
 To try [QR pairing](https://at-fire-sync.nickthesick.com/pair), configure the
 same origin on the phone first. On the computer, sign in at `/pair`
-and enter the saved key. In Firefox on the phone, choose **Ready to Scan**.
-Scan within two minutes, compare the numbers on both screens, approve on the
+and enter the saved key if prompted. Each code lasts up to two minutes and
+refreshes automatically with 20 seconds left while you're signed in.
+In Firefox on the phone, choose **Ready to Scan**.
+Scan the code, compare the numbers on both screens, approve on the
 computer and finish on the phone. Use manual sign-in if scanning fails.
 
 At `/settings/clients`, you can rename or disconnect devices. Disconnecting
