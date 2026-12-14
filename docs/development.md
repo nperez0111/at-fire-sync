@@ -1,0 +1,43 @@
+# Developing AT Fire Sync
+
+Use Node.js 24 and pnpm. Docker is required for the Firefox test.
+
+```sh
+corepack pnpm install --frozen-lockfile
+corepack pnpm check
+corepack pnpm test
+corepack pnpm build
+corepack pnpm test:desktop
+corepack pnpm exec tsx test/benchmark.ts
+```
+
+`check` runs TypeScript, lint and formatting checks. Vitest exercises the HTTP
+handlers, simulated mobile clients, device revocation and storage failure cases.
+The desktop test runs Firefox ESR in an offline container with two populated profiles,
+local TLS, a fixed DID and an in-memory Space. It seeds data before changing the
+account server, checks encrypted storage and verifies that the receiving profile
+keeps its existing bookmark alongside incoming bookmarks, history, logins and tabs.
+
+Run `uv run test/mozilla.py -q -rs` to fetch the pinned Mozilla SyncStorage
+suite and exercise the route handlers with local credentials. This bypasses the
+production Nitro build. The current baseline is 59 passes, three skips and five
+strict expected failures. See [the roadmap](../ROADMAP.md) for compatibility gaps.
+
+To run the build locally, set `ORIGIN` to your public HTTPS origin and run
+`HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default
+`unified.sqlite` path. Without `DB_KEY_FILE` (a file containing 64 hex digits), local
+database values are plaintext. Without `OAUTH_KEY_FILE` (a private P-256 JWK),
+the AT client uses public OAuth.
+
+See [System architecture](architecture.md) for workflow ownership, credential lifetimes and storage guarantees.
+
+| Directory                    | Responsibility                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `src/routes/`                | Nitro filesystem routes, one file per HTTP method and path                    |
+| `src/app/`, `src/http/`      | Runtime composition, request handling, response and session policies          |
+| `src/core/`                  | Encrypted SQLite state, cryptography, locks and networking                    |
+| `src/oauth/`, `src/account/` | AT authorization, browser sign-in, pairing, settings and recovery             |
+| `src/firefox/`               | Firefox credentials, grant lifecycle, devices and commands                    |
+| `src/sync/`                  | SyncStorage 1.5 authentication, operations, batches and diagnostics           |
+| `src/space/`                 | Personal Space policy, generation checks and snapshot publication             |
+| `src/ui/`, `src/client/`     | Hono JSX pages, JSX DOM pairing controls, browser keys and Firefox WebChannel |

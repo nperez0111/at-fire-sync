@@ -9,7 +9,7 @@ request does not change the intended recipient of its bearer token.
 Reviewed 2026-12-14 against Mozilla's `fxa` (`431bf22`) and `syncstorage-rs`
 (`fae99bd`), public discovery metadata and signing keys, and Firefox iOS 162
 tests. This is a source review. No accounts, live tokens or devices were used.
-The [existing AT-only results](../README.md#what-works-today) do not test this
+The [existing AT-only results](guide.md#compatibility-and-limits) do not test this
 mode. All four [roadmap gates](../ROADMAP.md#optional-mozilla-account-sign-in)
 must pass before enabling it.
 

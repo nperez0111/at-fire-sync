@@ -5,7 +5,7 @@ phone that still works after restart and token renewal. A successful sign-in
 or an authenticated request alone doesn’t prove the receiving device can
 decrypt and display the bookmark.
 
-See the [README](README.md) for current setup, deployment and limitations.
+See the [setup guide](docs/guide.md) for compatibility and limits, or [self-hosting](docs/self-hosting.md) to run your own server.
 
 ## Shipped
 
