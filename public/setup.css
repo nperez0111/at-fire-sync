@@ -57,14 +57,15 @@
   outline-offset: 3px;
 }
 .af-devices {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   padding: 0.3rem;
   background: var(--soft);
   border-radius: 1rem;
   margin-bottom: 1.25rem;
 }
 .af-devices a {
-  flex: 1;
+  text-align: center;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -231,6 +232,9 @@
 .af-setup output {
   color: var(--error);
 }
+.af-setup output[data-pending] {
+  color: inherit;
+}
 .af-setup output[data-success] {
   color: var(--af-teal);
   border-color: currentColor;
@@ -252,6 +256,20 @@
   background: var(--field);
   border-radius: 0.65rem;
   border: 1px solid var(--border);
+}
+#af-generated label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  cursor: pointer;
+}
+#key-saved {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--af-teal);
 }
 .af-setup .af-small,
 .af-setup .af-action {
@@ -305,9 +323,11 @@
   margin-bottom: 1rem;
 }
 @media (max-width: 36rem) {
+  .af-devices {
+    grid-template-columns: repeat(2, 1fr);
+  }
   .af-devices a {
     font-size: 0.9rem;
-    flex: auto;
   }
   .af-setup nav a {
     flex-direction: column;

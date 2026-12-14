@@ -1,0 +1,44 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a stable vMAJOR.MINOR.PATCH tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+
+  verify:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: runtime-${{ github.sha }}
+      - run: |
+          docker load -i sync.tar
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag sync:tested "$image:${GITHUB_REF_NAME#v}"
+          docker tag sync:tested "$image:sha-$GITHUB_SHA"
+      - name: Publish scanned image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:${GITHUB_REF_NAME#v}"

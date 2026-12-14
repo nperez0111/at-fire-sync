@@ -5,33 +5,42 @@ import { readFileSync } from 'node:fs'
 import { browserCookie, testApp } from './app.ts'
 import { Failure, hash, html, Store } from '../src/core/shared.ts'
 import { login } from '../src/ui/site.tsx'
+import { open } from '../src/storage/spaces.ts'
+import type { Link } from '../src/firefox/link.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const tls = { key: readFileSync('/tmp/key.pem'), cert: readFileSync('/tmp/cert.pem') }
 const records = new Map()
-function encryptedBookmarks() {
-  const head = [...records.values()].find((r) => r.value.prefix)?.value
-  if (!head) return false
-  const parts = Array.from(
-    { length: head.count },
-    (_, i) => records.get(`${head.prefix}-${i}`).value.content,
-  )
-  const data = Buffer.from(parts.join(''), 'base64').toString()
-  const bookmarks = JSON.parse(data).collections[':bookmarks']?.items ?? {}
-  return (
-    !data.includes('AT Firefox integration bookmark') &&
-    !data.includes('example.org/at-firefox-test') &&
-    Object.keys(bookmarks).length > 0 &&
-    Object.values(bookmarks).every((item) => {
-      const { ciphertext, IV, hmac } = JSON.parse((item as { payload: string }).payload)
-      return ciphertext && IV && hmac
-    })
-  )
+async function encryptedCollections(kid: string) {
+  if (!records.has('generation')) return false
+  const { state } = await open(await repository(), did, kid)
+  const data = JSON.stringify(state)
+  for (const marker of [
+    'AT Firefox integration bookmark',
+    'example.org/at-firefox-test',
+    'at-firefox-history',
+    'at-firefox-login',
+    'at-firefox-password',
+    'at-firefox-tab',
+  ]) {
+    if (data.includes(marker)) throw new Error(`Plaintext in Space: ${marker}`)
+  }
+  return ['bookmarks', 'history', 'passwords', 'tabs'].every((name) => {
+    const items = Object.values(state.collections[':' + name]?.items ?? {})
+    return (
+      items.length > 0 &&
+      items.every((item) => {
+        const { ciphertext, IV, hmac } = JSON.parse(item.payload)
+        return ciphertext && IV && hmac
+      })
+    )
+  })
 }
 const repository = async () => async (op: string, args: any) => {
   if (op === 'getSpace')
     return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
   if (op === 'getRecord') return records.get(args.rkey) ?? null
+  if (op === 'listRecords') return { records: [...records.keys()].slice(0, args.limit) }
   if (op !== 'applyWrites') throw new Error(op)
   for (const w of args.writes)
     if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
@@ -55,6 +64,12 @@ const repository = async () => async (op: string, args: any) => {
     const url = new URL(req.url!, origin)
     if (url.pathname === '/') url.pathname = '/connect'
     const route = req.method + ' ' + url.pathname
+    if (route === 'GET /at-firefox-tab') return html(res, '<title>at-firefox-tab</title>')
+    if (route === 'GET /test-encryption') {
+      const link: Link = db.get('link:' + did)
+      res.setHeader('content-type', 'application/json')
+      return res.end(JSON.stringify(await encryptedCollections(link.kid)))
+    }
     if (route === 'GET /narrow') {
       res.setHeader('content-type', 'text/html')
       return res.end('<iframe width="360" height="740" src="/settings/clients"></iframe>')
@@ -78,7 +93,10 @@ const repository = async () => async (op: string, args: any) => {
       `)
     }
     if (
+      /^\/assets\/[\w-]+\.js$/.test(url.pathname) ||
       [
+        '/dashboard.css',
+        '/verify.js',
         '/theme.js',
         '/signin.js',
         '/typeahead.js',
@@ -119,9 +137,6 @@ const repository = async () => async (op: string, args: any) => {
     }
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))
-    if (route.endsWith('/storage/bookmarks') && res.statusCode === 200 && encryptedBookmarks()) {
-      console.log('encrypted bookmarks')
-    }
     if (res.statusCode >= 400) console.error(route, res.statusCode)
   }).listen(port, '127.0.0.1', () => console.log('ready'))
 }

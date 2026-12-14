@@ -4,7 +4,6 @@ import { render } from './protocol.ts'
 
 export function failureResponse(error: unknown, event: H3Event) {
   const status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
-  if (status === 503 && error instanceof Error) console.error('Request failed:', error.name)
   const message =
     status === 404
       ? 'Page not found'

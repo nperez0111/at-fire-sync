@@ -18,29 +18,43 @@ for (const cancel of document.querySelectorAll('.af-client [data-cancel]')) {
 const wizard = document.querySelector('.af-setup[data-wizard]')
 if (wizard) {
   const desktop = wizard.querySelector('[data-desktop]')
-  const ios = wizard.querySelector('#ios')
   const devices = wizard.querySelectorAll('.af-devices a')
   const steps = [...desktop.querySelectorAll('section')]
   const links = wizard.querySelectorAll('nav a')
+  const { userAgent, maxTouchPoints } = navigator
+  const ios =
+    /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+  const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#profile'
+  const action = /Macintosh/.test(userAgent)
+    ? 'Show in Finder'
+    : /Windows/.test(userAgent)
+      ? 'Open Folder'
+      : /Linux/.test(userAgent)
+        ? 'Open Directory'
+        : ''
+  if (action) wizard.querySelector('#folder-action').textContent = `using ${action}`
   function showStep(focus) {
     if (focus && location.hash === '#main') return
-    const mobile = location.hash === '#ios'
-    desktop.hidden = mobile
-    ios.hidden = !mobile
+    const hash = location.hash || preferred
+    const selected = [...devices].find((device) => device.hash === hash) || devices[0]
+    desktop.hidden = selected !== devices[0]
     for (const device of devices) {
-      if ((device.hash === '#ios') === mobile) device.setAttribute('aria-current', 'page')
+      if (device === selected) device.setAttribute('aria-current', 'page')
       else device.removeAttribute('aria-current')
+      if (device !== devices[0]) wizard.querySelector(device.hash).hidden = device !== selected
     }
-    const current = mobile
-      ? ios
-      : steps.find((step) => step.id === location.hash.slice(1)) || steps[0]
+    const current = desktop.hidden
+      ? wizard.querySelector(selected.hash)
+      : steps.find((step) => step.id === hash.slice(1)) || steps[0]
+    if (current.id === 'android') current.open = true
     steps.forEach((step, i) => {
       step.hidden = step !== current
       if (step === current) links[i].setAttribute('aria-current', 'step')
       else links[i].removeAttribute('aria-current')
     })
     if (focus) {
-      current.focus({ preventScroll: true })
+      const target = current.id === 'android' ? current.querySelector('summary') : current
+      target.focus({ preventScroll: true })
       wizard.scrollIntoView({ block: 'start' })
     }
   }

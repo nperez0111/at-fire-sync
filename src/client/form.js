@@ -3,6 +3,31 @@ export const status = select('.af-setup output')
 export const recovery = select('#recovery')
 export const connect = select('#connect')
 export const generate = select('#generate')
+
+export function saveKey() {
+  const download = document.createElement('a')
+  download.download = 'at-fire-sync-recovery-key.txt'
+  download.href = URL.createObjectURL(new Blob([recovery.value + '\n'], { type: 'text/plain' }))
+  download.click()
+  setTimeout(() => URL.revokeObjectURL(download.href), 1000)
+}
+
+export async function lastSync() {
+  try {
+    const response = await fetch('/sync-status', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    })
+    if (response.ok) {
+      const { lastSuccess } = await response.json()
+      if (lastSuccess === null) return 0
+      if (Number.isSafeInteger(lastSuccess)) return lastSuccess
+    }
+  } catch {
+    // A failed status check must never restart the Firefox login flow.
+  }
+}
+
 export async function post(path, data) {
   const r = await fetch(path, {
     method: 'POST',

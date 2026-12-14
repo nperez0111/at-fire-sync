@@ -1,0 +1,43 @@
+// Line-delimited request bridge for mozilla.py. No listening socket or external PDS.
+import { createInterface } from 'node:readline'
+import { random, Store } from '../src/core/shared.ts'
+import { testApp, testDevice } from './app.ts'
+
+const origin = 'https://storage.example.org'
+const db = new Store(':memory:')
+const spaces = new Map<string, Map<string, unknown>>()
+const app = testApp(db, origin, {
+  getRemote: async (_, did) => {
+    const records = spaces.get(did)!
+    return async (op, args) => {
+      if (op === 'getSpace')
+        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+      if (op === 'getRecord') return records.get(String(args.rkey)) ?? null
+      if (op !== 'applyWrites') throw new Error(op)
+      for (const { rkey, value } of args.writes as { rkey: string; value?: object }[]) {
+        if (value) records.set(rkey, { value })
+        else records.delete(rkey)
+      }
+    }
+  },
+})
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const { path, method, headers, body } = JSON.parse(line)
+  if (!path) {
+    const did = 'did:plc:' + random().slice(0, 24)
+    spaces.set(did, new Map())
+    const kid = '1700000000000-abcdefghijklmnopqrstuv'
+    const token = testDevice(db, origin, did, kid)()
+    console.log(JSON.stringify({ ...token, did, kid, origin }))
+    continue
+  }
+  const response = await app.request(path, { method, headers, body: body || undefined })
+  console.log(
+    JSON.stringify({
+      status: response.status,
+      headers: [...response.headers],
+      body: await response.text(),
+    }),
+  )
+}

@@ -1,7 +1,8 @@
 import type { H3Event } from 'nitro'
-import { check, Failure, hash, hawk, locked, now, type Context } from '../core/shared.ts'
+import { check, Failure, hash, hawk, locked, type Context } from '../core/shared.ts'
 import { credential } from '../firefox/tokens.ts'
-import { open, type remote } from './spaces.ts'
+import type { remote } from './spaces.ts'
+import { withSpace } from './diagnostics.ts'
 import type { Snapshot, Item, SyncStore, Collection } from './snapshot.ts'
 import { preconditions, collectionInfo, listRecords } from './query.ts'
 import { output, index, parseRecords, applyUpdates, isVisible } from './records.ts'
@@ -78,7 +79,15 @@ function resource(c: Context, store: SyncStore, namespace: string, params: Recor
   const ts = id ? (item?.modified ?? 0) : name ? col.modified : state.modified
   const modified = (t: number) => res.setHeader('X-Last-Modified', t.toFixed(2))
   modified(ts)
-  if (!preconditions(c, ts)) return
+  try {
+    if (!preconditions(c, ts)) return
+  } catch (error) {
+    if (!(error instanceof Failure) || error.status !== 412) throw error
+    // Keep the resource's X-Last-Modified on a failed conditional request.
+    res.statusCode = 412
+    res.end('0')
+    return
+  }
   const ids = info ? undefined : q.get('ids')?.split(',')
   check(!ids || ids.length <= limits.max_post_records)
   return { c, store, namespace, name, id, info, col, item, time, visible, ids, modified }
@@ -102,22 +111,22 @@ export async function sync(
   event: H3Event,
   run: (r: Resource) => unknown,
 ) {
-  const { req, origin, db, body, oauth, res, getRemote } = c
+  const { req, origin, db, body, res } = c
   const { uid, params } = storageTarget(c, event)
   const verify = (id: string) => credential(db, origin, uid, id)
   const id = hawk(req, origin, body, db, (id) => verify(id).key)
   const user = verify(id)
   return locked('sync:' + user.did, async () => {
     check(verify(id).key === user.key, 401)
-    const store = await open(await getRemote(oauth, user.did), user.did, user.kid)
-    const target = resource(c, store, hash(user.did + ':' + user.kid), params)
-    const result = target && (await run(target))
-    if (!res.headersSent)
-      res.setHeader(
-        'X-Weave-Timestamp',
-        Math.max(now(), Date.now() / 1000, store.state.modified).toFixed(2),
-      )
-    return result
+    return withSpace(c, user, async (store) => {
+      const before = store.state.modified
+      res.setHeader('X-Weave-Timestamp', Math.max(Date.now() / 1000, before).toFixed(2))
+      const target = resource(c, store, hash(user.did + ':' + user.kid), params)
+      const result = target && (await run(target))
+      if (before !== store.state.modified)
+        res.setHeader('X-Weave-Timestamp', store.state.modified.toFixed(2))
+      return result
+    })
   })
 }
 
@@ -131,7 +140,11 @@ export async function erase({ c, store, name, id, col, item, ids, visible, modif
   const q = c.url.searchParams
   check(
     q.size === 0 ||
-      (name && !id && q.size === 1 && ids && ids.every((key) => /^[ -~]{1,64}$/.test(key))),
+      (name &&
+        !id &&
+        q.size === 1 &&
+        ids &&
+        ids.every((key) => key.trim() && /^[ -~]{1,64}$/.test(key))),
   )
   if (id) check(item, 404)
   const t = timestamp(store.state)
@@ -154,18 +167,28 @@ export async function write({
   modified,
 }: Resource) {
   const t = timestamp(store.state)
-  const input = parseRecords(c, id, !id)
+  let input: ReturnType<typeof parseRecords>
+  try {
+    input = parseRecords(c, id, name)
+  } catch (error) {
+    if (!(error instanceof SyntaxError || (error instanceof Failure && error.status === 400)))
+      throw error
+    c.res.statusCode = 400
+    return 8 // WEAVE_INVALID_WBO
+  }
   const prepared = prepareBatch(c.db, store, namespace, name, input)
   if (prepared.accepted) {
     c.res.statusCode = 202
-    return prepared.accepted
+    return { ...prepared.accepted, failed: input.failed }
   }
+  if (!prepared.batchKey && !input.records.length)
+    return { success: input.success, failed: input.failed, modified: col.modified }
   const copy = { ...col, items: { ...col.items } }
   applyUpdates(copy, prepared.updates, time, t)
   await persist(store, { ...store.state.collections, [index(name)]: copy }, t, visible)
   if (prepared.batchKey) c.db.del(prepared.batchKey)
   modified(t)
-  return id ? t : { success: input.success, failed: {}, modified: t }
+  return id ? t : { success: input.success, failed: input.failed, modified: t }
 }
 
 export function info({ store, info, visible }: Resource) {
@@ -173,6 +196,18 @@ export function info({ store, info, visible }: Resource) {
 }
 
 export function list({ c, col, ids, visible }: Resource) {
+  const accept = c.req.headers.accept
+  if (accept) {
+    const formats = accept
+      .toLowerCase()
+      .split(',')
+      .map((part) => part.split(';')[0].trim())
+    const format = formats.find((type) =>
+      ['application/json', 'application/newlines', 'application/*', '*/*'].includes(type),
+    )
+    check(format, 406)
+    c.req.headers.accept = format
+  }
   return listRecords(c, col, ids, visible)
 }
 

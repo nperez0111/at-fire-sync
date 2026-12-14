@@ -40,6 +40,10 @@ for (const client_id of [iosClient, androidClient])
             created = true
             return {}
           }
+          if (op === 'applyWrites') {
+            expect(data.writes).toMatchObject([{ rkey: 'generation' }])
+            return {}
+          }
           expect(op).toBe('getSpace')
           return created
             ? { space: data.space, policy: { $type: 'com.atproto.personalspace.policy' } }

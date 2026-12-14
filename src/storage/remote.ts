@@ -1,14 +1,23 @@
 import { check, Failure, type Context } from '../core/shared.ts'
 
 export type Call = (op: string, data: Record<string, unknown>, missing?: string) => Promise<any>
-async function deadline<T>(run: (signal: AbortSignal) => Promise<T>) {
+export class ProviderFailure extends Failure {
+  constructor(readonly reason: 'authorization' | 'quota' | 'unavailable') {
+    super(503)
+  }
+}
+async function deadline<T>(run: (signal: AbortSignal) => Promise<T>, budget = 15000) {
+  check(budget > 0, 503)
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout>
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Failure(503))
-      controller.abort()
-    }, 15000)
+    timer = setTimeout(
+      () => {
+        reject(new Failure(503))
+        controller.abort()
+      },
+      Math.min(15000, budget),
+    )
   })
   try {
     return await Promise.race([run(controller.signal), timeout])
@@ -17,11 +26,12 @@ async function deadline<T>(run: (signal: AbortSignal) => Promise<T>) {
   }
 }
 export async function remote(oauth: Context['oauth'], did: string): Promise<Call> {
+  const end = Date.now() + 45000
   const session = await deadline(() => oauth.restore(did))
   check(session.did === did, 403)
   return (op, data, missing) =>
     deadline(async (signal) => {
-      const get = op.startsWith('get')
+      const get = op.startsWith('get') || op === 'listRecords'
       const query = get ? '?' + new URLSearchParams(data as Record<string, string>) : ''
       const response = await session.fetchHandler(
         `/xrpc/com.atproto.space.${op}${query}`,
@@ -34,6 +44,10 @@ export async function remote(oauth: Context['oauth'], did: string): Promise<Call
               body: JSON.stringify(data),
             },
       )
+      if ([401, 403, 429, 507].includes(response.status)) {
+        void response.body?.cancel().catch(() => {})
+        throw new ProviderFailure(response.status < 429 ? 'authorization' : 'quota')
+      }
       const reader = response.body?.getReader()
       check(reader, 503)
       const cancel = () => {
@@ -65,9 +79,10 @@ export async function remote(oauth: Context['oauth'], did: string): Promise<Call
       check(result && typeof result === 'object' && !Array.isArray(result), 503)
       if (!response.ok) {
         if (missing && result.error === missing) return null
-        console.error('Space request failed', op, response.status, result.error)
-        check(false, 503)
+        if (['QuotaExceeded', 'RateLimitExceeded', 'RepoTooLarge'].includes(result.error))
+          throw new ProviderFailure('quota')
+        throw new ProviderFailure('unavailable')
       }
       return result
-    })
+    }, end - Date.now())
 }

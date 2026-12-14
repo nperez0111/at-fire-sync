@@ -1,7 +1,6 @@
 """Disposable Firefox integration test; run only in the isolated test container."""
 import subprocess as sp
 import tempfile
-import select
 import json
 import time
 from pathlib import Path
@@ -77,6 +76,9 @@ def run_profile(recovery=None):
             if not recovery:
                 m.find_element("id","generate").click()
                 key=m.execute_script("return document.querySelector('#recovery').value")
+                assert m.execute_script("return document.querySelector('#connect').disabled")
+                m.find_element("id","key-saved").click()
+                assert m.execute_script("return !document.querySelector('#connect').disabled")
             else:
                 m.find_element("id","recovery").send_keys(recovery)
                 key=recovery
@@ -102,9 +104,17 @@ def run_profile(recovery=None):
                     time.sleep(.25)
                 else:raise RuntimeError("Pairing QR did not render")
                 print("PASS: Firefox rendered the pairing QR")
+                m.navigate(origin+"/at-firefox-tab")
                 chrome(m,"""await PlacesUtils.bookmarks.insert({
                   parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-firefox-test",
-                  title:"AT Firefox integration bookmark"});""")
+                  title:"AT Firefox integration bookmark"});
+                  await PlacesUtils.history.insert({
+                    url:"https://example.org/at-firefox-history",
+                    visits:[{transition:PlacesUtils.history.TRANSITIONS.TYPED}]});
+                  const login=Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
+                  login.init("https://example.org","https://example.org",null,
+                    "at-firefox-login","at-firefox-password","username","password");
+                  await Services.logins.addLoginAsync(login);""")
             # Login starts a background sync. Waiting for its lock shouldn't
             # consume the manual sync attempts on a busy test host.
             deadline=time.monotonic()+120
@@ -113,16 +123,36 @@ def run_profile(recovery=None):
                 time.sleep(2)
                 result=chrome(m,"""
                   if (Service.locked) return {locked:true};
+                  const {getFxAccountsSingleton}=ChromeUtils.importESModule("resource://gre/modules/FxAccounts.sys.mjs");
+                  if (!(await getFxAccountsSingleton().getSignedInUser())?.verified) return {verified:false};
                   await Service.sync({why:"user"});
                   const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-firefox-test"});
+                  const history=await PlacesUtils.history.fetch("https://example.org/at-firefox-history",{includeVisits:true});
+                  const logins=await Services.logins.getAllLogins();
+                  const clients=await Service.engineManager.get("tabs").getAllClients();
                   return {bookmark:b?.title==="AT Firefox integration bookmark",
+                          history:!!history?.visits.length,
+                          loginSaved:logins.some(l=>l.origin==="https://example.org" &&
+                            l.username==="at-firefox-login" && l.password==="at-firefox-password"),
+                          remoteTab:clients.some(c=>c.tabs.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-firefox-tab")),
                           sync:Service.status?.sync,login:Service.status?.login};
                 """)
                 if result.get("locked"):continue
+                if result.get("verified") is False:
+                    print("Waiting for desktop account verification")
+                    continue
                 attempts+=1
-                if result["bookmark"] and result.get("sync")=="success.sync":return key
+                if (result["bookmark"] and result["history"] and result["loginSaved"]
+                    and result.get("sync")=="success.sync"):
+                    if not recovery:
+                        result["encrypted"]=m.execute_async_script("""
+                          const done=arguments[arguments.length-1];
+                          fetch('/test-encryption').then(r=>r.json()).then(done);
+                        """,script_timeout=5000)
+                    if not (result["remoteTab"] if recovery else result["encrypted"]):continue
+                    return key
             phase="restore" if recovery else "upload"
-            raise RuntimeError(f"Bookmark {phase} failed after {attempts} manual syncs: {result}")
+            raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
         finally:
             ff.terminate()
             ff.wait(timeout=15)
@@ -139,10 +169,8 @@ server=sp.Popen(["node","--import","tsx","test/desktop.ts"],stdout=sp.PIPE,text=
 try:
     assert server.stdout.readline().strip()=="ready"
     key=run_profile()
-    assert select.select([server.stdout],[],[],5)[0] and server.stdout.readline().strip()=="encrypted bookmarks", \
-        "Expected encrypted Firefox bookmark records in the Space snapshot"
     run_profile(key)
-    print("PASS: bookmark transferred to a second independent Firefox profile")
+    print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
 finally:
     server.terminate()
     server.wait()

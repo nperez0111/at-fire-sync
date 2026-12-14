@@ -1,8 +1,9 @@
 import { render } from '../http/protocol.ts'
-import { check, type Context } from '../core/shared.ts'
+import { check, hash, type Context } from '../core/shared.ts'
 import { login } from '../ui/site.tsx'
-import { deviceList, type Device } from '../ui/devices.tsx'
-import { deviceGrant, removeDevice } from './registry.ts'
+import { dashboard } from '../ui/settings.tsx'
+import type { Device } from '../ui/devices.tsx'
+import { deviceGrant, removeDevice, managedDevices } from './registry.ts'
 export { removeDevice, deviceGrant } from './registry.ts'
 
 export async function displayName({ db, oauth }: Context, did: string) {
@@ -24,19 +25,45 @@ export async function displayName({ db, oauth }: Context, did: string) {
   return 'AT Fire Sync'
 }
 
-export async function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
-  const { db, did, browser } = context
+export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
+  const { db, did, browser, origin } = context
   if (!did) return render(login(path), '')
   const noticeKey = 'settings-notice:' + browser
-  const name = await displayName(context, did)
-  const linked = db.get('link:' + did)
-  const effect = 'New Sync requests from this device are blocked immediately.'
+  const name = db.get('display:' + did) || 'Your Firefox Sync'
+  const link = db.get('link:' + did)
+  const binding = link?.secret && link.origin === origin ? hash(link.secret) : undefined
   const change = db.get(noticeKey)
   if (change) db.del(noticeKey)
-  const devices = Object.entries<Device>(db.get('devices:' + did) || {}).sort(
-    (a, b) => Number(b[1].lastAccessTime) - Number(a[1].lastAccessTime),
+  const devices = Object.entries<Pick<Device, 'name' | 'type' | 'pending'>>(managedDevices(db, did))
+    .map(([id, { name, type, pending }]) => {
+      // Avoid scanning unrelated accounts' legacy grants on a page view.
+      const key = db.get('device-grant:' + did + ':' + id)
+      const grant = key && db.get(key)
+      const owned = grant?.did === did
+      return {
+        id,
+        name,
+        type,
+        pending,
+        activity: owned ? db.get('activity:' + key) : undefined,
+        authorized: key ? !!binding && owned && grant.binding === binding : undefined,
+      }
+    })
+    .sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
+  const session = db.db.prepare('SELECT expires FROM kv WHERE k=?').get('browser:' + browser)
+  return render(
+    dashboard({
+      devices,
+      name,
+      did,
+      change,
+      linked: !!binding,
+      expires: Number(session?.expires),
+      status: db.get('sync-status:' + did) || {},
+      clientsFirst: path === '/settings/clients',
+    }),
+    '',
   )
-  return render(deviceList({ devices, name, did, change, effect, linked: !!linked }), '')
 }
 
 function authenticated({ did, browser, req, origin }: Context) {
@@ -44,12 +71,12 @@ function authenticated({ did, browser, req, origin }: Context) {
   return { did, browser }
 }
 
-function selectedDevice(context: Context) {
+function selectedDevice(context: Context, includePending = false) {
   const { did, browser } = authenticated(context)
   const { db, body } = context
   const form = new URLSearchParams(body)
   const id = form.get('id') || ''
-  const devices = db.get('devices:' + did)
+  const devices = includePending ? managedDevices(db, did) : db.get('devices:' + did)
   check(/^[\w-]{32}$/.test(id) && devices?.[id], 404)
   const device = devices[id]
   function notice(disconnected: boolean) {
@@ -79,7 +106,6 @@ export function renameDevice(context: Context) {
   const name = form.get('name')?.trim()
   check(name && name.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(name))
   devices[id].name = name
-  devices[id].lastAccessTime = Date.now()
   context.db.set('devices:' + did, devices)
   notice(false)
   return clientsRedirect()
@@ -87,11 +113,12 @@ export function renameDevice(context: Context) {
 
 export function disconnectDevice(context: Context) {
   const { db } = context
-  const { did, id, notice } = selectedDevice(context)
+  const { did, id, notice } = selectedDevice(context, true)
   const key = deviceGrant(db, did, id)
   const grant = key && db.get(key)
   if (key && grant?.did === did) {
     if (grant.sessionId) db.del('ios-session:' + grant.sessionId)
+    db.del('activity:' + key)
     db.del(key)
   }
   removeDevice(db, did, id)

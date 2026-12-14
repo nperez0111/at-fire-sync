@@ -38,7 +38,12 @@ export default defineConfig({
     client: {
       build: {
         rolldownOptions: {
-          input: ['src/client/signin.js', 'src/client/typeahead.js', 'src/client/typeahead.css'],
+          input: [
+            'src/client/signin.js',
+            'src/client/verify.js',
+            'src/client/typeahead.js',
+            'src/client/typeahead.css',
+          ],
           output: { entryFileNames: '[name].js', assetFileNames: '[name][extname]' },
         },
       },

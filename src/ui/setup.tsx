@@ -1,4 +1,4 @@
-import { SignInSteps, Value, type SetupProps } from './controls.tsx'
+import { newTab, SignInSteps, Value, type SetupProps } from './controls.tsx'
 import { IOSSetup, AndroidSetup } from './mobile.tsx'
 export { connectAccount } from './connect.tsx'
 
@@ -32,33 +32,96 @@ function Profile({ origin }: SetupProps) {
         </li>
       </ol>
       <p class="af-note">
-        <strong>Adding another device?</strong> Start fresh here too. Have your saved recovery key
-        handy.
+        Already syncing? <a href="#add">Add another device</a> with your saved recovery key.
       </p>
     </>
   )
 }
 
 function Configure({ origin }: SetupProps) {
+  const config = `user_pref("identity.fxaccounts.autoconfig.uri", ${JSON.stringify(origin)});\n`
   return (
     <>
+      <p>
+        Download a settings file for the new profile. It sets only the account address to{' '}
+        <strong>{origin}</strong>.
+      </p>
+      <a
+        class="af-action"
+        download="user.js"
+        href={'data:text/plain;charset=utf-8,' + encodeURIComponent(config)}
+      >
+        Download user.js
+      </a>
       <ol>
         <li>
-          In the new profile, open this address in another tab and accept the warning:
-          <Value id="config" text="about:config" />
+          Open <code>about:profiles</code>. Under AT Fire Sync, open the{' '}
+          <strong>Root Directory</strong> <span id="folder-action"></span> (not the Local
+          Directory).
         </li>
         <li>
-          Search for this exact preference:
-          <Value id="pref" text="identity.fxaccounts.autoconfig.uri" />
+          Quit Firefox completely. Move the download into that folder as <code>user.js</code>. If
+          that file already exists, use manual setup below instead of replacing it.
         </li>
         <li>
-          Click the pencil to edit. If missing, select <strong>String</strong> and click{' '}
-          <strong>+</strong>. Paste this account address and click the checkmark:
-          <Value id="account" text={origin} />
+          Relaunch the AT Fire Sync profile. Firefox reads this file at every startup. To undo,
+          remove the file while Firefox is closed, then restart and reset the preference below.
         </li>
       </ol>
-      <p class="af-note">Use the account address exactly as shown, without a trailing slash.</p>
+      <details>
+        <summary>Set the address manually with about:config</summary>
+        <ol>
+          <li>
+            In the new profile, open this address in another tab and accept the warning:
+            <Value id="config" text="about:config" />
+          </li>
+          <li>
+            Search for this exact preference:
+            <Value id="pref" text="identity.fxaccounts.autoconfig.uri" />
+          </li>
+          <li>
+            Click the pencil to edit. If missing, select <strong>String</strong> and click{' '}
+            <strong>+</strong>. Paste this account address and click the checkmark:
+            <Value id="account" text={origin} />
+          </li>
+        </ol>
+        <p class="af-note">Use the account address exactly as shown, without a trailing slash.</p>
+      </details>
     </>
+  )
+}
+
+function AdditionalDevice({ origin }: SetupProps) {
+  return (
+    <section id="add" class="af-panel" tabIndex={-1}>
+      <h2>Pair an iPhone by QR code</h2>
+      <p>Keep your saved key on your computer. You won’t need to type it on the phone.</p>
+      <ol>
+        <li>
+          On your iPhone, follow the first two steps in the <a href="#ios">iOS guide</a> to set the
+          account address. In Firefox Settings, choose <strong>Ready to Scan</strong>.
+        </li>
+        <li>
+          On your computer, open{' '}
+          <a href="/pair" {...newTab}>
+            {origin}/pair
+          </a>
+          , sign in with the same AT account and paste your saved recovery key.
+        </li>
+        <li>
+          Scan the code in Firefox. Approve on the computer only if both numbers match, then finish
+          signing in on your phone.
+        </li>
+      </ol>
+      <a class="af-action" href="/pair" {...newTab}>
+        Show QR code on this computer ↗
+      </a>
+      <p class="af-note">
+        For another computer, start with a <a href="#profile">fresh profile</a> and paste your saved
+        key at sign-in. For manual phone setup, choose <a href="#ios">iOS</a> or{' '}
+        <a href="#android">Android (untested)</a>.
+      </p>
+    </section>
   )
 }
 
@@ -87,9 +150,9 @@ function DesktopHelp() {
       <details>
         <summary>Firefox opens Mozilla or doesn’t respond</summary>
         <p>
-          Stop before signing in. Check the <a href="#configure">String preference</a> in the fresh
-          desktop profile, restart Firefox and start sign-in again from Settings → Sync. Opening the
-          account URL directly skips Firefox’s setup.
+          Stop before signing in. Check the <a href="#configure">manual setup preference</a> in the
+          fresh desktop profile, restart Firefox and start sign-in again from Settings → Sync.
+          Opening the account URL directly skips Firefox’s setup.
         </p>
       </details>
       <details>
@@ -140,6 +203,8 @@ export function setup(origin: string): string {
       <div class="af-devices" role="group" aria-label="Choose your device">
         <a href="#profile">Desktop</a>
         <a href="#ios">iPhone / iPad</a>
+        <a href="#android">Android</a>
+        <a href="#add">Add a device</a>
       </div>
       <AndroidSetup origin={origin} />
       <div data-desktop>
@@ -172,6 +237,7 @@ export function setup(origin: string): string {
         <DesktopHelp />
       </div>
       <IOSSetup origin={origin} />
+      <AdditionalDevice origin={origin} />
     </div>,
   )
 }

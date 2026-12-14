@@ -4,6 +4,7 @@ import { check, hash, pagePolicy, type Context } from '../core/shared.ts'
 import { service, type Service } from './service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
+import { log } from '../core/log.ts'
 
 export type RequestContext = Context & Service & { res: ProtocolReply }
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
@@ -11,6 +12,7 @@ type Endpoint = (context: RequestContext, event: H3Event) => unknown
 export function handler(run: Endpoint, storage = false) {
   return defineHandler(async (event) => {
     const config = (event.context.service as Service | undefined) ?? (await service())
+    const started = Date.now()
     const { db } = config
     const { req } = event
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
@@ -48,6 +50,13 @@ export function handler(run: Endpoint, storage = false) {
     headers.set('x-content-type-options', 'nosniff')
     headers.set('x-frame-options', 'DENY')
     headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()')
+    if (url.pathname !== '/health')
+      log({
+        event: 'request',
+        area: storage ? 'storage' : 'account',
+        status: response.status,
+        duration_ms: Date.now() - started,
+      })
     return response
   })
 }

@@ -192,6 +192,12 @@ export const privacy = String(
       Firefox encrypts sensitive records before sync. Some metadata is unencrypted, including
       collection names and modification times. Your PDS controls access to the Space.
     </p>
+    <h2>Diagnostics</h2>
+    <p>
+      The dashboard stores the last activity time per device, collection counts, payload sizes,
+      timestamps and a short error category locally on the server. Service logs record request
+      categories, status codes, latency and transfer sizes without record contents or account IDs.
+    </p>
     <h2>Your key</h2>
     <p>
       The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
@@ -199,6 +205,10 @@ export const privacy = String(
       never share it.
     </p>
     <h2>Disconnecting</h2>
+    <p>
+      Send Tab commands stay in the receiving device’s queue for up to 28 days or 256 messages.
+      Disconnecting the recipient clears its queue. Disconnecting a sender doesn’t recall messages.
+    </p>
     <p>
       Sign out in Firefox and revoke AT Fire Sync at your AT provider. This stops future access once
       tokens expire; it does not erase existing snapshots, local profiles or service databases.

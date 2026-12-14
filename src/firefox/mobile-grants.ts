@@ -1,4 +1,4 @@
-import { deviceLifetime, removeDevice } from '../account/registry.ts'
+import { deviceLifetime, removeDevice, trackGrant } from '../account/registry.ts'
 import { check, hash, random, sessionKeys, type Store } from '../core/shared.ts'
 import { profile, iosClient, isNativeClient } from './identity.ts'
 import { sessionScope } from './native.ts'
@@ -53,6 +53,7 @@ function exchange(db: Store, data: Record<string, unknown>) {
     { did, binding, scope, sessionId, clientId: data.client_id },
     lifetime,
   )
+  trackGrant(db, did, 'ios-refresh:' + id)
   db.set('uid:' + profile(did).uid, true)
   return { ...access(db, id, scope), refresh_token, session_token, keys_jwe: jwe }
 }

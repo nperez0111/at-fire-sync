@@ -16,6 +16,7 @@ function fixture() {
     if (op === 'getSpace')
       return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
     if (op === 'getRecord') return records.get(args.rkey) ?? null
+    if (op === 'listRecords') return { records: [...records.values()] }
     assert.equal(op, 'applyWrites')
     assert.ok(JSON.stringify(args).length < 1000000)
     if (outage) throw new Failure(503)
@@ -75,6 +76,9 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
       jwe: 'encrypted',
     })
   const login = await finish()
+  const activity = async (session = cookie) =>
+    responseBody(await app.request('/sync-status', { headers: { cookie: session } }))
+  assert.deepEqual(await activity(), { lastSuccess: null })
   await assert.rejects(finish(), { status: 403 })
   const exchange = (code_verifier: string) => {
     return post(
@@ -108,6 +112,10 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const request = signed(token)
   const read = request('/info/collections')
   assert.deepEqual(await read.run(), {})
+  assert.deepEqual(await activity(), { lastSuccess: null })
+  await request('/storage/tabs/a', 'PUT', '{"payload":"example"}').run()
+  assert.ok((await activity()).lastSuccess >= ts)
+  await assert.rejects(activity(browserCookie(db, did, random())), { status: 403 })
   await assert.rejects(read.run(), { status: 401 })
   assert.throws(() => credential(db, 'https://other.example.org', String(token.uid), token.id), {
     status: 401,
@@ -138,6 +146,11 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   await assert.rejects(stale.run(), { status: 412 })
   fail()
   await assert.rejects(request(path + '/a', 'DELETE').run(), { status: 503 })
+  const status = db.get('sync-status:' + did)
+  assert.equal(status.error, 'unavailable')
+  assert.equal(status.collections.tabs.bytes, 6)
+  assert.equal(status.collections.tabs.count, 1)
+  assert.ok(!JSON.stringify(status).includes('opaque'))
   assert.deepEqual(await request(path).run(), ['a'])
 })
 test('Space reload, large snapshots, competing commits, generation isolation and policy', async () => {

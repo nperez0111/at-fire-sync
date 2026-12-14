@@ -1,0 +1,107 @@
+# Unified Sync operations
+
+## Checks and releases
+
+CI runs on branch pushes, pull requests and Mondays at 04:17 UTC. It runs
+`corepack pnpm check`, Vitest (`corepack pnpm test`), the offline Firefox
+desktop test, the recovery drill below and the production Docker build.
+`corepack pnpm audit --audit-level high` checks the lockfile including development
+dependencies. Trivy checks the saved runtime image. High and critical findings
+block release. Review advisories, update dependencies or base images, then rerun
+CI. When updating Trivy, update its archive SHA-256 in `ci.yml` too.
+
+Restrict `v*` tag creation and changes to release maintainers. A new stable tag
+such as `v1.2.3` reruns CI and publishes the scanned Linux amd64 image to
+`ghcr.io/<owner>/<repository>:1.2.3` and `:sha-<full-commit>`. Only the publish
+job gets package write access. Record the pushed digest, project name, origin,
+`SPACE_TYPE`, proxy configuration and release commit outside the volumes.
+Pin the digest in your deployment override and use `--no-build` when consuming
+a published image. Release does not deploy.
+
+## Encrypted cold backup
+
+Use Linux, Bash, GNU tar/coreutils, Node 24, Docker Compose and `age`. Run from
+the release checkout. Generate an identity **on a separate recovery machine**
+with `age-keygen -o recovery.key`; store it securely offline. Copy only the
+public recipient from `age-keygen -y recovery.key` to the server. Test recovery
+before relying on this key.
+
+The archive contains `service.sqlite`, `db.key` and `oauth.jwk` together.
+Anyone with the archive and identity can read server credentials. Use a private
+encrypted filesystem or adequately sized tmpfs for `TMPDIR`: staging contains
+plaintext keys and needs room for multiple copies. Avoid concurrent lifecycle
+operations. Set `COMPOSE_PROJECT_NAME` explicitly to the **existing** project;
+the tool expects `<project>_sync` and `<project>_sync-key`. Pre-pull
+`node:24-alpine` before the maintenance window.
+
+```bash
+export COMPOSE_PROJECT_NAME=at-fire-sync
+export AGE_RECIPIENT='age1...'
+archive="/secure/backups/sync-$(date -u +%Y%m%dT%H%M%SZ).age"
+(
+  set -e
+  docker compose stop sync
+  trap 'docker compose start sync' EXIT
+  bash scripts/backup.sh backup "$archive"
+)
+docker compose ps sync
+```
+
+Check the backup exit status and `/health` after restart. A running volume
+consumer, unexpected SQLite sidecar, validation error or existing destination
+fails backup. For sidecars, investigate SQLite recovery before retrying;
+never delete journal files to force a backup. Schedule daily and before upgrades,
+alert on failure or stale backups, and keep multiple dated copies off-host with
+restricted write access. Preserve provenance: anyone with the public recipient
+can encrypt a replacement archive. Server backups exclude PDS records and
+users' recovery keys.
+
+## Recovery drill and cutover
+
+On an isolated recovery host, use the matching checkout and a trusted archive.
+`verify` needs no Docker access. It authenticates the ciphertext, checks SQLite
+integrity, opens every encrypted value with the application vault and tests
+OAuth signing. An empty store cannot establish a database key match. Compare
+the public signing key with the previously recorded `/jwks.json` before cutover.
+
+```bash
+export AGE_IDENTITY=/secure/recovery.key
+archive=/secure/backups/sync-20261214T000000Z.age
+bash scripts/backup.sh verify "$archive"
+export COMPOSE_PROJECT_NAME=sync-recovery-20261214
+bash scripts/backup.sh restore "$archive"
+```
+
+Restore validates first and refuses either existing target volume. It creates
+the two volumes with permissions for UID 1000. It does not start Sync. If
+interrupted, inspect any partial volumes and retry with another fresh name.
+Do not initialize replacement keys. Keep the old project stopped and intact;
+never run two writers against the same Space. Review grants and device
+revocations since the backup because restoring may undo local revocations.
+
+For actual cutover, restore the original origin and Space configuration,
+start the matching release under the recovery project, verify `/health`,
+`/.well-known/fxa-client-configuration` and `/jwks.json`, then restore routing
+and test a controlled Sync. Before accepting writes, rollback is to stop the
+recovery project and restart the original project with its original image and
+volumes. After new writes, reconcile state first. Avoid `docker compose down -v`.
+
+Run `bash scripts/test-backup.sh` for a synthetic drill. It uses random project
+names, disposable volumes and a temporary identity, checks corrupted inputs
+and overwrite refusal, then compares restored files as the runtime user.
+
+## Monitoring
+
+Structured JSON events on stdout report HTTP status and duration by service
+area, and Space call counts, bytes and duration by operation. Monitor repeated
+5xx responses, rising Space latency and `diagnostics_failed` events. A healthy
+`/health` response checks the local service, not a user's PDS.
+
+For optional OpenObserve ingestion, use a Compose override to set
+`OPENOBSERVE_URL` to `https://HOST/api/ORG/STREAM/_json` and
+`OPENOBSERVE_AUTH_FILE` to a read-only file mounted inside the container.
+The file should contain `username:password` for an ingestion account and
+be readable by UID 1000. Keep credentials out of the URL and repository.
+Check the destination stream for `service = 'at-fire-sync'`. Export is
+best-effort: the queue holds 500 events and sends up to 100 every five
+seconds. Failed batches are dropped and emit `export_failed` locally.

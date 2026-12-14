@@ -5,10 +5,12 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "A head (version, prefix, count, digest), create-only guard (version) or base64 snapshot chunk (content).",
+      "description": "A format 2 head (version, unique commit prefix, JSON collection manifest and SHA-256 digest), legacy head (version, prefix, count, digest), create-only revision guard (version) or immutable base64 chunk (content). Format 2 references are base64url SHA-256 of content, a hyphen and a private upload suffix.",
       "record": {
         "type": "object",
         "properties": {
+          "format": { "type": "integer", "const": 2 },
+          "manifest": { "type": "string", "maxLength": 64000 },
           "version": { "type": "integer", "minimum": 1 },
           "prefix": { "type": "string", "maxLength": 64 },
           "count": { "type": "integer", "minimum": 1, "maximum": 80 },

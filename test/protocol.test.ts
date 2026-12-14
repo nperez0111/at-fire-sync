@@ -11,7 +11,13 @@ const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://storage.example.org'
 function fixture(db = new Store(':memory:'), owner = 'alice', namespace = owner) {
   const state: Snapshot = { modified: 0, collections: {} }
-  const store = { state, owner, revision: '', commit: async () => {} }
+  const store = {
+    state,
+    owner,
+    revision: '',
+    usage: { bytes: 0, limit: 100, manifest: 0, manifestLimit: 100 },
+    commit: async () => {},
+  }
   const key = '1700000000000-' + hash(namespace).slice(0, 22)
   const issue = testDevice(db, origin, 'did:plc:' + owner, key)
   const app = testApp(db, origin, { getRemote: async () => async () => null })

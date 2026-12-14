@@ -38,16 +38,17 @@ export function attachedClients(
   })
 }
 
-export function updateMobileDevice({ db, body }: Context, did: string, id: string) {
+export function updateDevice({ db, body }: Context, did: string, id: string, mobile: boolean) {
   const current = deviceId(id)
   const key = 'devices:' + did
   const devices = db.get(key) || {}
   const data = JSON.parse(body)
-  check(data && (!data.id || data.id === current))
+  check(data && typeof data === 'object' && !Array.isArray(data))
+  check(data.id === undefined || data.id === current)
   const device = devices[current] || {
     id: current,
-    name: 'Firefox iOS',
-    type: 'mobile',
+    name: mobile ? 'Firefox iOS' : 'Firefox',
+    type: mobile ? 'mobile' : 'desktop',
     availableCommands: {},
   }
   for (const field of ['name', 'type', 'pushCallback', 'pushPublicKey', 'pushAuthKey']) {
@@ -62,36 +63,36 @@ export function updateMobileDevice({ db, body }: Context, did: string, id: strin
         !Array.isArray(commands) &&
         Object.values(commands).every((v) => typeof v === 'string'),
     )
-    device.availableCommands = commands
+    device.availableCommands = Object.fromEntries(
+      Object.entries(commands).filter(([name]) =>
+        /^(?!(?:__proto__|constructor|prototype)$)[\w./:-]{1,100}$/.test(name),
+      ),
+    )
   }
   device.pushEndpointExpired = false
   device.lastAccessTime = Date.now()
   devices[current] = device
-  db.set('device-grant:' + did + ':' + current, 'ios-refresh:' + id, deviceLifetime)
+  db.set(
+    'device-grant:' + did + ':' + current,
+    (mobile ? 'ios-refresh:' : 'session:') + id,
+    deviceLifetime,
+  )
   db.set(key, devices)
   return device
 }
 
-export function updateDesktopDevice({ db }: Context, user: string, id: string, data: object) {
-  const current = deviceId(id)
-  const devices = db.get('devices:' + user) || {}
-  db.set('device-grant:' + user + ':' + current, 'session:' + id, deviceLifetime)
-  devices[current] = { ...devices[current], ...data, id: current, lastAccessTime: Date.now() }
-  db.set('devices:' + user, devices)
-  return devices[current]
-}
-
 export function listDevices({ db }: Context, did: string, id: string, mobile: boolean) {
   const current = deviceId(id)
-  return Object.entries(db.get('devices:' + did) || {}).map(([key, device]) => ({
-    ...(mobile && {
-      name: 'Firefox',
-      type: 'desktop',
-      availableCommands: {},
-      pushEndpointExpired: false,
+  return Object.entries<Record<string, unknown>>(db.get('devices:' + did) || {}).map(
+    ([key, device]) => ({
+      id: key,
+      name: device.name ?? 'Firefox',
+      type: device.type ?? 'desktop',
+      availableCommands: device.availableCommands ?? {},
+      lastAccessTime: device.lastAccessTime,
+      pushEndpointExpired: device.pushEndpointExpired ?? false,
+      ...(mobile && { location: {} }),
+      isCurrentDevice: key === current,
     }),
-    ...(device as object),
-    ...(mobile && { id: key, location: {} }),
-    isCurrentDevice: key === current,
-  }))
+  )
 }

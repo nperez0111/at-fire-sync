@@ -1,9 +1,20 @@
 import { check, hash, https, random, type Store } from '../core/shared.ts'
 import { validKey } from './identity.ts'
 
-export function createLink(db: Store, did: string, origin: string, kid: string, proof: string) {
+function verifier(kid: string, proof: string) {
   check(validKey(kid) && typeof proof === 'string' && /^[\w-]{43}$/.test(proof))
-  const link = { did, origin: https(origin), kid, secret: random(), proof: hash(proof) }
+  return hash(proof)
+}
+
+export function checkLink(db: Store, did: string, origin: string, kid: string, proof: string) {
+  const expected = verifier(kid, proof)
+  const old: Link | undefined = db.get('link:' + did)
+  check(!old || (old.origin === origin && old.proof === expected && old.kid === kid), 409)
+  return old
+}
+
+export function createLink(db: Store, did: string, origin: string, kid: string, proof: string) {
+  const link = { did, origin: https(origin), kid, secret: random(), proof: verifier(kid, proof) }
   db.set('link:' + did, link)
   return link
 }

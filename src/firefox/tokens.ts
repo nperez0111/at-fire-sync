@@ -66,5 +66,5 @@ export function credential(db: Store, origin: string, uid: string, id: string) {
   const key = db.get('hawk-grant:' + hash(id))
   const grant = key && db.get(key)
   check(grant?.did === did && grant.binding === hash(link.secret), 401)
-  return { did, kid, key: mac(link.secret, `${origin}/${uid}/${id}`) }
+  return { did, kid, grant: key, key: mac(link.secret, `${origin}/${uid}/${id}`) }
 }

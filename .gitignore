@@ -2,6 +2,11 @@ node_modules/
 *.sqlite*
 .env*
 *.pem
+*.key
+*.jwk
+*.age
+__pycache__/
+.pytest_cache/
 .output/
 .nitro/
 dist/

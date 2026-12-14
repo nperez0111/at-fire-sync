@@ -29,18 +29,22 @@ export function object(value: unknown, allowed?: string[]) {
     (!allowed || Object.keys(value).every((key) => allowed.includes(key)))
   )
 }
-function timestamp(value: number) {
+export function timestamp(value: number) {
   return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER / 100
+}
+export function parse(data: string) {
+  try {
+    return JSON.parse(data)
+  } catch {
+    check(false, 503)
+  }
 }
 export function decode(data: string): Snapshot {
   const raw = Buffer.from(data, 'base64')
   check(raw.toString('base64') === data, 503)
-  let state: Snapshot
-  try {
-    state = JSON.parse(raw.toString())
-  } catch {
-    check(false, 503)
-  }
+  return validate(parse(raw.toString()))
+}
+export function validate(state: Snapshot) {
   check(
     object(state, ['modified', 'collections']) &&
       timestamp(state.modified) &&

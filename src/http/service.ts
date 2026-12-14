@@ -1,6 +1,7 @@
 import { Store, https, now } from '../core/shared.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope, remote } from '../storage/spaces.ts'
+import { indexLegacyGrants } from '../account/registry.ts'
 
 export async function createService() {
   process.umask(0o077)
@@ -8,6 +9,7 @@ export async function createService() {
     throw new Error('Split deployments are no longer supported. Use one ORIGIN and database.')
   const origin = https(process.env.ORIGIN!)
   const db = new Store(process.env.DB || 'unified.sqlite')
+  indexLegacyGrants(db)
   const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
   setInterval(() => db.db.prepare('DELETE FROM kv WHERE expires<=?').run(now()), 60000).unref()
   return {

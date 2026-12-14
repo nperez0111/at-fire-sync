@@ -8,15 +8,15 @@ Personal Data Server (PDS). You don’t need a Mozilla account or a browser exte
 
 ## What works today
 
-| Firefox client                                                    | What we’ve verified                                                                                                                   |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Two fresh Firefox ESR profiles transferred a bookmark, including in a live trial with a real PDS.                                     |
-| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation. |
-| [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Automated tests cover the sign-in messages and token exchange. We haven’t tested a physical device.                                   |
+| Firefox client                                                    | What we’ve verified                                                                                                                                              |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Two fresh Firefox ESR profiles transferred a bookmark, history, a saved login and an open tab using a test Space. An earlier live PDS trial verified a bookmark. |
+| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation.                            |
+| [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Automated tests cover the sign-in messages and token exchange. We haven’t tested a physical device.                                                              |
 
-Start with a small profile. The current storage format has a **3.84 MB limit for
-the entire serialized snapshot**, including encrypted payloads and metadata.
-Bookmarks are the best-tested collection. Keep a separate backup of important data.
+Start with a fresh profile and keep a separate backup. Each key generation supports
+up to **32 MiB of serialized collection data** and a **64,000-byte manifest**.
+The manifest or provider quota can limit effective capacity sooner.
 
 ## Connect Firefox
 
@@ -72,11 +72,18 @@ sign out in Firefox and reset the custom account setting.
   the operator serving that JavaScript. Firefox encrypts most record payloads;
   the personal Space policy controls access but doesn’t itself encrypt data.
   Record IDs, timestamps and some Sync metadata remain visible to the PDS.
-- **Storage:** The Space holds the authoritative snapshot for each key generation.
-  The server reads it on each data request. Writes stage chunks and commit the
-  new snapshot reference with a revision check. Even a small change rewrites
-  the snapshot. Failed writes can leave unused chunks, and revision markers
-  accumulate. Expired records disappear from reads before the next write removes them.
+- **Storage:** Each request checks the Space policy and current revision. A bounded
+  48 MiB memory cache reuses verified immutable chunks. The server still assembles
+  the whole profile, but only uploads changed chunks and publishes a new manifest
+  under a revision guard. Retired chunks are reclaimed after or during publication.
+  Interrupted uploads can leave orphans. Revision guards remain to reject stale writers.
+  Legacy snapshots migrate on their next write; **older servers cannot read the new format**.
+- **Dashboard:** `/settings` shows the latest successful storage request per device,
+  visible payload bytes, record counts, errors and a local saved-key check. These
+  measurements exclude expired records, chunk encoding and provider overhead.
+  Successful traffic doesn’t prove the receiving browser decrypted a particular item.
+- **Send Tab:** Compatible devices can enqueue and poll commands. Messages are
+  retained for up to 28 days, at most 256 per device. No push wakeups are sent.
 - **Server state:** SQLite holds OAuth grants, device registrations, account
   links and pending batches. A copy of the Space alone won’t restore a running
   installation. Server backups don’t replace your personal recovery key either.
@@ -112,6 +119,16 @@ replaces host ports with an external `backbone` network for a containerized prox
 
 ### Backups, upgrades and sessions
 
+See [operations](docs/operations.md) for encrypted backups, restore drills and releases.
+To **move to another operator**, first verify your saved key in Settings and back
+up your browser profile. Stop syncing to the old instance, revoke its AT access
+and configure a fresh profile with the new origin. Use the same DID, Space type
+and saved key. The server checks a Space-bound digest before linking, or checks
+the original key’s snapshot for older Spaces. Sign devices in again; local grants,
+device names and pending commands don’t migrate. Verify a bookmark before removing
+your original profile. Losing the key is different from losing the server:
+the Space cannot recover that key.
+
 - Stop the service and back up the `sync` data volume and `sync-key` volume separately.
   Keep both `db.key` and `oauth.jwk`. Before an upgrade, verify you’re using
   the original volumes, then rerun `sh init-keys.sh`.
@@ -138,13 +155,19 @@ corepack pnpm check
 corepack pnpm test
 corepack pnpm build
 corepack pnpm test:desktop
+corepack pnpm exec tsx test/benchmark.ts
 ```
 
 `check` runs TypeScript, lint and formatting checks. Vitest exercises the HTTP
 handlers, simulated mobile clients, device revocation and storage failure cases.
 The desktop test runs Firefox ESR in an offline container with two fresh profiles,
-local TLS, a fixed DID and an in-memory Space. It checks that the stored bookmark
-doesn’t expose the title or URL and that the second profile restores it.
+local TLS, a fixed DID and an in-memory Space. It checks encrypted storage and
+verifies that the second profile receives bookmarks, history, logins and tabs.
+
+Run `uv run test/mozilla.py -q -rs` to fetch the pinned Mozilla SyncStorage
+suite and exercise the route handlers with local credentials. This bypasses the
+production Nitro build. The current baseline is 59 passes, three skips and five
+strict expected failures. See [the roadmap](ROADMAP.md) for compatibility gaps.
 
 To run the build locally, set `ORIGIN` to your public HTTPS origin and run
 `HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default

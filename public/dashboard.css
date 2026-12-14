@@ -1,0 +1,155 @@
+.dashboard {
+  width: min(90%, 65rem);
+  max-width: none;
+  margin-block: 2rem 4rem;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .dashboard-heading {
+  margin-bottom: 1.65rem;
+}
+.dashboard-heading .af-kicker {
+  margin: 0 0 0.4rem;
+}
+.dashboard h1,
+.dashboard h2,
+.dashboard dl,
+.dashboard dd {
+  margin: 0;
+}
+.dashboard h2 {
+  font-size: 1.5rem;
+}
+.dashboard #overview,
+.dashboard .account-info,
+.dashboard .device-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.dashboard #overview {
+  grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr);
+  margin-block: 1.5rem;
+}
+.dashboard #devices,
+.dashboard #overview {
+  scroll-margin-top: 1rem;
+}
+.dashboard .device-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  margin-top: 1rem;
+}
+.dashboard .af-client {
+  margin: 0;
+}
+.dashboard #overview .af-panel {
+  padding: clamp(1rem, 2.8vw, 1.75rem);
+  font-size: 0.9rem;
+}
+.dashboard #overview p,
+.dashboard dt,
+.dashboard small {
+  color: var(--muted);
+}
+.dashboard #overview p {
+  margin: 0.6rem 0 0;
+}
+.dashboard dt {
+  font-size: 0.82rem;
+  margin-top: 0.8rem;
+}
+.dashboard dd {
+  font-weight: 600;
+}
+.dashboard .statistics {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1fr;
+  gap: 0.5rem;
+  background: var(--soft);
+  border-radius: 0.9rem;
+  padding: 1.2rem;
+  margin: 1.2rem 0;
+}
+.statistics dt {
+  margin: 0;
+}
+.statistics dd {
+  font:
+    bold clamp(1.25rem, 2.6vw, 2rem) Space,
+    sans-serif;
+  color: var(--teal);
+  letter-spacing: -0.05em;
+}
+.storage table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: right;
+}
+.storage th:first-child {
+  width: 54%;
+  text-align: left;
+}
+.storage th,
+.storage td {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.storage thead {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.storage small {
+  display: block;
+  font-weight: 400;
+}
+.storage progress {
+  display: block;
+  margin: 0.25rem 0 0 auto;
+  width: 85%;
+  height: 0.4rem;
+  accent-color: var(--teal);
+}
+.connection strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--teal);
+  margin-top: 1rem;
+}
+.connection strong::before {
+  content: '';
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 4px var(--soft);
+}
+.connection strong.attention {
+  color: var(--error);
+}
+.account-info form {
+  margin-top: 1rem;
+}
+@media (max-width: 860px) {
+  .dashboard #overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-info {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .dashboard .statistics {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 0.9rem;
+  }
+  .statistics div:first-child {
+    grid-column: 1 / -1;
+  }
+  .storage th:first-child {
+    width: 44%;
+  }
+  .storage table {
+    font-size: 0.82rem;
+  }
+}

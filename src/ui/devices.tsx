@@ -1,11 +1,18 @@
-export type Device = { name?: string; type?: string; lastAccessTime?: number }
-type Props = {
-  devices: [string, Device][]
-  name: string
-  did: string
-  change?: { name: string; disconnected: boolean }
-  effect: string
-  linked: boolean
+export type Device = {
+  id: string
+  name?: string
+  type?: string
+  activity?: number
+  authorized?: boolean
+  pending?: boolean
+}
+
+export const effect = 'New Sync requests from this device are blocked immediately.'
+
+export function Timestamp({ seconds }: { seconds?: number }) {
+  const date = new Date(Number(seconds) * 1000)
+  if (!seconds || !Number.isFinite(date.getTime())) return <>Not recorded</>
+  return <time datetime={date.toISOString()}>{date.toUTCString().slice(5, 25)} UTC</time>
 }
 
 function Actions({ label }: { label: string }) {
@@ -19,37 +26,40 @@ function Actions({ label }: { label: string }) {
   )
 }
 
-function DeviceCard({ id, device, effect }: { id: string; device: Device; effect: string }) {
+function DeviceCard({ device }: { device: Device }) {
+  const { id, authorized } = device
   const type = device.type === 'mobile' ? 'Phone' : device.type === 'tablet' ? 'Tablet' : 'Desktop'
   const name = typeof device.name === 'string' && device.name.trim() ? device.name : 'Firefox'
-  const time = new Date(Number(device.lastAccessTime))
   return (
     <section class="af-panel af-client">
-      <p class="af-kicker">{type}</p>
+      <p class="af-kicker">
+        {type} ·{' '}
+        {authorized === undefined
+          ? 'Session unknown'
+          : authorized
+            ? 'Authorized'
+            : 'Session inactive'}
+      </p>
       <h3>
         <bdi>{name}</bdi>
       </h3>
       <p class="af-updated">
-        {Number.isFinite(time.getTime()) ? (
-          <>
-            Updated <time datetime={time.toISOString()}>{time.toUTCString()}</time>
-          </>
-        ) : (
-          'Update time unknown'
-        )}
+        Last sync: <Timestamp seconds={device.activity} />
       </p>
       <div class="af-controls">
-        <details name={`edit-${id}`}>
-          <summary aria-label={`Rename ${name}`}>Rename</summary>
-          <form action="/settings/rename" method="post">
-            <input type="hidden" name="id" value={id} />
-            <label>
-              Device name
-              <input name="name" maxlength={80} required value={name} />
-            </label>
-            <Actions label="Save name" />
-          </form>
-        </details>
+        {!device.pending && (
+          <details name={`edit-${id}`}>
+            <summary aria-label={`Rename ${name}`}>Rename</summary>
+            <form action="/settings/rename" method="post">
+              <input type="hidden" name="id" value={id} />
+              <label>
+                Device name
+                <input name="name" maxlength={80} required value={name} />
+              </label>
+              <Actions label="Save name" />
+            </form>
+          </details>
+        )}
         <details class="af-disconnect" name={`edit-${id}`}>
           <summary aria-label={`Disconnect ${name}`}>Disconnect</summary>
           <form action="/settings/disconnect" method="post">
@@ -66,20 +76,11 @@ function DeviceCard({ id, device, effect }: { id: string; device: Device; effect
   )
 }
 
-export function deviceList({ devices, name, did, change, effect, linked }: Props) {
-  return String(
-    <div class="af-setup af-account">
-      <p class="af-kicker">AT Fire Sync / Account</p>
-      <h1>
-        <bdi>{name}</bdi>
-      </h1>
-      {change && (
-        <p role="status">
-          <bdi>{change.name}</bdi> {change.disconnected ? `disconnected. ${effect}` : 'renamed.'}
-        </p>
-      )}
+export function Devices({ devices, linked }: { devices: Device[]; linked: boolean }) {
+  return (
+    <section id="devices">
       <div class="af-row">
-        <strong>{linked ? 'Firefox Space linked' : 'Sync not set up'}</strong>
+        <h2>Devices · {devices.length}</h2>
         {linked ? (
           <a class="af-small" href="/pair">
             Pair an iPhone
@@ -90,19 +91,15 @@ export function deviceList({ devices, name, did, change, effect, linked }: Props
           </a>
         )}
       </div>
-      <details>
-        <summary>Account identifier</summary>
-        <code>{did}</code>
-      </details>
-      <h2>Devices · {devices.length}</h2>
       {devices.length ? (
-        devices.map(([id, device]) => <DeviceCard id={id} device={device} effect={effect} />)
+        <div class="device-grid">
+          {devices.map((device) => (
+            <DeviceCard device={device} />
+          ))}
+        </div>
       ) : (
         <p>No devices registered yet.</p>
       )}
-      <form method="post" action="/settings/logout">
-        <button class="af-small">Sign out of this page</button>
-      </form>
-    </div>,
+    </section>
   )
 }

@@ -1,4 +1,4 @@
-import { check, type Context } from '../core/shared.ts'
+import { check, Failure, type Context } from '../core/shared.ts'
 import { limits } from './limits.ts'
 import type { Collection, Item } from './snapshot.ts'
 
@@ -16,6 +16,9 @@ function validate(b: Update): Update {
       typeof b.id === 'string' &&
       /^[ -~]{1,64}$/.test(b.id),
   )
+  check(
+    Object.keys(b).every((key) => ['id', 'payload', 'sortindex', 'ttl', 'modified'].includes(key)),
+  )
   if (b.payload != null) {
     check(typeof b.payload === 'string')
     check(Buffer.byteLength(b.payload) <= limits.max_record_payload_bytes, 413)
@@ -32,7 +35,9 @@ function validate(b: Update): Update {
 }
 
 export function output({ expires: _expires, ...item }: Item) {
-  return item
+  // Sync clients expect a JSON number with two fractional digits, even for .00.
+  const json = JSON as JSON & { rawJSON(value: string): unknown }
+  return { ...item, modified: json.rawJSON(item.modified.toFixed(2)) }
 }
 export function size(items: Update[]) {
   return items.reduce((n, i) => n + Buffer.byteLength(i.payload ?? ''), 0)
@@ -45,7 +50,8 @@ export function isVisible(item: Item, time: number) {
   return item.expires === undefined || item.expires > time
 }
 
-export function parseRecords({ req, body, url }: Context, id: string, post: boolean) {
+export function parseRecords({ req, body, url }: Context, id: string, name: string) {
+  const post = !id
   const batch = url.searchParams.get('batch')
   const commit = url.searchParams.get('commit')
   check(commit === null || (commit === 'true' && batch !== null))
@@ -61,21 +67,45 @@ export function parseRecords({ req, body, url }: Context, id: string, post: bool
     check(typeof value === 'string' && /^\d+$/.test(value))
     check(Number(value) <= limit, 413)
   }
-  const lines =
-    req.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/newlines'
-  check(post || !lines)
-  const data = lines ? body.trim().split('\n').filter(Boolean) : JSON.parse(body)
+  const type = req.headers['content-type']?.split(';')[0].trim().toLowerCase()
+  const lines = type === 'application/newlines'
+  check(!type || type === 'application/json' || type === 'text/plain' || (post && lines), 415)
+  const data = lines ? (body ? body.replace(/\n$/, '').split('\n') : []) : JSON.parse(body)
   if (!post) check(data && typeof data === 'object' && !Array.isArray(data))
   const input = post ? data : [{ ...data, id }]
   check(Array.isArray(input))
-  check(input.length <= limits.max_post_records, 413)
-  const records = input.map((b) => validate(lines ? JSON.parse(b) : b))
+  // Bound validation and failure reporting even for a request of tiny invalid BSOs.
+  check(input.length <= limits.max_total_records, 413)
+  const records: Update[] = []
+  const failed: Record<string, string> = Object.create(null)
+  const seen = new Set<string>()
+  let bytes = 0
+  for (const entry of input) {
+    const b = lines ? JSON.parse(entry) : entry
+    // Missing or duplicate IDs cannot be represented unambiguously in `failed`.
+    check(typeof b?.id === 'string' && !seen.has(b.id))
+    seen.add(b.id)
+    if (name === 'crypto' && typeof b.payload === 'string')
+      check(!/"IV"\s*:\s*"AAAAAAAAAAAAAAAAAAAAAA=="/.test(b.payload))
+    let update: Update
+    try {
+      update = validate(b)
+    } catch (error) {
+      if (!post || !(error instanceof Failure) || error.status !== 400) throw error
+      failed[b.id] = 'invalid bso'
+      continue
+    }
+    const length = Buffer.byteLength(update.payload ?? '')
+    if (records.length >= limits.max_post_records) failed[b.id] = 'retry bso count'
+    else if (bytes + length > limits.max_post_bytes) failed[b.id] = 'retry bytes'
+    else {
+      records.push(update)
+      bytes += length
+    }
+  }
   const success = records.map((b) => b.id)
-  check(new Set(success).size === success.length)
-  const bytes = size(records)
-  check(bytes <= limits.max_post_bytes, 413)
   if (batch !== null) check(post)
-  return { records, success, bytes, batch, commit }
+  return { records, success, failed, bytes, batch, commit }
 }
 
 export function applyUpdates(

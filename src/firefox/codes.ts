@@ -1,4 +1,4 @@
-import { deviceLifetime } from '../account/registry.ts'
+import { deviceLifetime, trackGrant } from '../account/registry.ts'
 import { hash, random, sessionKeys, type Store } from '../core/shared.ts'
 import { profile } from './identity.ts'
 
@@ -21,6 +21,7 @@ export function desktopCode(db: Store, { did, binding, challenge, jwe }: Authori
   const keys = sessionKeys(token)
   const id = hash(keys.id)
   db.set('session:' + id, { did, binding, key: keys.key.toString('hex') }, deviceLifetime)
+  trackGrant(db, did, 'session:' + id)
   db.set('code:' + hash(code), { id, challenge, jwe }, 120)
   db.set('uid:' + profile(did).uid, true)
   return { sessionToken: token, code }

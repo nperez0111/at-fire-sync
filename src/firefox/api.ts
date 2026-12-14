@@ -14,5 +14,8 @@ export function requireSession(context: Context) {
 
 export function requireDevice(context: Context) {
   check(!mobileSession(context), 403)
-  return mobileRefresh(context) ?? desktopSession(context)
+  const mobile = mobileRefresh(context)
+  if (mobile) return mobile
+  const { id, user } = authenticateSession(context)
+  return { id, did: user as string, grant: undefined }
 }

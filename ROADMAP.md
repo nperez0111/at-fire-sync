@@ -16,8 +16,8 @@ See the [README](README.md) for current setup, deployment and limitations.
   HTTPS origin. One AT authorization grants access to the user's personal Space.
 - **Device management:** Users can rename and disconnect devices. The
   server checks revocation even for already-issued storage credentials.
-- **Desktop verification:** Two Firefox ESR profiles transferred an encrypted
-  bookmark. The automated test uses an in-memory Space. An earlier prototype
+- **Desktop verification:** Two Firefox ESR profiles transferred bookmarks,
+  history, a login and an open tab using an in-memory Space. An earlier prototype
   also transferred a bookmark through a real PDS.
 - **Mobile sign-in:** iPhone sign-in and authenticated Sync traffic were observed.
   Automated tests exercise iOS and Android sign-in, key delivery and QR pairing.
@@ -40,45 +40,40 @@ Disconnect the phone, confirm it loses access while desktop keeps syncing, then
 reconnect with the saved key. Publish verified steps in the setup guide with the
 tested versions. Keep manual sign-in available independently of QR pairing.
 
-## Next: make larger profiles practical
+## Storage at scale
 
-Today a single changed record can trigger a full snapshot rewrite. The current
-limit is 3,840,000 serialized bytes per key generation. Raising it alone would
-increase transfer costs and make PDS write quotas easier to hit.
+The server now reuses immutable chunks per collection. With 3,400 history
+records and 500 bookmarks, the synthetic benchmark wrote 4.82 MB initially,
+zero bytes for an unchanged warm sync and 70.9 KB for one bookmark edit.
+These are test Space measurements, not provider latency or quota estimates.
 
-1. **Measure the cost.** Track PDS calls, bytes read and written, and latency
-   for initial sync, an unchanged sync and a one-bookmark edit. Include profiles
-   near the limit. Report sizes and timings without collecting record contents.
-2. **Make failures understandable.** Distinguish an oversized snapshot, provider
-   quota, expired authorization and unavailable Space. Verify each failure
-   preserves the last committed state and gives the user a useful next step.
-3. **Reduce write amplification.** Prototype reusing unchanged chunks or
-   splitting snapshots by collection. Compare against the measurements above.
-   Preserve conditional writes, batch visibility, deletion timestamps and
-   isolation between key generations. Acknowledge a write only once its commit
-   is confirmed in the Space.
-4. **Reclaim unused records safely.** Test interrupted uploads, concurrent writers
-   and lost commit responses. Cleanup must never delete live or in-progress data
-   or allow a stale writer to win. Demonstrate migration and rollback on a copy
-   of an existing Space before changing the default format.
+- Measure cold reads and alternating accounts near the 32 MiB profile limit.
+  Avoid loading unrelated collections while preserving conditional writes,
+  deletion timestamps and atomic batch visibility.
+- Reclaim abandoned uploads without racing other writers. Preserve revision
+  guards and test interrupted cleanup and delayed commit responses.
+- Test upgrades on a copy of a real Space and build a safe export path for
+  older readers. After migration, rolling back just the image is unsafe.
 
 ## Compatibility and recovery
 
 - Run the [Mozilla SyncStorage 1.5](https://mozilla-services.github.io/syncstorage-rs/syncstorage/api-1.5.html)
-  integration cases against the built Nitro server. Adapt credential issuance
-  for our Hawk IDs rather than assuming Mozilla Tokenlib. Document unsupported
-  behavior and keep regression tests for encoded paths, preconditions, TTL,
-  batches and destructive requests.
+  suite against the built Nitro server as well as the current handler harness.
+  Resolve the five expected failures covering CORS, PATCH, unmatched routes
+  and single-record limits. Three other cases depend on Mozilla credentials
+  or reproducing batch-ID collisions.
 - Repeat the live PDS trial on the current deployment. Test provider
   reauthorization and restoring SQLite with its original key volume. Confirm
   existing devices can sync again without creating a new Space or key generation.
-- Verify history, tabs and logins separately before making collection-specific
-  promises. Investigate transient desktop `UNVERIFIED_ACCOUNT` messages and the
-  unsupported device notification endpoint. Manual sync currently works without push.
-- Document recovery when a device, provider grant or server backup is lost.
-  Keep loss of the recovery key distinct: a new key cannot decrypt old records.
+- Verify Send Tab between physical devices, including offline delivery and
+  expiry. The server currently queues commands for polling without push wakeups.
+- Repeat the [restore drill](docs/operations.md) with a disposable live identity
+  and check a server move using the saved key and the same personal Space.
 
 ## Optional: Mozilla account sign-in
+
+See the [feasibility review](docs/mozilla.md) for the token audience and
+account-linking questions blocking this option.
 
 This proposed sign-in option would let Mozilla manage the Firefox account
 and Sync keys. The same AT Fire Sync service would verify Mozilla credentials
