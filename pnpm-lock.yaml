@@ -7,6 +7,11 @@ settings:
 overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
 
+patchedDependencies:
+  zod@3.25.76:
+    hash: c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef
+    path: patches/zod-3.25.76.patch
+
 importers:
 
   .:
@@ -1473,7 +1478,7 @@ snapshots:
       '@atproto-labs/simple-store': 0.5.2
       '@atproto-labs/simple-store-memory': 0.2.7
       '@atproto/did': 0.5.7
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto-labs/fetch-node@0.6.1':
     dependencies:
@@ -1499,7 +1504,7 @@ snapshots:
       '@atproto-labs/simple-store': 0.5.2
       '@atproto-labs/simple-store-memory': 0.2.7
       '@atproto/did': 0.5.7
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto-labs/identity-resolver@0.5.1':
     dependencies:
@@ -1520,11 +1525,11 @@ snapshots:
       '@atproto/lex-data': 0.1.12
       '@atproto/lex-json': 0.2.0
       '@atproto/syntax': 0.8.0
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/did@0.5.7':
     dependencies:
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/jwk-jose@0.3.0':
     dependencies:
@@ -1538,7 +1543,7 @@ snapshots:
 
   '@atproto/jwk@0.9.0':
     dependencies:
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/lex-data@0.1.12':
     dependencies:
@@ -1558,7 +1563,7 @@ snapshots:
       '@atproto/lex-json': 0.2.0
       '@atproto/syntax': 0.8.0
       multiformats: 13.4.2
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/oauth-client-node@0.6.0':
     dependencies:
@@ -1586,7 +1591,7 @@ snapshots:
       '@atproto/oauth-types': 0.9.1
       '@atproto/xrpc': 0.9.0
       multiformats: 13.4.2
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/oauth-resolver@0.0.8':
     dependencies:
@@ -1596,13 +1601,13 @@ snapshots:
       '@atproto-labs/simple-store-memory': 0.2.7
       '@atproto/did': 0.5.7
       '@atproto/oauth-types': 0.9.1
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/oauth-types@0.9.1':
     dependencies:
       '@atproto/did': 0.5.7
       '@atproto/jwk': 0.9.0
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@atproto/syntax@0.8.0':
     dependencies:
@@ -1612,7 +1617,7 @@ snapshots:
   '@atproto/xrpc@0.9.0':
     dependencies:
       '@atproto/lexicon': 0.7.24
-      zod: 3.25.76
+      zod: 3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef)
 
   '@babel/code-frame@7.29.17':
     dependencies:
@@ -2541,4 +2546,4 @@ snapshots:
       '@yuku-toolchain/win32-arm64': 0.30.1
       '@yuku-toolchain/win32-x64': 0.30.1
 
-  zod@3.25.76: {}
+  zod@3.25.76(patch_hash=c9a09d8966252209e19884e5af82b67fc5608ed851d89a2f33211e330a6bceef): {}

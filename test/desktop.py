@@ -154,13 +154,16 @@ def run_profile(recovery=None):
             print("Firefox",m.session_capabilities["browserVersion"])
             # Firefox's first-run bookmark import can replace records inserted too early.
             chrome(m,"""await new Promise(resolve => {
+              const {PlacesBrowserStartup} = ChromeUtils.importESModule(
+                "moz-src:///browser/components/places/PlacesBrowserStartup.sys.mjs");
               const topic = "places-browser-init-complete";
               const ready = () => {
                 Services.obs.removeObserver(ready, topic);
                 resolve();
               };
               Services.obs.addObserver(ready, topic);
-              Services.obs.notifyObservers(null, "browser-glue-test", topic);
+              // Replay the notification if startup finished before Marionette connected.
+              PlacesBrowserStartup.notifyIfInitializationComplete();
             });""")
             if not recovery:
                 check_handle_picker(m)

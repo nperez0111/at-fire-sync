@@ -1,0 +1,32 @@
+diff --git a/v3/types.js b/v3/types.js
+--- a/v3/types.js
++++ b/v3/types.js
+@@ -1754,6 +1754,12 @@
+                 expected: ZodParsedType.array,
+                 received: ctx.parsedType,
+             });
++            return INVALID;
++        }
++        // AT OAuth metadata arrays are small. Reject before allocating per-item issues.
++        const limit = Math.min(4096, def.maxLength?.value ?? Infinity, def.exactLength?.value ?? Infinity);
++        if (ctx.data.length > limit) {
++            addIssueToContext(ctx, { code: "too_big", maximum: limit, type: "array", inclusive: true, exact: false });
+             return INVALID;
+         }
+         if (def.exactLength !== null) {
+diff --git a/v3/types.cjs b/v3/types.cjs
+--- a/v3/types.cjs
++++ b/v3/types.cjs
+@@ -1775,6 +1775,12 @@
+                 expected: util_js_1.ZodParsedType.array,
+                 received: ctx.parsedType,
+             });
++            return parseUtil_js_1.INVALID;
++        }
++        // AT OAuth metadata arrays are small. Reject before allocating per-item issues.
++        const limit = Math.min(4096, def.maxLength?.value ?? Infinity, def.exactLength?.value ?? Infinity);
++        if (ctx.data.length > limit) {
++            (0, parseUtil_js_1.addIssueToContext)(ctx, { code: "too_big", maximum: limit, type: "array", inclusive: true, exact: false });
+             return parseUtil_js_1.INVALID;
+         }
+         if (def.exactLength !== null) {

@@ -3,6 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends firefox-esr pyt
 RUN python3 -m venv /opt/driver && /opt/driver/bin/pip install --no-cache-dir marionette_driver==3.8.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
 RUN corepack pnpm install --frozen-lockfile
 COPY . .
 RUN corepack pnpm build

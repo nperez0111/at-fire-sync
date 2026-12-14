@@ -1,2 +1,9 @@
 overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+# AT Protocol requires Zod 3. Remove the backport and exception together
+# when the SDK adopts Zod >=4.6.6. CI tests both module entry points.
+patchedDependencies:
+  zod@3.25.76: patches/zod-3.25.76.patch
+auditConfig:
+  ignoreGhsas:
+    - GHSA-mrhx-c7xc-m3w5

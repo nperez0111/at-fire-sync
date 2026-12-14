@@ -10,10 +10,19 @@ dependencies. Trivy checks the saved runtime image. High and critical findings
 block release. Review advisories, update dependencies or base images, then rerun
 CI. When updating Trivy, update its archive SHA-256 in `ci.yml` too.
 
-Restrict `v*` tag creation and changes to release maintainers. A new stable tag
-such as `v1.2.3` reruns CI and publishes the scanned Linux amd64 image to
-`ghcr.io/<owner>/<repository>:1.2.3` and `:sha-<full-commit>`. Only the publish
-job gets package write access. Record the pushed digest, project name, origin,
+The AT SDK depends on Zod 3. The local patch for GHSA-mrhx-c7xc-m3w5 rejects
+oversized arrays before parsing elements and caps unbounded arrays at 4,096.
+The audit exception is guarded by `test/zod-patch.test.ts`. Remove both the
+patch and exception when upgrading the SDK to a fixed Zod version.
+
+CI builds, runs and scans Linux amd64 and arm64 images on native runners.
+After all checks pass, the publish workflow combines those same images,
+signs the index with Cosign and attaches GitHub provenance. Pull requests
+cannot publish. Main pushes, weekly rebuilds and manual runs on main update
+`ghcr.io/nperez0111/at-fire-sync:main`. Stable tags such as `v1.2.3` publish
+`:1.2.3`, `:1.2` and `:latest`. Both publish `:sha-<full-commit>`.
+Restrict `v*` tag creation and changes to release maintainers.
+Only the publish job gets package write access. Record the pushed digest, project name, origin,
 `SPACE_TYPE`, proxy configuration and release commit outside the volumes.
 Pin the digest in your deployment override and use `--no-build` when consuming
 a published image. Release does not deploy.

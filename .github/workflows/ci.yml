@@ -3,9 +3,14 @@ on:
   pull_request:
   push:
     branches: ['**']
+    tags: ['v*']
   schedule:
     - cron: '17 4 * * 1'
-  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -48,29 +53,49 @@ jobs:
           bash scripts/test-backup.sh
 
   image:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: |
-          docker build --pull --tag sync:tested \
+          docker build --pull --tag sync:${{ matrix.arch }} \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.licenses=MPL-2.0" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
-          bash scripts/test-image.sh sync:tested
-          docker save -o "$RUNNER_TEMP/sync.tar" sync:tested
+          bash scripts/test-image.sh sync:${{ matrix.arch }}
+          docker save -o "$RUNNER_TEMP/sync.tar" sync:${{ matrix.arch }}
       - name: Scan runtime image
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz -o trivy.tar.gz
-          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum -c -
+          platform=64bit
+          checksum=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          if [[ $RUNNER_ARCH == ARM64 ]]; then
+            platform=ARM64
+            checksum=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+          fi
+          curl -fsSL --retry 3 "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-$platform.tar.gz" -o trivy.tar.gz
+          echo "$checksum  trivy.tar.gz" | sha256sum -c -
           tar xzf trivy.tar.gz trivy
           ./trivy image --input sync.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
-      - if: github.event_name == 'push' && github.ref_type == 'tag'
+      - if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: runtime-${{ github.sha }}
+          name: runtime-${{ matrix.arch }}
           path: ${{ runner.temp }}/sync.tar
           retention-days: 1
           if-no-files-found: error
+
+  publish:
+    needs: [checks, recovery, image]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/docker-build.yml

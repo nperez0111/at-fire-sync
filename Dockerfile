@@ -1,13 +1,15 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
 RUN corepack pnpm install --frozen-lockfile
 COPY . .
 RUN corepack pnpm build
 
 FROM node:24-alpine
 WORKDIR /app
-RUN mkdir /data && chown node:node /data
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    && mkdir /data && chown node:node /data
 COPY --from=build /app/.output ./.output
 USER node
 ENV NODE_ENV=production HOST=0.0.0.0 DB=/data/service.sqlite
