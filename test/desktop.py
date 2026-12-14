@@ -78,8 +78,7 @@ def run_profile(recovery=None):
         db="sql:"+profile
         sp.run(["certutil","-N","-d",db,"--empty-password"],check=True)
         sp.run(["certutil","-A","-d",db,"-n","test","-t","C,,","-i","/tmp/ca.pem"],check=True)
-        Path(profile,"user.js").write_text(f"""
-          user_pref("identity.fxaccounts.autoconfig.uri","{origin}");
+        Path(profile,"user.js").write_text("""
           user_pref("browser.shell.checkDefaultBrowser",false);
           user_pref("browser.startup.page",0);
           user_pref("services.sync.log.appender.dump","Error");
@@ -91,8 +90,34 @@ def run_profile(recovery=None):
             m=Marionette(host="127.0.0.1",port=2828)
             m.start_session()
             print("Firefox",m.session_capabilities["browserVersion"])
+            # Firefox's first-run bookmark import can replace records inserted too early.
+            chrome(m,"""await new Promise(resolve => {
+              const topic = "places-browser-init-complete";
+              const ready = () => {
+                Services.obs.removeObserver(ready, topic);
+                resolve();
+              };
+              Services.obs.addObserver(ready, topic);
+              Services.obs.notifyObservers(null, "browser-glue-test", topic);
+            });""")
             if not recovery:
                 check_handle_picker(m)
+                chrome(m,"""await PlacesUtils.bookmarks.insert({
+                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-firefox-test",
+                  title:"AT Firefox integration bookmark"});
+                  await PlacesUtils.history.insert({
+                    url:"https://example.org/at-firefox-history",
+                    visits:[{transition:PlacesUtils.history.TRANSITIONS.TYPED}]});
+                  const login=Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
+                  login.init("https://example.org","https://example.org",null,
+                    "at-firefox-login","at-firefox-password","username","password");
+                  await Services.logins.addLoginAsync(login);""")
+            else:
+                chrome(m,"""await PlacesUtils.bookmarks.insert({
+                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/local-only-before-sync",
+                  title:"Existing local bookmark"});""")
+                assert_local_bookmark(m, "before configuration")
+            m.set_pref("identity.fxaccounts.autoconfig.uri",origin)
             url=chrome(m,'return await FxAccountsConfig.promiseConnectAccountURI("sync","preferences");')
             m.navigate(url)
             assert m.execute_script("return location.origin")==origin
@@ -119,6 +144,8 @@ def run_profile(recovery=None):
                 time.sleep(.25)
             assert message.startswith("Firefox accepted"),message
             print(message)
+            if recovery:
+                assert_local_bookmark(m, "after sign-in")
             if not recovery:
                 check_passkeys(m)
                 m.navigate(origin+"/pair")
@@ -136,16 +163,6 @@ def run_profile(recovery=None):
                 else:raise RuntimeError("Pairing QR did not render")
                 print("PASS: Firefox rendered the pairing QR")
                 m.navigate(origin+"/at-firefox-tab")
-                chrome(m,"""await PlacesUtils.bookmarks.insert({
-                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-firefox-test",
-                  title:"AT Firefox integration bookmark"});
-                  await PlacesUtils.history.insert({
-                    url:"https://example.org/at-firefox-history",
-                    visits:[{transition:PlacesUtils.history.TRANSITIONS.TYPED}]});
-                  const login=Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
-                  login.init("https://example.org","https://example.org",null,
-                    "at-firefox-login","at-firefox-password","username","password");
-                  await Services.logins.addLoginAsync(login);""")
             # Login starts a background sync. Waiting for its lock shouldn't
             # consume the manual sync attempts on a busy test host.
             deadline=time.monotonic()+120
@@ -181,12 +198,20 @@ def run_profile(recovery=None):
                           fetch('/test-encryption').then(r=>r.json()).then(done);
                         """,script_timeout=5000)
                     if not (result["remoteTab"] if recovery else result["encrypted"]):continue
+                    if recovery:
+                        assert_local_bookmark(m, "after sync")
+                        print("PASS: existing local bookmark preserved alongside incoming data")
                     return
             phase="restore" if recovery else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
         finally:
             ff.terminate()
             ff.wait(timeout=15)
+
+def assert_local_bookmark(m, phase):
+    title=chrome(m,"""return (await PlacesUtils.bookmarks.fetch({
+      url:"https://example.org/local-only-before-sync"}))?.title;""")
+    assert title=="Existing local bookmark", (phase,title)
 
 sp.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
         "-subj","/CN=Test CA","-addext","basicConstraints=critical,CA:TRUE",

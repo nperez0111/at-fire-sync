@@ -10,11 +10,11 @@ Personal Data Server (PDS). You don’t need a Mozilla account or a browser exte
 
 | Firefox client                                                    | What we’ve verified                                                                                                                                                        |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Two fresh Firefox ESR profiles transferred a bookmark, history, a saved login and an open tab using a test Space. An earlier live PDS trial verified a bookmark.           |
+| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Firefox ESR synced existing bookmarks, history, a saved login and an open tab between two profiles in a test Space. An earlier live PDS trial verified a bookmark.         |
 | [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation.                                      |
 | [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space. Physical devices and cross-device bookmark transfer remain unverified. |
 
-Start with a fresh profile and keep a separate backup. Each key generation supports
+Keep a separate backup of your data. Each key generation supports
 up to **32 MiB of serialized collection data** and a **64,000-byte manifest**.
 The manifest or provider quota can limit effective capacity sooner.
 
@@ -28,7 +28,9 @@ https://at-fire-sync.nickthesick.com
 ```
 
 1. **Point Firefox at AT Fire Sync.**
-   - **Desktop:** In a fresh profile, open `about:config`. Set
+   - **Desktop:** Use your current profile. If signed in to Mozilla, sync now,
+     then sign out and keep your data on this device. Leave any option to delete
+     local data unchecked. Open `about:config` and set
      `identity.fxaccounts.autoconfig.uri` to the origin above.
    - **iPhone or iPad:** While signed out, open Firefox Settings and tap the
      Firefox version row five times. Scroll back up to **Advanced Sync Settings**.
@@ -149,12 +151,11 @@ replaces host ports with an external `backbone` network for a containerized prox
 See [operations](docs/operations.md) for encrypted backups, restore drills and releases.
 To **move to another operator**, first verify your saved key in Settings and back
 up your browser profile. Stop syncing to the old instance, revoke its AT access
-and configure a fresh profile with the new origin. Use the same DID, Space type
+and sign out in Firefox, keeping local data. Set the new origin. Use the same DID, Space type
 and saved key. The server verifies the generation marker before linking. If the
 Sync collection contains records but no marker, sign-in stops without changing
 those records. Sign devices in again; local grants,
-device names and pending commands don’t migrate. Verify a bookmark before removing
-your original profile. Losing the key is different from losing the server:
+device names and pending commands don’t migrate. Verify a bookmark on another device. Losing the key is different from losing the server:
 the Space cannot recover that key.
 
 - Stop the service and back up the `sync` data volume and `sync-key` volume separately.
@@ -188,9 +189,10 @@ corepack pnpm exec tsx test/benchmark.ts
 
 `check` runs TypeScript, lint and formatting checks. Vitest exercises the HTTP
 handlers, simulated mobile clients, device revocation and storage failure cases.
-The desktop test runs Firefox ESR in an offline container with two fresh profiles,
-local TLS, a fixed DID and an in-memory Space. It checks encrypted storage and
-verifies that the second profile receives bookmarks, history, logins and tabs.
+The desktop test runs Firefox ESR in an offline container with two populated profiles,
+local TLS, a fixed DID and an in-memory Space. It seeds data before changing the
+account server, checks encrypted storage and verifies that the receiving profile
+keeps its existing bookmark alongside incoming bookmarks, history, logins and tabs.
 
 Run `uv run test/mozilla.py -q -rs` to fetch the pinned Mozilla SyncStorage
 suite and exercise the route handlers with local credentials. This bypasses the

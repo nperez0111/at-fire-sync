@@ -9,42 +9,20 @@ export const escape = (s: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 
-function Profile({ origin }: SetupProps) {
-  return (
-    <>
-      <p>
-        Use Firefox desktop and an AT account on a server that supports personal Spaces. A fresh
-        profile keeps your existing bookmarks and passwords separate.
-      </p>
-      <ol>
-        <li>
-          Open this address in a new Firefox tab:
-          <Value id="profiles" text="about:profiles" />
-        </li>
-        <li>
-          Choose <strong>Create a New Profile</strong>. Name it “AT Fire Sync” and finish the
-          wizard.
-        </li>
-        <li>
-          Under AT Fire Sync, choose <strong>Launch profile in new browser</strong>. Open this guide
-          there to continue:
-          <Value id="resume" text={origin + '/setup#configure'} />
-        </li>
-      </ol>
-      <p class="af-note">
-        Already syncing? <a href="#add">Add another device</a> with a passkey or recovery key.
-      </p>
-    </>
-  )
-}
-
 function Configure({ origin }: SetupProps) {
   return (
     <>
+      <p>
+        Use your current Firefox profile. You’ll need an AT account that supports personal Spaces.
+      </p>
+      <p class="af-note">
+        <strong>Already signed in to Mozilla?</strong> Sync now to bring this computer up to date,
+        then sign out from the Firefox menu. Keep your bookmarks, passwords and other data on this
+        device. Leave any option to delete local data unchecked.
+      </p>
       <ol>
         <li>
-          In your new Firefox profile, open this address in another tab. Accept the warning if
-          prompted.
+          Open this address in a new tab and accept the warning if prompted.
           <Value id="config" text="about:config" />
         </li>
         <li>
@@ -88,7 +66,7 @@ function AdditionalDevice({ origin }: SetupProps) {
         Show QR code on this computer ↗
       </a>
       <p class="af-note">
-        For another computer, start with a <a href="#profile">fresh profile</a> and use a passkey or
+        For another computer, follow the <a href="#configure">desktop guide</a> and use a passkey or
         recovery key. For manual phone setup, choose <a href="#ios">iOS</a> or{' '}
         <a href="#android">Android</a>.
       </p>
@@ -101,8 +79,8 @@ function SignIn({ origin }: SetupProps) {
     <>
       <ol>
         <li>
-          Open <strong>☰ → Settings → Sync</strong> in your new profile and choose{' '}
-          <strong>Sign in</strong>. Check that the page opens at <strong>{origin}</strong>.
+          Open <strong>☰ → Settings → Sync</strong> and choose <strong>Sign in</strong>. Check that
+          the page opens at <strong>{origin}</strong>.
         </li>
         <SignInSteps />
       </ol>
@@ -121,9 +99,9 @@ function DesktopHelp() {
       <details>
         <summary>Firefox opens Mozilla or doesn’t respond</summary>
         <p>
-          Stop before signing in. Check the <a href="#configure">about:config preference</a> in the
-          fresh desktop profile, restart Firefox and start sign-in again from Settings → Sync.
-          Opening the account URL directly skips Firefox’s setup.
+          Stop before signing in. Check the <a href="#configure">about:config preference</a> in your
+          current profile, restart Firefox and start sign-in again from Settings → Sync. Opening the
+          account URL directly skips Firefox’s setup.
         </p>
       </details>
       <details>
@@ -152,12 +130,6 @@ function DesktopHelp() {
 export function setup(origin: string): string {
   const steps = [
     {
-      id: 'profile',
-      label: 'Profile',
-      title: 'Start with a fresh profile',
-      body: <Profile origin={origin} />,
-    },
-    {
       id: 'configure',
       label: 'Firefox',
       title: 'Point Firefox to AT Fire Sync',
@@ -175,7 +147,7 @@ export function setup(origin: string): string {
       <p class="af-kicker">AT Fire Sync / Setup</p>
       <h1>Set up Firefox Sync</h1>
       <div class="af-devices" role="group" aria-label="Choose your device">
-        <a href="#profile">Desktop</a>
+        <a href="#configure">Desktop</a>
         <a href="#ios">iPhone / iPad</a>
         <a href="#android">Android</a>
         <a href="#add">Add a device</a>
@@ -201,7 +173,7 @@ export function setup(origin: string): string {
                 {previous && <a href={'#' + previous.id}>← Back</a>}
                 {next && (
                   <a class="af-action" href={'#' + next.id}>
-                    {i === 0 ? 'Configure Firefox' : 'Continue to sign-in'} →
+                    Continue to sign-in →
                   </a>
                 )}
               </div>

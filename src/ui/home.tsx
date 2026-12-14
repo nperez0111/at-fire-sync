@@ -28,9 +28,9 @@ function FAQ() {
         <details>
           <summary>Can I use my current Firefox profile?</summary>
           <p>
-            We recommend a separate desktop profile to keep your existing Sync data intact. The
-            setup guide walks you through it. Switching services doesn’t migrate your Mozilla
-            account or its data.
+            Yes. If you use Mozilla Sync, sync now, then sign out and keep your data on this device.
+            AT Fire Sync syncs the data in your profile, not records stored only at Mozilla. Use a
+            separate profile if you want to keep using both services side by side.
           </p>
         </details>
         <details>
@@ -74,7 +74,7 @@ function HowItWorks() {
   const steps = [
     [
       'Point Firefox here',
-      'Set the account server in a fresh desktop profile or in Firefox’s hidden mobile settings. No extension needed.',
+      'Change the account server in Firefox on your computer or phone. No extension needed.',
     ],
     [
       'Sign in once',
@@ -118,7 +118,7 @@ export function Home() {
           <p>Pick up where you left off on any device. Sync to your own AT Protocol Space.</p>
           <nav class="platforms" aria-label="Choose your device">
             {[
-              ['profile', 'Desktop', 'M4 17V5h16v12M1 18h22l-2 2H3Z'],
+              ['configure', 'Desktop', 'M4 17V5h16v12M1 18h22l-2 2H3Z'],
               ['ios', 'iOS', 'M9 1.5h6q3 0 3 3v15q0 3-3 3H9q-3 0-3-3v-15q0-3 3-3M11 19.5h2'],
               ['android', 'Android', 'M2 17a10 10 0 0 1 20 0ZM7 8 4 3m13 5 3-5M7 13h.2M17 13h.2'],
             ].map(([id, name, path]) => (

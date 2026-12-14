@@ -144,7 +144,7 @@
 }
 .af-setup nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.35rem;
   margin: 0 0 1.25rem;
 }

@@ -112,7 +112,7 @@ export function IOSSetup({ origin }: SetupProps) {
         </p>
       </details>
       <div class="af-row">
-        <a href="#profile">← Back to desktop setup</a>
+        <a href="#configure">← Back to desktop setup</a>
       </div>
     </section>
   )

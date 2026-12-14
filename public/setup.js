@@ -18,7 +18,7 @@ for (const cancel of document.querySelectorAll('.af-client [data-cancel]')) {
 const { userAgent, maxTouchPoints } = navigator
 const ios =
   /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
-const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#profile'
+const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#configure'
 const start = document.querySelector('#start')
 if (start) {
   const platforms = document.querySelectorAll('.platforms a')
@@ -27,7 +27,7 @@ if (start) {
     link.setAttribute('aria-current', 'true')
     start.href = link.href
     start.querySelector('strong').textContent =
-      'Set up ' + (link.hash === '#profile' ? 'Firefox' : link.textContent)
+      'Set up ' + (link.hash === '#configure' ? 'Firefox' : link.textContent)
   }
   for (const link of platforms) {
     if (link.hash === preferred) choose(link)
