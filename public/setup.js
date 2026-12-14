@@ -1,8 +1,10 @@
 for (const time of document.querySelectorAll('.af-client time')) {
-  time.textContent = new Date(time.dateTime).toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
+  const date = new Date(time.dateTime)
+  time.title = date.toLocaleString()
+  time.textContent =
+    date.toDateString() === new Date().toDateString()
+      ? `today at ${date.toLocaleTimeString(undefined, { timeStyle: 'short' })}`
+      : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 for (const form of document.querySelectorAll('form[action="/settings/rename"]')) {
@@ -47,13 +49,43 @@ for (const form of document.querySelectorAll('form[action="/settings/rename"]'))
   })
 }
 
-for (const cancel of document.querySelectorAll('.af-client [data-cancel]')) {
-  cancel.addEventListener('click', (event) => {
+for (const controls of document.querySelectorAll('.af-controls')) {
+  const menu = controls.querySelector('.device-more')
+  const confirm = controls.querySelector('.af-disconnect')
+  const rename = controls.querySelector('.af-rename')
+  rename?.addEventListener('toggle', () => {
+    if (rename.open) rename.querySelector('input[name=name]').select()
+  })
+  menu.addEventListener('toggle', () => {
+    if (!menu.open) confirm.open = false
+    else if (!confirm.open) confirm.querySelector('summary').focus({ preventScroll: true })
+  })
+  confirm.addEventListener('toggle', () => {
+    if (confirm.open) confirm.querySelector('[data-cancel]').focus()
+  })
+  function close(event) {
+    const active = controls.querySelector(':scope > details[open]')
+    if (!active) return
     event.preventDefault()
-    const details = cancel.closest('details')
-    cancel.closest('form').reset()
-    details.open = false
-    details.querySelector('summary').focus()
+    active.querySelector('form').reset()
+    confirm.open = false
+    active.open = false
+    active.querySelector('summary').focus()
+  }
+  controls.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close(event)
+  })
+  controls
+    .querySelectorAll('[data-cancel]')
+    .forEach((cancel) => cancel.addEventListener('click', close))
+}
+
+for (const type of ['click', 'focusin']) {
+  document.addEventListener(type, (event) => {
+    for (const menu of document.querySelectorAll('.device-more[open]')) {
+      if (!menu.contains(event.target) && !menu.querySelector('.af-disconnect').open)
+        menu.open = false
+    }
   })
 }
 

@@ -481,37 +481,100 @@
 .af-account h2 {
   margin: 1.25rem 0 0.8rem;
 }
-.af-account .af-client {
-  margin-bottom: 0.8rem;
-  padding: 1.1rem 1.15rem 0.45rem;
-  border-radius: 1rem;
+.device-list {
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  background: var(--panel);
+  margin-top: 1rem;
 }
-.af-client .af-kicker {
-  margin-bottom: 0.35rem;
-  font-size: 0.73rem;
+.af-client {
+  --inset: clamp(0.65rem, 2vw, 1.35rem);
+  position: relative;
+  padding: 1rem var(--inset);
+}
+.af-client + .af-client {
+  border-top: 1px solid var(--line);
+}
+.device-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(0.6rem, 2vw, 1rem);
+  min-height: 3rem;
+  padding-right: 5.5rem;
+}
+@media (max-width: 520px) {
+  .device-summary {
+    align-items: start;
+  }
+  .af-client .device-summary h3 {
+    font-size: 1rem;
+  }
+  .device-summary .af-updated {
+    margin-top: 0.4rem;
+    font-size: 0.79rem;
+  }
+}
+.device-icon {
+  display: grid;
+  place-items: center;
+  width: clamp(2.35rem, 8vw, 3rem);
+  aspect-ratio: 1;
+  border-radius: 30%;
+  background: var(--soft);
+  color: var(--accent);
+}
+.device-icon svg {
+  width: 56%;
+  height: auto;
 }
 .af-client h3 {
+  margin: 0;
   font:
-    bold 1.3rem/1.2 system-ui,
+    650 1.06rem/1.3 system-ui,
     sans-serif;
   letter-spacing: -0.025em;
 }
 .af-client .af-updated {
   color: var(--muted);
   font-size: 0.86rem;
-  margin: 0.25rem 0 0.55rem;
+  margin: 0.18rem 0 0;
+  line-height: 1.4;
 }
-.af-controls {
+.af-controls summary,
+#devices a[href='/pair'] {
   display: flex;
-  flex-wrap: wrap;
-  column-gap: 1.5rem;
-  border-top: 1px solid var(--af-line);
+  align-items: center;
+  gap: 0.55rem;
+  list-style: none;
+  cursor: pointer;
 }
-.af-controls details[open] {
-  width: 100%;
+.af-controls summary::-webkit-details-marker {
+  display: none;
+}
+.af-controls > details > summary {
+  position: absolute;
+  right: var(--inset);
+  top: 1.125rem;
+  width: 2.75rem;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.af-controls > .af-rename > summary {
+  right: calc(var(--inset) + 2.75rem);
+}
+.af-controls > details:is([open], :hover) > summary {
+  color: var(--accent);
+  background: var(--soft);
 }
 .af-controls form {
-  padding-block: 0.5rem;
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.af-controls input {
+  font-family: inherit;
 }
 .af-controls .af-row {
   justify-content: flex-start;
@@ -521,8 +584,31 @@
   padding: 0.6rem 0.85rem;
   font-size: 0.92rem;
 }
-.af-disconnect summary {
+.device-more:not([open]) .af-disconnect {
+  display: none;
+}
+.af-controls .af-disconnect:not([open]) {
+  position: absolute;
+  right: var(--inset);
+  top: 4.1rem;
+  z-index: 3;
+  padding: 0.3rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: 0 8px 30px #04092035;
+}
+.af-controls .af-disconnect summary {
+  padding-inline: 0.85rem;
+  border-radius: 0.7rem;
   color: var(--error);
+}
+.af-controls .af-disconnect summary:hover {
+  background: var(--soft);
+  text-decoration: none;
+}
+.af-disconnect[open] > summary {
+  display: none;
 }
 .af-disconnect button {
   background: var(--error);

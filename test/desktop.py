@@ -57,16 +57,30 @@ def check_handle_picker(m):
       form.querySelector('button').click()
     """, script_timeout=5000)
     print("PASS: device rename kept the edit after session expiry and saved on retry")
-    assert m.execute_async_script("""
+    menu_check=m.execute_async_script("""
       const done=arguments[arguments.length-1], frame=document.querySelector('iframe')
       const doc=frame.contentDocument
-      doc.querySelector('.af-disconnect summary').click()
-      if (doc.documentElement.scrollWidth > frame.clientWidth) return done(false)
+      const menu=doc.querySelector('.device-more')
+      const trigger=menu.querySelector('summary')
+      const disconnect=doc.querySelector('.af-disconnect summary')
+      if(disconnect.getClientRects().length || trigger.clientWidth<44)return done(['size',trigger.clientWidth,disconnect.clientWidth])
+      trigger.click()
+      if(!disconnect.getClientRects().length)return done('open')
+      disconnect.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+      if(menu.open || doc.activeElement!==trigger)return done(['escape',menu.open,doc.activeElement.tagName])
+      trigger.click()
+      disconnect.click()
+      doc.querySelector('.af-disconnect [data-cancel]').click()
+      if(menu.open)return done('cancel')
+      trigger.click()
+      if(!doc.querySelector('.af-disconnect').open)disconnect.click()
+      if (doc.documentElement.scrollWidth > frame.clientWidth) return done('overflow')
       frame.onload=()=>done(!!frame.contentDocument.querySelector('[role=status]') &&
         !frame.contentDocument.querySelector('form[action="/settings/disconnect"]'))
       doc.querySelector('form[action="/settings/disconnect"] button').click()
     """, script_timeout=5000)
-    print("PASS: disconnect and confirmation at phone width")
+    assert menu_check is True,menu_check
+    print("PASS: device menu, Escape, cancellation and confirmed disconnect at phone width")
 
 def check_passkeys(m,original):
     m.navigate(origin+"/settings/recovery")

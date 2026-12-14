@@ -26,30 +26,71 @@ function Actions({ label }: { label: string }) {
   )
 }
 
-function DeviceCard({ device }: { device: Device }) {
+const icons = {
+  Phone: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
+  Tablet: 'M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
+  Desktop: 'M4 3.5h16q2 0 2 2V15q0 2-2 2H4q-2 0-2-2V5.5q0-2 2-2ZM12 17v4m-4 0h8',
+  pencil: 'M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  disconnect: 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5',
+  pair: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7',
+}
+
+function Icon({ icon }: { icon: keyof typeof icons }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width={icon === 'more' ? 3.5 : 1.8}
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d={icons[icon]} />
+    </svg>
+  )
+}
+
+function DeviceRow({ device }: { device: Device }) {
   const { id, authorized } = device
   const type = device.type === 'mobile' ? 'Phone' : device.type === 'tablet' ? 'Tablet' : 'Desktop'
+  const description = authorized ? `${type} · Authorized` : type
   const name = typeof device.name === 'string' && device.name.trim() ? device.name : 'Firefox'
   return (
-    <section class="af-panel af-client">
-      <p class="af-kicker">
-        {type} ·{' '}
-        {authorized === undefined
-          ? 'Session unknown'
-          : authorized
-            ? 'Authorized'
-            : 'Session inactive'}
-      </p>
-      <h3>
-        <bdi>{name}</bdi>
-      </h3>
-      <p class="af-updated">
-        Last sync: <Timestamp seconds={device.activity} />
-      </p>
+    <section class="af-client">
+      <div class="device-summary">
+        <span class="device-icon" role="img" aria-label={description} title={description}>
+          <Icon icon={type} />
+        </span>
+        <div>
+          <h3>
+            <bdi>{name}</bdi>
+          </h3>
+          <p class="af-updated">
+            {authorized === undefined
+              ? 'Session unknown · '
+              : !authorized
+                ? 'Session inactive · '
+                : ''}
+            {device.activity ? (
+              <>
+                Last sync <Timestamp seconds={device.activity} />
+              </>
+            ) : (
+              'Waiting for first sync'
+            )}
+          </p>
+        </div>
+      </div>
       <div class="af-controls">
         {!device.pending && (
-          <details name={`edit-${id}`}>
-            <summary aria-label={`Rename ${name}`}>Rename</summary>
+          <details class="af-rename" name={`edit-${id}`}>
+            <summary title="Rename device" aria-label={`Rename ${name}`}>
+              <Icon icon="pencil" />
+            </summary>
             <form action="/settings/rename" method="post">
               <input type="hidden" name="id" value={id} />
               <label>
@@ -66,16 +107,24 @@ function DeviceCard({ device }: { device: Device }) {
             </form>
           </details>
         )}
-        <details class="af-disconnect" name={`edit-${id}`}>
-          <summary aria-label={`Disconnect ${name}`}>Disconnect</summary>
-          <form action="/settings/disconnect" method="post">
-            <input type="hidden" name="id" value={id} />
-            <strong>
-              Disconnect <bdi>{name}</bdi>?
-            </strong>
-            <p>{effect} Local data and your Space won’t be erased.</p>
-            <Actions label="Confirm disconnect" />
-          </form>
+        <details class="device-more" name={`edit-${id}`}>
+          <summary title="Device options" aria-label={`More options for ${name}`}>
+            <Icon icon="more" />
+          </summary>
+          <details class="af-disconnect">
+            <summary aria-label={`Disconnect ${name}`}>
+              <Icon icon="disconnect" />
+              Disconnect…
+            </summary>
+            <form action="/settings/disconnect" method="post">
+              <input type="hidden" name="id" value={id} />
+              <strong>
+                Disconnect <bdi>{name}</bdi>?
+              </strong>
+              <p>{effect} Local data and your Space won’t be erased.</p>
+              <Actions label="Disconnect" />
+            </form>
+          </details>
         </details>
       </div>
     </section>
@@ -89,7 +138,7 @@ export function Devices({ devices, linked }: { devices: Device[]; linked: boolea
         <h2>Devices · {devices.length}</h2>
         {linked ? (
           <a class="af-small" href="/pair">
-            Pair a mobile device
+            <Icon icon="pair" /> Pair a phone
           </a>
         ) : (
           <a class="af-small" href="/setup">
@@ -98,9 +147,9 @@ export function Devices({ devices, linked }: { devices: Device[]; linked: boolea
         )}
       </div>
       {devices.length ? (
-        <div class="device-grid">
+        <div class="device-list">
           {devices.map((device) => (
-            <DeviceCard device={device} />
+            <DeviceRow device={device} />
           ))}
         </div>
       ) : (
