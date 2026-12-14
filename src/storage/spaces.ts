@@ -1,5 +1,5 @@
 import { check, hash, random } from '../core/shared.ts'
-import { object, decode, type Snapshot } from './snapshot.ts'
+import { object, type Snapshot } from './snapshot.ts'
 import { encode, remember, restore, profileBytes, manifestBytes } from './manifest.ts'
 import type { Call } from './remote.ts'
 export { remote } from './remote.ts'
@@ -16,11 +16,13 @@ export function ref(did: string) {
 export async function personal(call: Call, did: string, create = false) {
   const space = ref(did)
   let result = await call('getSpace', { space }, 'SpaceNotFound')
-  if (!result && create) {
+  const created = !result && create
+  if (created) {
     await call('createSpace', { spaceType: type, skey: 'firefox', policy: { $type: policy } })
     result = await call('getSpace', { space })
   }
   check(result?.space === space && result.policy?.$type === policy, 403)
+  return created
 }
 
 function write(op: string, rkey: string, value?: object) {
@@ -40,70 +42,24 @@ export async function readSnapshot(
   const head = await get(key)
   // Every first publish creates its guard in the same transaction. Losing
   // just the head must not make an established account look brand new.
-  if (!head) check(!(await get(`${key}-1`)), 503)
-  const version = head?.version ?? 0
-  const count = head?.count ?? 0
   const prefix = `chunk-${key.slice(5)}-`
-  if (head?.format === 2) {
-    check(
-      Number.isSafeInteger(version) &&
-        version > 0 &&
-        typeof head.prefix === 'string' &&
-        /^[a-f0-9]{64}$/.test(head.prefix) &&
-        head.count === undefined,
-      503,
-    )
-    const snapshot = await restore(
-      head.manifest,
-      head.digest,
-      (ref) => get(prefix + ref),
-      namespace,
-    )
-    return { head, version, prefix, ...snapshot, legacy: [] as string[] }
+  if (!head) {
+    check(!(await get(`${key}-1`)), 503)
+    const state: Snapshot = { modified: 0, collections: {} }
+    return { head, version: 0, prefix, state, refs: new Map<string, string>(), bytes: 0 }
   }
+  const { version } = head
   check(
-    !head ||
-      (head.format === undefined &&
-        head.manifest === undefined &&
-        Number.isSafeInteger(version) &&
-        version > 0 &&
-        Number.isInteger(count) &&
-        count > 0 &&
-        count <= 80 &&
-        typeof head.prefix === 'string' &&
-        /^[a-f0-9]{64}$/.test(head.prefix) &&
-        typeof head.digest === 'string' &&
-        /^[\w-]{43}$/.test(head.digest)),
+    head.format === 2 &&
+      Number.isSafeInteger(version) &&
+      version > 0 &&
+      typeof head.prefix === 'string' &&
+      /^[a-f0-9]{64}$/.test(head.prefix) &&
+      head.count === undefined,
     503,
   )
-  let state: Snapshot = { modified: 0, collections: {} }
-  const legacy: string[] = []
-  if (head) {
-    let data = ''
-    for (let i = 0; i < count; i++) {
-      const rkey = `${head.prefix}-${i}`
-      legacy.push(rkey)
-      const part = await get(rkey)
-      check(
-        typeof part?.content === 'string' &&
-          part.content.length > 0 &&
-          part.content.length <= 64000,
-        503,
-      )
-      data += part.content
-    }
-    check(hash(data) === head.digest, 503)
-    state = decode(data)
-  }
-  return {
-    head,
-    state,
-    version,
-    prefix,
-    legacy,
-    refs: new Map<string, string>(),
-    bytes: head ? undefined : 0,
-  }
+  const snapshot = await restore(head.manifest, head.digest, (ref) => get(prefix + ref), namespace)
+  return { head, version, prefix, ...snapshot }
 }
 
 // Large snapshots stage unreferenced chunks before atomically replacing the
@@ -119,11 +75,7 @@ export async function open(call: Call, did: string, kid: string) {
     return record.value
   }
   const namespace = `${repo.space}/${key}/`
-  const { head, state, version, prefix, legacy, refs, bytes } = await readSnapshot(
-    get,
-    key,
-    namespace,
-  )
+  const { head, state, version, prefix, refs, bytes } = await readSnapshot(get, key, namespace)
   const usage = {
     bytes,
     limit: profileBytes,
@@ -144,7 +96,7 @@ export async function open(call: Call, did: string, kid: string) {
   async function commit() {
     check(Number.isSafeInteger(version + 1), 503)
     const { data, added, live, bytes } = encode(state, refs)
-    const retired = [...legacy]
+    const retired: string[] = []
     for (const [digest, ref] of refs) if (!live.has(digest)) retired.push(prefix + ref)
     const chunks = Array.from(added, ([ref, content]) => write('create', prefix + ref, { content }))
     const next = {

@@ -37,7 +37,7 @@ export function finishLogin(context: Context, getRemote: typeof remote) {
     const old = checkLink(db, did, origin, kid, proof)
     const active = await locked('sync:' + did, async () => {
       const call = await getRemote(context.oauth, did)
-      await verifyGeneration(call, did, kid, proof, !!old, backup)
+      await verifyGeneration(call, did, kid, proof, backup)
       // Also check retries where the generation was already committed.
       if (backup) await confirmBackup(call, did, backup)
       return old ?? createLink(db, did, origin, kid, proof)

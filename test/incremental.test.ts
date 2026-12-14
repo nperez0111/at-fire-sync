@@ -77,30 +77,39 @@ test('large profiles: warm reads fetch just the head; edits reuse immutable chun
   assert.ok([...records.keys()].every((k) => k.startsWith(key)))
 })
 
-test('legacy migration is atomic and a lost publish response is reconciled', async () => {
-  const { load, call, key, records, cold } = fixture()
-  const state = profile(0)
-  const content = Buffer.from(JSON.stringify(state)).toString('base64')
+test('unsupported heads fail before fetching chunks or writing', async () => {
+  const { load, key, records, reads, writes } = fixture()
+  const content = Buffer.from(JSON.stringify(profile(0))).toString('base64')
   const prefix = random()
   records.set(key, { prefix, count: 1, version: 4, digest: hash(content) })
   records.set(prefix + '-0', { content })
+  await assert.rejects(load(), { status: 503 })
+  assert.deepEqual(reads, [key])
+  assert.deepEqual(writes, [])
+})
+
+test('manifest publication is atomic and a lost publish response is reconciled', async () => {
+  const { load, call, key, records, cold } = fixture()
+  const first = await load()
+  Object.assign(first.state, profile(0))
+  await first.commit()
   const failed = await load(async (op, args) => {
     if (op === 'applyWrites') throw new Failure(503)
     return call(op, args)
   })
-  assert.deepEqual(failed.state, state)
+  failed.state.collections[':tabs'].items[':a'].payload = 'new'
   await assert.rejects(failed.commit(), { status: 503 })
-  assert.deepEqual(await cold(), state)
+  assert.deepEqual(await cold(), first.state)
   const retry = await load(async (op, args) => {
     const result = await call(op, args)
     if (op === 'applyWrites') throw new Failure(503)
     return result
   })
+  Object.assign(retry.state, failed.state)
   await retry.commit()
-  assert.equal(records.get(key).version, 5)
+  assert.equal(records.get(key).version, 2)
   assert.equal(records.get(key).format, 2)
-  assert.equal(records.has(prefix + '-0'), false)
-  assert.deepEqual(await cold(), state)
+  assert.deepEqual(await cold(), failed.state)
 })
 
 test('interrupted staging cleans only its own keys and competing publishes stay fenced', async () => {

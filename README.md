@@ -104,7 +104,7 @@ sign out in Firefox and reset the custom account setting.
   the whole profile, but only uploads changed chunks and publishes a new manifest
   under a revision guard. Retired chunks are reclaimed after or during publication.
   Interrupted uploads can leave orphans. Revision guards remain to reject stale writers.
-  Legacy snapshots migrate on their next write; **older servers cannot read the new format**.
+  Only format 2 snapshots with a collection manifest are supported.
 - **Dashboard:** `/settings` shows the latest successful storage request per device,
   visible payload bytes, record counts, errors and a local saved-key check. These
   measurements exclude expired records, chunk encoding and provider overhead.
@@ -150,8 +150,9 @@ See [operations](docs/operations.md) for encrypted backups, restore drills and r
 To **move to another operator**, first verify your saved key in Settings and back
 up your browser profile. Stop syncing to the old instance, revoke its AT access
 and configure a fresh profile with the new origin. Use the same DID, Space type
-and saved key. The server checks a Space-bound digest before linking, or checks
-the original key’s snapshot for older Spaces. Sign devices in again; local grants,
+and saved key. The server verifies the generation marker before linking. If the
+Sync collection contains records but no marker, sign-in stops without changing
+those records. Sign devices in again; local grants,
 device names and pending commands don’t migrate. Verify a bookmark before removing
 your original profile. Losing the key is different from losing the server:
 the Space cannot recover that key.

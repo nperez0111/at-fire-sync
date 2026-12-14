@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Failure, hash, Store } from '../src/core/shared.ts'
-import { createLink } from '../src/firefox/link.ts'
 import { verifyGeneration } from '../src/storage/recovery.ts'
 import type { Call } from '../src/storage/remote.ts'
 import { open } from '../src/storage/spaces.ts'
@@ -97,37 +96,33 @@ test('a missing committed head never appears empty, even with a valid marker', a
   await assert.rejects(instance(call).login(), { status: 503 })
 })
 
-test('only an existing verified link may recover orphan-only legacy uploads', async () => {
-  const { call, records } = provider(true)
-  records.set('a'.repeat(64) + '-0', { value: { content: 'YQ==' } })
-  await assert.rejects(instance(call).login(), { status: 409 })
-  const old = instance(call)
-  createLink(old.db, did, old.origin, kid, proof)
-  await old.login()
-  assert.ok(records.has('generation'))
+test('neither a matching snapshot nor a local link can replace a missing marker', async () => {
+  for (const snapshot of [true, false]) {
+    const { call, records } = provider()
+    const local = instance(call)
+    await local.login()
+    if (snapshot) await (await open(call, did, kid)).commit()
+    else records.set('a'.repeat(64) + '-0', { value: { content: 'YQ==' } })
+    records.delete('generation')
+    const before = new Map(records)
+    const fresh = instance(call)
+    await assert.rejects(fresh.login(other), { status: 409 })
+    await assert.rejects(fresh.login(), { status: 409 })
+    await assert.rejects(local.login(), { status: 409 })
+    assert.equal(fresh.link(), undefined)
+    assert.deepEqual(records, before)
+  }
 })
 
-test('legacy snapshot requires the matching fingerprint before migration', async () => {
-  const { call, records } = provider(true)
-  const snapshot = await open(call, did, kid)
-  await snapshot.commit()
-  const before = new Map(records)
-  const fresh = instance(call)
-  await assert.rejects(fresh.login(other), { status: 409 })
-  assert.deepEqual(records, before)
-  await fresh.login()
-  assert.equal(records.size, before.size + 1)
-  await assert.rejects(instance(call).login(kid, hash('wrong')), { status: 409 })
-})
-
-test('legacy local credentials survive migration and lost write acknowledgement', async () => {
+test('first login reconciles a lost marker response in an empty Space', async () => {
   const { call } = provider(true)
   const local = instance(async (op, data, missing) => {
     const response = await call(op, data, missing)
     if (op === 'applyWrites') throw new Failure(503)
     return response
   })
-  const old = createLink(local.db, did, local.origin, kid, proof)
+  await local.login()
+  const old = local.link()
   await assert.rejects(local.login(other), { status: 409 })
   await local.login()
   assert.deepEqual(local.link(), old)

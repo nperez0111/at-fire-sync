@@ -39,11 +39,6 @@ export function parse(data: string) {
     check(false, 503)
   }
 }
-export function decode(data: string): Snapshot {
-  const raw = Buffer.from(data, 'base64')
-  check(raw.toString('base64') === data, 503)
-  return validate(parse(raw.toString()))
-}
 export function validate(state: Snapshot) {
   check(
     object(state, ['modified', 'collections']) &&

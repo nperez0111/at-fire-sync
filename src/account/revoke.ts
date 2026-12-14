@@ -1,7 +1,7 @@
 import { hash, now, type Store } from '../core/shared.ts'
 import { profile } from '../firefox/identity.ts'
 
-// Grant values can be encrypted and legacy grants may have no device index.
+// Grant values can be encrypted, so check ownership through the store.
 // Remove the roots as well as their indirect tokens in one local transaction.
 export function revokeAccount(db: Store, did: string, pending: boolean) {
   db.db.exec('BEGIN IMMEDIATE')

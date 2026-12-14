@@ -279,13 +279,23 @@ test('malformed claims, invalid link secrets and unbound credentials are rejecte
 })
 
 test('invalid Space heads, oversized chunks and corrupt snapshots fail before writes', async () => {
-  const content = Buffer.from('{"modified":1,"collections":{"__proto__":{}}}').toString('base64')
-  const head = { prefix: random(), version: 1, count: 1, digest: hash(content) }
+  const content = Buffer.from('{}').toString('base64')
+  const oversized = Buffer.from('{}'.padEnd(48001)).toString('base64')
+  const corrupt = Buffer.from('{"__proto__":{}}').toString('base64')
+  function head(chunk: string) {
+    const chunks = [hash(chunk) + '-' + random().slice(0, 22)]
+    const manifest = JSON.stringify({
+      modified: 1,
+      collections: { ':tabs': { modified: 1, chunks } },
+    })
+    return { format: 2, prefix: random(), version: 1, manifest, digest: hash(manifest) }
+  }
   for (const [value, chunk] of [
     [{}, content],
-    [head, content],
-    [head, 'a'.repeat(64001)],
-    [{ ...head, prefix: '../other' }, content],
+    [head(corrupt), corrupt],
+    [head(oversized), oversized],
+    [{ ...head(content), prefix: '../other' }, content],
+    [{ ...head(content), count: 1 }, content],
   ] as const) {
     const call = async (op: string, args: Record<string, unknown>) => {
       if (op === 'getSpace')

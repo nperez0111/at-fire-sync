@@ -4,7 +4,6 @@ import { login } from '../ui/site.tsx'
 import { dashboard } from '../ui/settings.tsx'
 import type { Device } from '../ui/devices.tsx'
 import { deviceGrant, removeDevice, managedDevices } from './registry.ts'
-export { removeDevice, deviceGrant } from './registry.ts'
 
 export async function displayName({ db, oauth }: Context, did: string) {
   const key = 'display:' + did
@@ -36,8 +35,7 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
   if (change) db.del(noticeKey)
   const devices = Object.entries<Pick<Device, 'name' | 'type' | 'pending'>>(managedDevices(db, did))
     .map(([id, { name, type, pending }]) => {
-      // Avoid scanning unrelated accounts' legacy grants on a page view.
-      const key = db.get('device-grant:' + did + ':' + id)
+      const key = deviceGrant(db, did, id)
       const grant = key && db.get(key)
       const owned = grant?.did === did
       return {
@@ -118,7 +116,6 @@ export function disconnectDevice(context: Context) {
   const grant = key && db.get(key)
   if (key && grant?.did === did) {
     if (grant.sessionId) db.del('ios-session:' + grant.sessionId)
-    db.del('activity:' + key)
     db.del(key)
   }
   removeDevice(db, did, id)

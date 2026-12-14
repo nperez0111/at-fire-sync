@@ -52,8 +52,8 @@ These are test Space measurements, not provider latency or quota estimates.
   deletion timestamps and atomic batch visibility.
 - Reclaim abandoned uploads without racing other writers. Preserve revision
   guards and test interrupted cleanup and delayed commit responses.
-- Test upgrades on a copy of a real Space and build a safe export path for
-  older readers. After migration, rolling back just the image is unsafe.
+- Test upgrades on a copy of a real Space and verify that unsupported snapshot
+  formats and missing generation markers never trigger replacement writes.
 
 ## Compatibility and recovery
 

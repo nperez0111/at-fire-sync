@@ -183,7 +183,6 @@ test('settings isolates accounts, escapes names and disconnects only the selecte
   await request('GET /settings/clients')
   assert.match(html, /&lt;img src=x&gt;/)
   assert.ok(!html.includes('<img src=x>'))
-  db.del('device-grant:' + did + ':' + phone.id)
   await request('POST /settings/disconnect')
   assert.throws(() => verify(first), { status: 401 })
   assert.equal(verify(second).key, second.key)
