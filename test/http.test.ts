@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { test, expect } from 'vitest'
 import { testApp } from './app.ts'
 import { oauthClient } from '../src/oauth/client.ts'
-import { scope } from '../src/storage/spaces.ts'
+import { scope } from '../src/space/personal.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
 

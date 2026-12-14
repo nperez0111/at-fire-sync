@@ -8,7 +8,7 @@ import { hash } from '../src/core/crypto.ts'
 import { html } from '../src/http/render.ts'
 import { Store } from '../src/core/store.ts'
 import { login } from '../src/ui/site.tsx'
-import { open } from '../src/storage/spaces.ts'
+import { open } from '../src/space/publish.ts'
 import type { Link } from '../src/firefox/link.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'

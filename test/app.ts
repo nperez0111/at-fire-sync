@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { H3 } from 'h3'
-import { remote, scope } from '../src/storage/spaces.ts'
+import { remote } from '../src/space/remote.ts'
+import { scope } from '../src/space/personal.ts'
 import type { Service } from '../src/app/service.ts'
 import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'

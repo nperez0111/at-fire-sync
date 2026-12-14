@@ -1,5 +1,5 @@
 import { check, Failure } from '../core/validation.ts'
-import { type Context } from '../http/context.ts'
+import type { NodeOAuthClient } from '@atproto/oauth-client-node'
 
 export type Call = (op: string, data: Record<string, unknown>, missing?: string) => Promise<any>
 export class ProviderFailure extends Failure {
@@ -26,7 +26,7 @@ async function deadline<T>(run: (signal: AbortSignal) => Promise<T>, budget = 15
     clearTimeout(timer!)
   }
 }
-export async function remote(oauth: Context['oauth'], did: string): Promise<Call> {
+export async function remote(oauth: Pick<NodeOAuthClient, 'restore'>, did: string): Promise<Call> {
   const end = Date.now() + 45000
   const session = await deadline(() => oauth.restore(did))
   check(session.did === did, 403)

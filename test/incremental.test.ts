@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
-import { open, readSnapshot, type Snapshot } from '../src/storage/spaces.ts'
+import { open, readSnapshot } from '../src/space/publish.ts'
+import { type Snapshot } from '../src/space/snapshot.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 function fixture() {

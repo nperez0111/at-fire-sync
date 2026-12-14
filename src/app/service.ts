@@ -1,7 +1,8 @@
 import { Store } from '../core/store.ts'
 import { https } from '../core/validation.ts'
 import { oauthClient } from '../oauth/client.ts'
-import { scope, remote } from '../storage/spaces.ts'
+import { scope } from '../space/personal.ts'
+import { remote } from '../space/remote.ts'
 import { dashboard } from '../ui/settings.tsx'
 import { render } from '../http/render.ts'
 

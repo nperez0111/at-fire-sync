@@ -1,5 +1,5 @@
 import { check } from '../core/validation.ts'
-import { limits } from './limits.ts'
+export const maxPayloadBytes = 262144
 
 export type Item = {
   id: string
@@ -64,7 +64,7 @@ export function validate(state: Snapshot) {
           timestamp(row.modified) &&
           row.modified <= col.modified &&
           typeof row.payload === 'string' &&
-          Buffer.byteLength(row.payload) <= limits.max_record_payload_bytes &&
+          Buffer.byteLength(row.payload) <= maxPayloadBytes &&
           (row.sortindex === undefined ||
             (Number.isInteger(row.sortindex) && Math.abs(row.sortindex) <= 999999999)) &&
           (row.expires === undefined || timestamp(row.expires)),

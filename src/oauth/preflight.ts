@@ -1,8 +1,8 @@
 import { Failure } from '../core/validation.ts'
 import { lookupHandle } from '../account/handle.ts'
 import type { Service } from '../app/service.ts'
-import { ProviderFailure } from '../storage/remote.ts'
-import { scope } from '../storage/spaces.ts'
+import { ProviderFailure } from '../space/remote.ts'
+import { scope } from '../space/personal.ts'
 
 type Session = Awaited<ReturnType<Service['oauth']['callback']>>['session']
 const requested = new URL(scope.split(' ')[1])

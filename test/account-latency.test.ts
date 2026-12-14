@@ -5,7 +5,7 @@ import type { Service } from '../src/app/service.ts'
 import { grantStore } from '../src/oauth/client.ts'
 import { markChecked, recentlyChecked } from '../src/oauth/checks.ts'
 import { now } from '../src/core/time.ts'
-import { scope } from '../src/storage/spaces.ts'
+import { scope } from '../src/space/personal.ts'
 import { browserCookie, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'

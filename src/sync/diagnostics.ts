@@ -3,9 +3,10 @@ import { markChecked } from '../oauth/checks.ts'
 import { Failure } from '../core/validation.ts'
 import { now } from '../core/time.ts'
 import { type Context } from '../http/context.ts'
-import { ProviderFailure, type Call, type remote } from './remote.ts'
-import { open, type Snapshot } from './spaces.ts'
-import type { SyncStore } from './snapshot.ts'
+import { ProviderFailure, type Call, type remote } from '../space/remote.ts'
+import { open } from '../space/publish.ts'
+import { type Snapshot } from '../space/snapshot.ts'
+import type { SyncStore } from '../space/snapshot.ts'
 import { isVisible } from './records.ts'
 
 function summary(state: Snapshot, time: number) {

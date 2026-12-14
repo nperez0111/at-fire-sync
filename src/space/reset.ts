@@ -1,6 +1,6 @@
 import { check } from '../core/validation.ts'
 import type { Call } from './remote.ts'
-import { collection, personal, ref } from './spaces.ts'
+import { collection, personal, ref } from './personal.ts'
 
 // Inventory before mutating: cursors need not survive deletes. Keep the generation
 // marker until the final transaction, so an interrupted reset isn't a new Space.

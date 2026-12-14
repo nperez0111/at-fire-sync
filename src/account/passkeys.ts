@@ -3,10 +3,10 @@ import { hash } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
 import { checkLink } from '../firefox/link.ts'
 import type { RequestContext } from '../http/context.ts'
-import { verifyGeneration } from './recovery.ts'
-import type { Call } from './remote.ts'
-import { object } from './snapshot.ts'
-import { collection, personal, ref } from './spaces.ts'
+import { verifyGeneration } from '../space/generation.ts'
+import type { Call } from '../space/remote.ts'
+import { object } from '../space/snapshot.ts'
+import { collection, personal, ref } from '../space/personal.ts'
 
 function encoded(value: unknown, min: number, max = min) {
   if (typeof value !== 'string' || value.length > Math.ceil((max * 4) / 3)) return false

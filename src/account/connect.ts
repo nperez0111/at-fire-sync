@@ -10,7 +10,7 @@ import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { connectAccount } from '../ui/connect.tsx'
 import { syncUsername } from './handle.ts'
-import { verifyGeneration } from '../storage/recovery.ts'
+import { verifyGeneration } from '../space/generation.ts'
 
 function authenticated({ did, req, origin }: Context) {
   check(did && req.headers.origin === origin, 403)

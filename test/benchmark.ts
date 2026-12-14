@@ -1,7 +1,7 @@
 // Deterministic opaque records. Measures JSON bodies, not HTTP/TLS overhead.
 import { hash } from '../src/core/crypto.ts'
-import { open } from '../src/storage/spaces.ts'
-import type { Call } from '../src/storage/remote.ts'
+import { open } from '../src/space/publish.ts'
+import type { Call } from '../src/space/remote.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const records = new Map<string, unknown>()

@@ -6,7 +6,7 @@ import type { RequestContext } from '../http/context.ts'
 import { render } from '../http/render.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
 import { redirectWithCookie, session } from './browser.ts'
-import { planReset } from '../storage/reset.ts'
+import { planReset } from '../space/reset.ts'
 import { resetPage } from '../ui/reset.tsx'
 import { revokeAccount } from './revoke.ts'
 

@@ -1,7 +1,7 @@
 import { check } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { output, size } from './records.ts'
-import type { Collection, Item, Snapshot } from './snapshot.ts'
+import type { Collection, Item, Snapshot } from '../space/snapshot.ts'
 
 export function preconditions({ res, req }: Context, ts: number) {
   const since = req.headers['x-if-modified-since'],
