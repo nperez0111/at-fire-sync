@@ -1,22 +1,16 @@
-@font-face {
-  font-family: Space;
-  src: url(/space.ttf) format('truetype');
-  font-display: swap;
-  font-weight: 700;
-}
 :root {
-  color-scheme: light dark;
-  --ink: light-dark(#112f30, #edf7f0);
-  --muted: light-dark(#415857, #b6ceca);
-  --teal: light-dark(#006b63, #73deca);
-  --line: light-dark(#cbd6cc, #355451);
-  --paper: light-dark(#faf9f2, #0d1e20);
-  --panel: light-dark(#fffef9, #152b2d);
-  --soft: light-dark(#e6eee6, #223e3e);
-  --field: light-dark(#fff, #0c2022);
-  --border: light-dark(#627f7b, #80a39f);
-  --inverse: light-dark(#fff, #092424);
-  --focus: light-dark(#b8421d, #ff936e);
+  color-scheme: dark;
+  --ink: light-dark(#272741, #f6f7ff);
+  --muted: light-dark(#515571, #c1c6d9);
+  --accent: light-dark(#3459c9, #adbfff);
+  --line: light-dark(#dce1f0, #323e64);
+  --paper: light-dark(#fff, #101733);
+  --panel: light-dark(#f8f9ff, #182345);
+  --soft: light-dark(#edf1ff, #26365f);
+  --field: light-dark(#fff, #0e1632);
+  --border: light-dark(#7580a5, #8997bd);
+  --inverse: light-dark(#fff, #101733);
+  --focus: light-dark(#af381b, #ff985c);
   --error: light-dark(#983a20, #ffab90);
   color: var(--ink);
   background: var(--paper);
@@ -27,8 +21,8 @@
 :root[data-theme='light'] {
   color-scheme: light;
 }
-:root[data-theme='dark'] {
-  color-scheme: dark;
+:root[data-theme='system'] {
+  color-scheme: light dark;
 }
 * {
   box-sizing: border-box;
@@ -49,7 +43,7 @@ main {
   flex: 1;
 }
 a {
-  color: var(--teal);
+  color: var(--accent);
   text-underline-offset: 0.2em;
 }
 :focus-visible {
@@ -67,13 +61,12 @@ a {
   top: 0;
 }
 .wrap {
-  width: min(87%, 1216px);
+  width: min(90%, 1062px);
   margin-inline: auto;
 }
 .mast,
 .brand,
 .mast nav,
-.actions,
 .pill,
 .foot,
 .ribbon,
@@ -91,28 +84,25 @@ a {
   padding-block: 26px;
 }
 .mast a,
-.foot a,
-.actions a {
+.foot a {
   color: inherit;
   text-decoration: none;
 }
 .brand {
   gap: 10px;
   font:
-    700 26px/1 Space,
+    750 21px/1 system-ui,
     sans-serif;
-  letter-spacing: -1.3px;
+  letter-spacing: -0.7px;
   white-space: nowrap;
 }
 .mast nav {
-  gap: 38px;
-  font-size: 15px;
-  font-weight: 600;
+  gap: 34px;
+  font-size: 17px;
 }
 .mast nav a:hover,
-.foot a:hover,
-.actions .under:hover {
-  color: var(--teal);
+.foot a:hover {
+  color: var(--accent);
   text-decoration: underline;
 }
 .pill {
@@ -129,62 +119,73 @@ a {
   font-size: 1.4em;
   line-height: 0.9;
 }
-.mast nav .pill:hover,
-.pill.primary:hover {
-  background: var(--ink);
-  color: var(--inverse);
-  text-decoration: none;
-}
 .hero {
-  display: grid;
-  grid-template-columns: 48% 52%;
-  align-items: center;
-  padding: clamp(34px, 4vw, 70px) 0 clamp(56px, 6vw, 92px);
+  text-align: center;
+  padding-top: clamp(35px, 6vh, 80px);
+  overflow: hidden;
 }
 .scene {
-  width: 105%;
+  width: min(100%, 840px);
   height: auto;
   display: block;
-  margin-left: -2%;
+  margin: auto;
+}
+.platforms {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  margin: 22px 0 18px;
+}
+.platforms a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.platforms a:hover {
+  text-decoration: underline;
+}
+.platforms [aria-current] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.platforms svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .eyebrow {
   gap: 10px;
   text-transform: uppercase;
   letter-spacing: 0.13em;
   font:
-    700 13px/1.4 Space,
+    700 13px/1.4 system-ui,
     sans-serif;
-  color: var(--teal);
-}
-.eyebrow i {
-  width: 9px;
-  height: 9px;
-  background: #ff7148;
-  border-radius: 100%;
-}
-.eyebrow b {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  border: 1px solid #96bdb3;
-  padding: 2px 8px;
-  border-radius: 20px;
+  color: var(--accent);
 }
 h1,
 h2,
 h3 {
-  font-family: Space, sans-serif;
+  font-family: system-ui, sans-serif;
   line-height: 1.08;
   letter-spacing: -0.05em;
 }
 .hero h1 {
-  font-size: clamp(58px, 7vw, 98px);
-  margin: 24px 0;
-  line-height: 1;
-  letter-spacing: -0.07em;
+  font-size: clamp(44px, 5.1vw, 76px);
+  letter-spacing: -0.055em;
+  line-height: 1.04;
+  font-weight: 580;
 }
 .hero em {
   font-style: normal;
-  color: var(--teal);
+  color: var(--focus);
 }
 .copy p,
 .guide p,
@@ -193,32 +194,30 @@ h3 {
   color: var(--muted);
 }
 .copy p {
-  font-size: clamp(18px, 1.5vw, 21px);
-  max-width: 24em;
-  line-height: 1.55;
-}
-.actions {
-  margin-top: 34px;
-  gap: 32px;
+  font-size: clamp(18px, 1.8vw, 23px);
+  line-height: 1.48;
+  max-width: 600px;
+  margin: 22px auto;
+  text-wrap: balance;
 }
 .pill.primary {
-  background: var(--teal);
-  border-color: transparent;
-  color: var(--inverse);
+  background: #ff985c;
+  border: 0;
+  color: #101733;
   font-size: 17px;
-  padding: 16px 27px;
-  gap: 22px;
+  padding: 15px 26px;
+  text-decoration: none;
+  gap: 17px;
 }
-.actions .under {
-  font-weight: 600;
-  font-size: 16px;
-  border-bottom: 1px solid currentColor;
+.pill.primary:hover {
+  background: #ffb484;
+  color: #101733;
 }
 .ribbon {
   padding: 30px 6%;
   border-block: 1px solid var(--line);
   font:
-    700 19px/1.3 Space,
+    700 19px/1.3 system-ui,
     sans-serif;
   letter-spacing: -0.03em;
 }
@@ -228,7 +227,7 @@ h3 {
 .ribbon svg {
   width: 26px;
   height: 26px;
-  stroke: var(--teal);
+  stroke: var(--accent);
   stroke-width: 1.7;
   fill: none;
   stroke-linecap: round;
@@ -252,10 +251,10 @@ h3 {
 .steps b {
   display: inline-block;
   font:
-    700 18px Space,
+    700 18px system-ui,
     sans-serif;
-  color: var(--teal);
-  border-bottom: 3px solid #ff7148;
+  color: var(--accent);
+  border-bottom: 3px solid #ff985c;
 }
 .steps h3 {
   margin: 22px 0 14px;
@@ -280,7 +279,7 @@ h3 {
   align-items: center;
   gap: 1em;
   font:
-    700 21px/1.4 Space,
+    700 21px/1.4 system-ui,
     sans-serif;
   letter-spacing: -0.03em;
   cursor: pointer;
@@ -290,7 +289,7 @@ h3 {
 }
 .questions summary:after {
   content: '+';
-  color: var(--teal);
+  color: var(--accent);
   font-size: 26px;
 }
 .questions [open] summary:after {
@@ -325,7 +324,7 @@ h3 {
   cursor: pointer;
 }
 .theme select:hover {
-  border-color: var(--teal);
+  border-color: var(--accent);
   background-color: var(--soft);
 }
 ::placeholder {
@@ -369,8 +368,8 @@ h3 {
 }
 .sheet #add-passkey,
 .sheet #test-passkey {
-  background: #89ebd4;
-  color: #102124;
+  background: #ff985c;
+  color: #101733;
   font-weight: 600;
 }
 .sheet button[hidden] {
@@ -391,14 +390,8 @@ h3 {
   .wrap {
     width: 90%;
   }
-  .hero h1 {
-    font-size: 7vw;
-  }
   .ribbon {
     padding-inline: 2%;
-  }
-  .actions {
-    gap: 18px;
   }
   .pill.primary {
     padding: 14px 20px;
@@ -410,43 +403,36 @@ h3 {
     padding-block: 18px;
   }
   .brand {
-    font-size: 21px;
     gap: 6px;
   }
   .brand img {
     width: 32px;
     height: 32px;
   }
-  .mast nav a:not(.pill) {
+  .mast nav {
+    font-size: 15px;
+    gap: 15px;
+  }
+  .mast nav a:first-child {
     display: none;
   }
-  .mast .pill {
-    font-size: 14px;
-    padding: 9px 14px;
-    gap: 8px;
-  }
-  .hero {
-    display: flex;
-    flex-direction: column;
-    align-items: start;
-    padding: 40px 0 26px;
-  }
-  .hero h1 {
-    font-size: clamp(44px, 13.4vw, 80px);
-    margin: 18px 0;
+  .brand {
+    font-size: 18px;
   }
   .scene {
-    width: 96%;
-    margin: 26px auto 0;
-    max-width: 460px;
+    width: 112%;
+    max-width: 620px;
+    margin: 24px 0 0;
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
   }
-  .actions {
-    margin-top: 25px;
-    flex-wrap: wrap;
-    gap: 22px;
-  }
-  .actions .under {
+  .platforms {
     font-size: 15px;
+    gap: 16px;
+  }
+  .platforms a {
+    gap: 4px;
   }
   .ribbon {
     display: grid;
@@ -487,5 +473,27 @@ h3 {
   }
   .foot .brand {
     margin-right: auto;
+  }
+}
+@media (max-width: 480px) {
+  .hero h1 {
+    font-size: min(11vw, 44px);
+  }
+  .brand {
+    gap: 4px;
+    font-size: 16px;
+  }
+  .mast nav {
+    gap: 10px;
+    font-size: 14px;
+  }
+  .platforms {
+    gap: 13px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .mast nav a:nth-child(2) {
+    display: none;
   }
 }

@@ -1,7 +1,7 @@
 import { Renderer } from '@takumi-rs/core'
 import { readFile, writeFile } from 'node:fs/promises'
 
-const text = (text, fontSize, color = '#112f30') => ({
+const text = (text, fontSize, color = '#f6f7ff') => ({
   type: 'text',
   text,
   style: { fontSize, color, fontFamily: 'Space Grotesk', fontWeight: 700 },
@@ -13,7 +13,7 @@ const png = await new Renderer().render(
     style: {
       width: 1200,
       height: 630,
-      backgroundColor: '#faf9f2',
+      backgroundColor: '#101733',
       display: 'flex',
       alignItems: 'center',
       paddingLeft: 70,
@@ -21,17 +21,17 @@ const png = await new Renderer().render(
     children: [
       {
         type: 'container',
-        style: { display: 'flex', flexDirection: 'column', width: 550 },
+        style: { display: 'flex', flexDirection: 'column', width: 475 },
         children: [
-          text('AT Fire Sync', 36, '#006b63'),
+          text('AT Fire Sync', 36, '#adbfff'),
           { type: 'container', style: { height: 55 } },
-          text('Your Firefox.', 85),
-          text('Your Space.', 85, '#006b63'),
+          text('One Firefox.', 68),
+          text('In your orbit.', 68, '#ff985c'),
           { type: 'container', style: { height: 35 } },
-          text('Sync on desktop and mobile', 29),
+          text('Sync to your AT Protocol Space', 28),
         ],
       },
-      { type: 'image', src: art, style: { width: 560, height: 473 } },
+      { type: 'image', src: art, style: { width: 600, height: 272 } },
     ],
   },
   {

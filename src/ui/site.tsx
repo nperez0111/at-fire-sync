@@ -7,7 +7,7 @@ export const accountOrigin = () => process.env.ORIGIN || accountDefault
 function Brand() {
   return (
     <>
-      <img width="39" height="39" alt="" src="/mark.svg" />
+      <img width="44" height="44" alt="" src="/mark.svg" />
       AT Fire Sync
     </>
   )
@@ -30,7 +30,7 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width,initial-scale=1" />
       <title>{label}</title>
-      <meta name="color-scheme" content="light dark" />
+      <meta name="color-scheme" content="dark light" />
       <script src="/theme.js"></script>
       <meta name="description" content={description} />
       {path ? (
@@ -48,18 +48,15 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta property="og:image" content={account + '/social.png'} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content="AT Fire Sync. Your Firefox. Your Space." />
+      <meta property="og:image:alt" content="AT Fire Sync. One Firefox. In your orbit." />
       <meta name="twitter:card" content="summary_large_image" />
       <link rel="icon" href="/mark.svg" type="image/svg+xml" />
-      <link rel="preload" href="/space.ttf" as="font" type="font/ttf" crossorigin="anonymous" />
       <link rel="stylesheet" href="/site.css" />
+      <script type="module" src="/setup.js"></script>
       {home ? (
         <link rel="preload" href="/flight.svg" as="image" />
       ) : (
-        <>
-          <link rel="stylesheet" href="/setup.css" />
-          <script type="module" src="/setup.js"></script>
-        </>
+        <link rel="stylesheet" href="/setup.css" />
       )}
     </head>
   )
@@ -72,11 +69,9 @@ function Header({ account }: { account: string }) {
         <Brand />
       </a>
       <nav aria-label="Main">
-        <a href={account + '/#how'}>How it works</a>
-        <a href={account + '/#faq'}>FAQ</a>
-        <a class="pill" href={account + '/setup'}>
-          Set up Firefox <Arrow />
-        </a>
+        <a href={account + '/setup'}>Setup</a>
+        <a href={account + '/privacy'}>Privacy</a>
+        <a href={account + '/settings'}>Account ↗</a>
       </nav>
     </header>
   )
@@ -89,6 +84,7 @@ function Footer({ account }: { account: string }) {
         <Brand />
       </a>
       <small>Independent project. Not affiliated with Mozilla.</small>
+      <a href={account + '/setup'}>Setup</a>
       <a href={account + '/settings'}>Account & devices</a>
       <a href={account + '/privacy'}>Privacy</a>
       <a href={account + '/#faq'}>Help</a>

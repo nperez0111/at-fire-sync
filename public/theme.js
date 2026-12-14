@@ -6,10 +6,10 @@
   function restore() {
     try {
       const saved = localStorage.getItem(key)
-      root.dataset.theme = saved === 'light' || saved === 'dark' ? saved : 'system'
+      root.dataset.theme = saved === 'light' || saved === 'system' ? saved : 'dark'
     } catch {
       // Storage may be blocked. Keep any choice made on this page.
-      root.dataset.theme ??= 'system'
+      root.dataset.theme ??= 'dark'
     }
     const select = document.getElementById('theme')
     if (select) select.value = root.dataset.theme

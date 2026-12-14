@@ -110,34 +110,37 @@ export function Home() {
     <>
       <section class="hero wrap">
         <div class="copy">
-          <div class="eyebrow">
-            <i></i> Firefox for desktop and mobile
-          </div>
           <h1>
-            Your Firefox.
+            One Firefox.
             <br />
-            <em>Your Space.</em>
+            In <em>your</em> orbit.
           </h1>
-          <p>
-            Sync bookmarks, tabs and history across your devices with your AT Protocol account.
-            Store them in your personal Space.
-          </p>
-          <div class="actions">
-            <a class="pill primary" href="/setup">
-              Get started <Arrow />
-            </a>
-            <a class="under" href="#how">
-              How it works
-            </a>
-          </div>
+          <p>Pick up where you left off on any device. Sync to your own AT Protocol Space.</p>
+          <nav class="platforms" aria-label="Choose your device">
+            {[
+              ['profile', 'Desktop', 'M4 17V5h16v12M1 18h22l-2 2H3Z'],
+              ['ios', 'iOS', 'M9 1.5h6q3 0 3 3v15q0 3-3 3H9q-3 0-3-3v-15q0-3 3-3M11 19.5h2'],
+              ['android', 'Android', 'M2 17a10 10 0 0 1 20 0ZM7 8 4 3m13 5 3-5M7 13h.2M17 13h.2'],
+            ].map(([id, name, path]) => (
+              <a href={'/setup#' + id}>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d={path} />
+                </svg>
+                {name}
+              </a>
+            ))}
+          </nav>
+          <a class="pill primary" href="/setup" id="start">
+            <strong>Set up Firefox</strong> <Arrow />
+          </a>
         </div>
         <img
           class="scene"
           src="/flight.svg"
-          width="640"
-          height="540"
+          width="1000"
+          height="454"
           fetchpriority="high"
-          alt="A paper plane glides over a mountain lake at sunset."
+          alt="A fox in a spacesuit floats above Earth between a laptop and phone showing the same bookmark."
         />
       </section>
       <div class="ribbon wrap">

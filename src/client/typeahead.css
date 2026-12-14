@@ -28,7 +28,7 @@ actor-typeahead .suggestion {
   cursor: pointer;
 }
 actor-typeahead .suggestion[aria-selected='true'] {
-  outline-color: var(--teal);
+  outline-color: var(--accent);
 }
 actor-typeahead .img:not([src]) {
   display: none;

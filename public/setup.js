@@ -15,16 +15,36 @@ for (const cancel of document.querySelectorAll('.af-client [data-cancel]')) {
   })
 }
 
+const { userAgent, maxTouchPoints } = navigator
+const ios =
+  /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#profile'
+const start = document.querySelector('#start')
+if (start) {
+  const platforms = document.querySelectorAll('.platforms a')
+  function choose(link) {
+    for (const item of platforms) item.removeAttribute('aria-current')
+    link.setAttribute('aria-current', 'true')
+    start.href = link.href
+    start.querySelector('strong').textContent =
+      'Set up ' + (link.hash === '#profile' ? 'Firefox' : link.textContent)
+  }
+  for (const link of platforms) {
+    if (link.hash === preferred) choose(link)
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      choose(link)
+    })
+  }
+}
+
 const wizard = document.querySelector('.af-setup[data-wizard]')
 if (wizard) {
   const desktop = wizard.querySelector('[data-desktop]')
   const devices = wizard.querySelectorAll('.af-devices a')
   const steps = [...desktop.querySelectorAll('section')]
   const links = wizard.querySelectorAll('nav a')
-  const { userAgent, maxTouchPoints } = navigator
-  const ios =
-    /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
-  const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#profile'
   function showStep(focus) {
     if (focus && location.hash === '#main') return
     const hash = location.hash || preferred

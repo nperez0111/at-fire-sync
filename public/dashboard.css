@@ -74,9 +74,9 @@
 }
 .statistics dd {
   font:
-    bold clamp(1.25rem, 2.6vw, 2rem) Space,
+    bold clamp(1.25rem, 2.6vw, 2rem) system-ui,
     sans-serif;
-  color: var(--teal);
+  color: var(--accent);
   letter-spacing: -0.05em;
 }
 .storage table {
@@ -107,13 +107,13 @@
   margin: 0.25rem 0 0 auto;
   width: 85%;
   height: 0.4rem;
-  accent-color: var(--teal);
+  accent-color: var(--accent);
 }
 .connection strong {
   display: inline-flex;
   align-items: center;
   gap: 0.6rem;
-  color: var(--teal);
+  color: var(--accent);
   margin-top: 1rem;
 }
 .connection strong::before {
@@ -149,7 +149,7 @@
   margin: auto;
 }
 .security dialog::backdrop {
-  background: #041d2099;
+  background: #10173399;
 }
 .security h2,
 .security form,
@@ -198,7 +198,7 @@
 .security #save-passkey:not(.danger),
 .security #reveal-key {
   color: var(--inverse);
-  background: var(--teal);
+  background: var(--accent);
 }
 .security button:not([hidden]):enabled:hover {
   border-color: currentColor;

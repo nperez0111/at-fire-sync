@@ -1,6 +1,6 @@
 .af-setup {
   --af-ink: var(--ink);
-  --af-teal: var(--teal);
+  --af-accent: var(--accent);
   --af-line: var(--line);
   width: min(calc(100% - 2rem), 46rem);
   margin: clamp(2rem, 5vw, 5rem) auto;
@@ -20,7 +20,7 @@
 }
 .af-setup h1,
 .af-setup h2 {
-  font-family: Space, sans-serif;
+  font-family: system-ui, sans-serif;
   line-height: 1.08;
   letter-spacing: -0.045em;
   margin: 0 0 1.25rem;
@@ -37,15 +37,15 @@
 }
 .af-setup .af-kicker {
   font:
-    bold 0.8rem Space,
+    bold 0.8rem system-ui,
     sans-serif;
   letter-spacing: 0.12em;
-  color: var(--af-teal);
+  color: var(--af-accent);
   text-transform: uppercase;
 }
 .af-setup a,
 .af-setup summary {
-  color: var(--af-teal);
+  color: var(--af-accent);
   font-weight: 650;
   text-underline-offset: 0.2em;
 }
@@ -82,7 +82,7 @@
 }
 .af-devices small {
   background: #ffd3ba;
-  color: #112f30;
+  color: #101733;
   border-radius: 1rem;
   padding: 0.1rem 0.5rem;
   font-size: 0.72rem;
@@ -98,14 +98,14 @@
   gap: 0.65rem;
   margin: 1.8rem 0 0;
   font:
-    bold 1.22rem/1.2 Space,
+    bold 1.22rem/1.2 system-ui,
     sans-serif;
 }
 #ios h3::before {
   counter-increment: instruction;
   content: counter(instruction);
-  color: #112f30;
-  background: #ff7148;
+  color: #101733;
+  background: #ff985c;
   border-radius: 50%;
   flex: 0 0 1.8rem;
   text-align: center;
@@ -135,7 +135,7 @@
   padding: 0.15rem 0.85rem;
 }
 .af-settings > :first-child b {
-  background: var(--af-teal);
+  background: var(--af-accent);
   color: var(--inverse);
 }
 .af-settings strong {
@@ -156,7 +156,7 @@
   border-bottom: 3px solid var(--af-line);
   text-decoration: none;
   font:
-    bold 0.95rem Space,
+    bold 0.95rem system-ui,
     sans-serif;
 }
 .af-setup nav span {
@@ -168,12 +168,12 @@
   height: 1.75rem;
 }
 .af-setup nav [aria-current] {
-  border-color: #ff7148;
+  border-color: #ff985c;
   color: var(--af-ink);
 }
 .af-setup nav [aria-current] span {
-  color: #112f30;
-  background: #ff7148;
+  color: #101733;
+  background: #ff985c;
   border-color: transparent;
 }
 .af-setup .af-panel {
@@ -181,7 +181,7 @@
   background: var(--panel);
   border: 1px solid var(--af-line);
   border-radius: 1.4rem;
-  box-shadow: 0 5px 0 #112f3008;
+  box-shadow: 0 5px 0 #10173308;
   outline: none;
 }
 .af-setup .af-panel > :first-child {
@@ -198,7 +198,7 @@
   margin: 1rem 0;
 }
 .af-setup li::marker {
-  color: var(--af-teal);
+  color: var(--af-accent);
   font-weight: bold;
 }
 .af-setup .af-row,
@@ -226,7 +226,7 @@
   font-size: 0.95rem;
   padding: 0.75rem 1rem;
   background: var(--paper);
-  border-left: 3px solid #ff7148;
+  border-left: 3px solid #ff985c;
   margin: 1.4rem 0;
 }
 .af-setup output {
@@ -236,7 +236,7 @@
   color: inherit;
 }
 .af-setup output[data-success] {
-  color: var(--af-teal);
+  color: var(--af-accent);
   border-color: currentColor;
 }
 .af-setup label {
@@ -269,7 +269,7 @@
   width: 1.25rem;
   height: 1.25rem;
   margin: 0;
-  accent-color: var(--af-teal);
+  accent-color: var(--af-accent);
 }
 .af-setup .af-small,
 .af-setup .af-action {
@@ -277,7 +277,7 @@
   align-items: center;
   justify-content: center;
   font:
-    bold 1rem/1.3 Space,
+    bold 1rem/1.3 system-ui,
     sans-serif;
   cursor: pointer;
   border: 1px solid transparent;
@@ -286,7 +286,7 @@
   text-decoration: none;
   text-align: center;
   color: var(--inverse);
-  background: var(--af-teal);
+  background: var(--af-accent);
   max-width: 100%;
 }
 .af-setup .af-action:only-child {
@@ -294,7 +294,7 @@
 }
 .af-setup .af-small {
   background: transparent;
-  color: var(--af-teal);
+  color: var(--af-accent);
   border-color: var(--border);
   padding: 0.55rem 0.85rem;
   font-size: 0.88rem;
@@ -370,7 +370,7 @@
 }
 .af-account [role='status'] {
   background: var(--soft);
-  color: var(--af-teal);
+  color: var(--af-accent);
   border-left: 4px solid;
   padding: 0.75rem 1rem;
   border-radius: 0.5rem;
@@ -407,7 +407,7 @@
 }
 .af-client h3 {
   font:
-    bold 1.3rem/1.2 Space,
+    bold 1.3rem/1.2 system-ui,
     sans-serif;
   letter-spacing: -0.025em;
 }
