@@ -129,7 +129,7 @@ function Pairing({ phone, fragment, username }) {
     const match = /^(\d{13})-([\w-]{86})$/.exec(value)
     if (!match) throw Error('Paste your full saved recovery key.')
     const { proof, kid, k } = await derive(match)
-    const channel = await post('/pair/start', { proof, kid })
+    const channel = await post('/pair/start', { proof, kid, cached: !!cached })
     const { id } = channel
     if (!cached) await remember(value, channel.wrappingKey)
     if (!active.current) return

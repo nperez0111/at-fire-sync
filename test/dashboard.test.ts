@@ -3,6 +3,7 @@ import { desktopCode } from '../src/firefox/codes.ts'
 import { sessionKeys } from '../src/core/shared.ts'
 import { hash, Store } from '../src/core/shared.ts'
 import { browserCookie, testApp } from './app.ts'
+import { grantStore } from '../src/oauth/client.ts'
 
 const did = 'did:plc:dashboard'
 const origin = 'https://sync.example.org'
@@ -24,6 +25,26 @@ function fixture() {
   return { db, app, headers }
 }
 
+test('active browsers renew until the provider removes their grant', async () => {
+  const { db, app, headers } = fixture()
+  try {
+    const key = 'browser:' + hash('fixture')
+    db.set(key, did, 60)
+    const other = browserCookie(db, 'did:plc:other', 'other')
+    const page = await app.request('/settings', { headers })
+    expect(page.headers.get('set-cookie')).toMatch(/Max-Age=31536000/i)
+    const row = db.db.prepare('SELECT expires FROM kv WHERE k=?').get(key)
+    expect(Number(row?.expires)).toBeGreaterThan(Date.now() / 1000 + 364 * 86400)
+    await grantStore(db).del(did)
+    expect(await (await app.request('/settings', { headers })).text()).toContain('action="/login"')
+    expect(await (await app.request('/settings', { headers: { cookie: other } })).text()).toContain(
+      '/dashboard.css',
+    )
+  } finally {
+    db.db.close()
+  }
+})
+
 test('settings scopes cached payload data to the signed-in account and ends only the browser session', async () => {
   const { db, app, headers } = fixture()
   try {
@@ -39,7 +60,7 @@ test('settings scopes cached payload data to the signed-in account and ends only
     expect(html).toContain('<dd>43</dd>')
     expect(html).toContain('<td>42</td>')
     expect(html).toContain('2023-12-31T23:59:59.000Z')
-    expect(html).toContain('Browser session expires')
+    expect(html).not.toContain('Browser session expires')
     expect(html).not.toMatch(/confidential|private-secret/)
     const logout = await app.request('/settings/logout', { method: 'POST', headers })
     expect(logout.status).toBe(303)

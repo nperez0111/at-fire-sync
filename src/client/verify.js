@@ -160,7 +160,7 @@ async function sessionValue() {
   const value = await recalled()
   if (!value) {
     remembered = false
-    throw Error('Your saved session is no longer available. Reload the page to unlock Sync.')
+    throw Error('Your recovery key has locked. Reload the page to unlock it again.')
   }
   return value
 }
@@ -178,7 +178,7 @@ async function refresh() {
     .catch(() => false)
   select('#key-access').hidden = !remembered
   select('#key-help').textContent = remembered
-    ? 'Your key is unlocked in this browser session. Keep a separate copy somewhere private.'
+    ? 'Your key unlocks for 15 minutes. Keep a separate copy somewhere private.'
     : 'Use a passkey to view or download your key. Keep it somewhere private.'
   try {
     ;[account, available] = await Promise.all([post('/passkey/load', {}), supported()])

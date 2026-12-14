@@ -50,6 +50,7 @@ test('a fresh instance with existing records prompts for recovery instead of a n
     Response.json({ space, policy: { $type: 'com.atproto.personalspace.policy' } }),
   )
   expect(response.headers.get('location')).toBe('/connect')
+  expect(response.headers.get('set-cookie')).toMatch(/__Host-session=.*Max-Age=31536000/i)
   expect(existing).toBe(true)
 })
 

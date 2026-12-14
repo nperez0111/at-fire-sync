@@ -56,7 +56,6 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       }
     })
     .sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
-  const session = db.db.prepare('SELECT expires FROM kv WHERE k=?').get('browser:' + browser)
   return render(
     dashboard({
       welcome,
@@ -65,7 +64,6 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       did,
       change,
       linked: !!binding,
-      expires: Number(session?.expires),
       status: db.get('sync-status:' + did) || {},
       clientsFirst: path === '/settings/clients',
     }),
@@ -100,6 +98,7 @@ function clientsRedirect() {
 export function logout(context: Context) {
   const { browser } = authenticated(context)
   context.db.del('browser:' + browser)
+  context.db.del('unlock:' + browser)
   const response = clientsRedirect()
   response.headers.set(
     'Set-Cookie',

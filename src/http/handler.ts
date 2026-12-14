@@ -5,6 +5,7 @@ import { service, type Service } from './service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
 import { log } from '../core/log.ts'
+import { renewBrowser } from '../oauth/redirect.ts'
 
 export type RequestContext = Context & Service & { res: ProtocolReply }
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
@@ -21,7 +22,14 @@ export function handler(run: Endpoint, storage = false) {
     try {
       if (storage && req.method !== 'GET' && req.method !== 'HEAD')
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
-      const browser = hash(getCookie(event, '__Host-session') || '')
+      const sid = getCookie(event, '__Host-session')
+      const browser = hash(sid || '')
+      if (
+        sid &&
+        req.method === 'GET' &&
+        /^\/(settings(\/.*)?|connect|pair|reset)$/.test(url.pathname)
+      )
+        await renewBrowser(event, config, sid)
       const res = new ProtocolReply()
       const body = await readBody(req, storage)
       const result = await run(

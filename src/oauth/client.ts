@@ -4,6 +4,26 @@ import { NodeOAuthClient } from '@atproto/oauth-client-node'
 import { secureFetch } from '../core/transport.ts'
 import { locked, type Store } from '../core/shared.ts'
 
+export function grantStore(db: Store) {
+  const store = db.adapter('at:')
+  return {
+    ...store,
+    async del(did: string) {
+      // When OAuth refresh detects a revoked grant, end every web session
+      // for that DID. A later sign-in must not revive an old cookie.
+      for (const { k } of db.db.prepare("SELECT k FROM kv WHERE k GLOB 'browser:*'").all()) {
+        const key = String(k)
+        if (db.get(key) === did) {
+          db.del(key)
+          db.del('unlock:' + key.slice(8))
+        }
+      }
+      db.del('checked:' + did)
+      await store.del(did)
+    },
+  }
+}
+
 export async function oauthClient(db: Store, origin: string, scope: string, keyFile?: string) {
   const key = keyFile ? await JoseKey.fromJWK(readFileSync(keyFile, 'utf8')) : undefined
   const auth = key
@@ -30,6 +50,6 @@ export async function oauthClient(db: Store, origin: string, scope: string, keyF
       ...auth,
     },
     stateStore: db.adapter('state:', 600),
-    sessionStore: db.adapter('at:'),
+    sessionStore: grantStore(db),
   })
 }

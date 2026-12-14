@@ -1,9 +1,9 @@
 import { getCookie } from 'h3'
 import { resetCallback } from '../account/reset.ts'
-import { check, hash, random } from '../core/shared.ts'
+import { check, hash } from '../core/shared.ts'
 import { handler } from '../http/handler.ts'
 import { preflight } from '../oauth/preflight.ts'
-import { redirectWithCookie } from '../oauth/redirect.ts'
+import { session } from '../oauth/redirect.ts'
 
 export default handler(async (ctx, event) => {
   const { db, url, oauth } = ctx
@@ -32,8 +32,5 @@ export default handler(async (ctx, event) => {
     if (failure) return failure
     current()
   }
-  const sid = random()
-  if (ios) db.set('ios-browser:' + hash(sid), ios, 600)
-  db.set('browser:' + hash(sid), result.session.did, 600)
-  return redirectWithCookie(event, '__Host-session', sid, target || '/connect')
+  return session(ctx, event, result.session.did, ios, target || '/connect').response
 })

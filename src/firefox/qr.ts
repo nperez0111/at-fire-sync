@@ -6,12 +6,15 @@ import { profile } from './identity.ts'
 import { nativeCode } from './codes.ts'
 import { login } from '../ui/site.tsx'
 import { screen, setupFirst } from '../ui/pair.tsx'
+import { sessionKey } from '../account/session-key.ts'
 
 const qrLifetime = 120
 const newKey = () => Buffer.from(random(), 'hex').toString('base64url')
 
 function sessionEnd({ db }: Context, browser: string) {
-  const row = db.db.prepare('SELECT expires FROM kv WHERE k=?').get('browser:' + browser)
+  const row = db.db
+    .prepare('SELECT min(expires) AS expires FROM kv WHERE k IN (?,?)')
+    .get('browser:' + browser, 'unlock:' + browser)
   check(row && Number(row.expires) > now(), 410)
   return Number(row.expires)
 }
@@ -30,6 +33,7 @@ export function startPairing(context: Context) {
   )
   const id = random().slice(0, 32)
   const key = newKey()
+  const wrappingKey = sessionKey(context, !data.cached)
   const end = sessionEnd(context, browser)
   const remaining = Math.min(qrLifetime, end - now())
   db.set(
@@ -44,7 +48,7 @@ export function startPairing(context: Context) {
     },
     remaining,
   )
-  return { id, key, remaining }
+  return { id, key, remaining, wrappingKey }
 }
 
 type Channel = {

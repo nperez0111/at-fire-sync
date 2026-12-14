@@ -40,7 +40,7 @@ export function revokeAccount(db: Store, did: string, pending: boolean) {
       if (grants.has(grant)) db.del(key)
     }
     for (const browser of browsers)
-      for (const prefix of ['ios-browser:', 'settings-notice:', 'reset-start:'])
+      for (const prefix of ['ios-browser:', 'settings-notice:', 'reset-start:', 'unlock:'])
         db.del(prefix + browser)
     for (const prefix of ['devices:', 'sync-status:', 'existing:', 'link:']) db.del(prefix + did)
     db.del('uid:' + profile(did).uid)

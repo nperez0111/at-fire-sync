@@ -51,11 +51,15 @@ https://at-fire-sync.nickthesick.com
    If it’s missing, keep the working profile intact and check `about:sync-log`
    on desktop.
 
-During the 10-minute web session, the browser keeps one AES-GCM encrypted
+The website keeps you signed in across restarts with a secure HTTP-only cookie
+that renews on account visits and expires after a year of inactivity. Sign out
+on shared computers. Separately, the browser keeps one AES-GCM encrypted
 copy in local storage. Open [/pair](https://at-fire-sync.nickthesick.com/pair)
 in the same browser to pair a mobile device without retyping the key. You can
 also download it again or add a passkey from Account → Passkeys & recovery.
-The wrapping key is specific to the session, account and Sync generation.
+The wrapping key is specific to the session, account and Sync generation and
+expires 15 minutes after sign-in or a manual pairing unlock. Viewing the
+dashboard or using a cached key does not extend this window.
 Sign-out, expiry or reset makes the local copy unusable. Keep your own backup.
 
 ### Unlock with a passkey
@@ -93,7 +97,7 @@ and save a new key, then reconnect each device with it.
 To try [QR pairing](https://at-fire-sync.nickthesick.com/pair), configure the
 same origin on the phone first. On the computer, sign in at `/pair`
 and enter the saved key if prompted. Each code lasts up to two minutes and
-refreshes automatically with 20 seconds left while you're signed in.
+refreshes automatically with 20 seconds left while your key is unlocked.
 In Firefox on the phone, choose **Ready to Scan**.
 Scan the code, compare the numbers on both screens, approve on the
 computer and finish on the phone. Use manual sign-in if scanning fails.

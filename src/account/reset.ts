@@ -3,7 +3,7 @@ import { check, hash, locked, random } from '../core/shared.ts'
 import type { RequestContext } from '../http/handler.ts'
 import { render } from '../http/protocol.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
-import { redirectWithCookie } from '../oauth/redirect.ts'
+import { redirectWithCookie, session } from '../oauth/redirect.ts'
 import { planReset } from '../storage/reset.ts'
 import { resetPage } from '../ui/reset.tsx'
 import { revokeAccount } from './revoke.ts'
@@ -50,14 +50,6 @@ export async function startReset(ctx: RequestContext, event: H3Event) {
   ctx.db.set('reset-flow:' + hash(state), owner, 600)
   const url = await ctx.oauth.authorize(owner.did, { scope: ctx.scope, state, prompt: 'login' })
   return redirectWithCookie(event, '__Host-flow', state, url.href)
-}
-
-function session(ctx: RequestContext, event: H3Event, did: string, ios: unknown, path: string) {
-  const sid = random()
-  const browser = hash(sid)
-  if (ios) ctx.db.set('ios-browser:' + browser, ios, 600)
-  ctx.db.set('browser:' + browser, did, 600)
-  return { browser, response: redirectWithCookie(event, '__Host-session', sid, path) }
 }
 
 function revision(records: Map<string, string>) {

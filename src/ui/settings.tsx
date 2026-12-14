@@ -16,7 +16,6 @@ type Account = {
   did: string
   change?: { name: string; disconnected: boolean }
   linked: boolean
-  expires: number
   clientsFirst: boolean
   status: SyncStatus
 }
@@ -181,7 +180,6 @@ export function dashboard({
   devices,
   linked,
   status,
-  expires,
   clientsFirst,
 }: Account) {
   const clients = <Devices devices={devices} linked={linked} />
@@ -244,14 +242,8 @@ export function dashboard({
                 <a href="/settings/recovery">Passkeys &amp; recovery</a>
               </p>
             )}
-            <dl>
-              <dt>Browser session expires</dt>
-              <dd>
-                <Timestamp seconds={expires} />
-              </dd>
-            </dl>
             <form method="post" action="/settings/logout">
-              <button class="af-small">Sign out of this page</button>
+              <button class="af-small">Sign out of this browser</button>
             </form>
             <p>Signing out here keeps Firefox devices connected.</p>
           </section>

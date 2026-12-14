@@ -111,7 +111,21 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
       headers: { cookie, origin: from },
       body: '{}',
     })
-  assert.notEqual((await (await sessionKey(other)).json()).wrappingKey, login.wrappingKey)
+  assert.equal((await sessionKey(other)).status, 403)
+  const unlock = 'unlock:' + hash('fixture')
+  const expires = () =>
+    Number(db.db.prepare('SELECT expires FROM kv WHERE k=?').get(unlock)?.expires)
+  assert.ok(expires() > now() + 890 && expires() <= now() + 900)
+  db.set(unlock, db.get(unlock), 60)
+  const cached = await post('/pair/start', { kid, proof: hash('proof'), cached: true })
+  assert.equal(cached.wrappingKey, login.wrappingKey)
+  assert.ok(expires() <= now() + 60)
+  db.set(unlock, db.get(unlock), 0)
+  assert.equal((await sessionKey(cookie)).status, 403)
+  assert.match(
+    await (await app.request('/settings', { headers: { cookie } })).text(),
+    /dashboard.css/,
+  )
   assert.equal((await sessionKey(cookie, 'https://other.example')).status, 403)
   await app.request('/settings/logout', { method: 'POST', headers: { cookie: other, origin } })
   assert.equal((await sessionKey(other)).status, 403)
