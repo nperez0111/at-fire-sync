@@ -6,24 +6,22 @@
   function restore() {
     try {
       const saved = localStorage.getItem(key)
-      root.dataset.theme = saved === 'light' || saved === 'system' ? saved : 'dark'
+      root.dataset.theme = saved === 'light' || saved === 'dark' ? saved : 'system'
     } catch {
       // Storage may be blocked. Keep any choice made on this page.
-      root.dataset.theme ??= 'dark'
+      root.dataset.theme ??= 'system'
     }
-    const select = document.getElementById('theme')
-    if (select) select.value = root.dataset.theme
+    const choice = document.querySelector(`#theme input[value="${root.dataset.theme}"]`)
+    if (choice) choice.checked = true
   }
 
   restore()
   document.addEventListener('DOMContentLoaded', () => {
-    const select = document.getElementById('theme')
-    select.value = root.dataset.theme
-    select.parentElement.hidden = false
-    select.addEventListener('change', () => {
-      root.dataset.theme = select.value
+    restore()
+    document.getElementById('theme')?.addEventListener('change', (event) => {
+      root.dataset.theme = event.target.value
       try {
-        localStorage.setItem(key, select.value)
+        localStorage.setItem(key, root.dataset.theme)
       } catch {
         // The current page still reflects the selection.
       }

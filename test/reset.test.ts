@@ -126,7 +126,7 @@ test('delete requires fresh same-account OAuth and a purpose-bound, single-use c
   expect(await (await f.request('/settings')).text()).toContain(`href="${deletion}"`)
   const initial = await (await f.request(deletion)).text()
   expect(initial).toContain('type="checkbox"')
-  expect(initial).not.toContain(' checked')
+  expect(initial).not.toMatch(/<input(?=[^>]*type="checkbox")[^>]*\schecked\b/)
   expect(initial).not.toContain('name="confirm"')
   const start = await f.csrf()
   expect((await f.request(deletion, start + '&confirm=DELETE')).status).toBe(403)

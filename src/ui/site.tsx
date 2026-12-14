@@ -35,7 +35,7 @@ function Head({ origin, path, dashboard }: PageProps) {
       <meta charset="utf-8" />
       <meta name="viewport" content="width=device-width,initial-scale=1" />
       <title>{label}</title>
-      <meta name="color-scheme" content="dark light" />
+      <meta name="color-scheme" content="light dark" />
       <link
         rel="preload"
         href={asset('allo-latin.woff2')}
@@ -100,6 +100,18 @@ function Header({ path, dashboard }: Pick<PageProps, 'path' | 'dashboard'>) {
   )
 }
 
+const themes = [
+  [
+    'System',
+    'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 18v3m-4 0h8',
+  ],
+  ['Dark', 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z'],
+  [
+    'Light',
+    'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  ],
+]
+
 function Footer() {
   return (
     <footer class="foot wrap">
@@ -116,14 +128,23 @@ function Footer() {
           GitHub
         </a>
       </nav>
-      <label class="theme" hidden>
-        Theme{' '}
-        <select id="theme" autocomplete="off">
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+      <div class="theme" id="theme" role="radiogroup" aria-label="Theme">
+        {themes.map(([name, path]) => (
+          <label title={name}>
+            <input
+              type="radio"
+              name="theme"
+              value={name.toLowerCase()}
+              aria-label={name}
+              autocomplete="off"
+              checked={name === 'System'}
+            />
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d={path} />
+            </svg>
+          </label>
+        ))}
+      </div>
     </footer>
   )
 }
