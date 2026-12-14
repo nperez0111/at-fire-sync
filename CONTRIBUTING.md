@@ -27,18 +27,18 @@ raw logs, network captures, profiles or databases.
 
 ## Submit a change
 
-Use Node.js 24 and the pnpm version pinned in `package.json`. From the
+Use Node.js 26 and the pnpm version pinned in `package.json`. From the
 repository root:
 
 ```sh
-corepack pnpm install --frozen-lockfile
-corepack pnpm check
-corepack pnpm test
-corepack pnpm build
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+pnpm build
 ```
 
 For changes to sign-in, key delivery or Sync behavior, also run
-`corepack pnpm test:desktop` with Docker. The [development guide](docs/development.md)
+`pnpm test:desktop` with Docker. The [development guide](docs/development.md)
 describes the test environment and additional protocol checks.
 
 - Keep the change focused. Include a regression test for behavior changes

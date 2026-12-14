@@ -37,7 +37,7 @@ store.set(keys.oauthSigningKey, {
 store.set('fixture', { value: 'restored' })
 store.db.close()
 JS
-"${helper[@]}" -i -v "${source_project}_sync:/data" node:24-alpine \
+"${helper[@]}" -i -v "${source_project}_sync:/data" node:26-alpine \
   sh -c 'cat > /data/service.sqlite' < "$tmp/service.sqlite"
 "${tool[@]}" backup "$tmp/clean.age"
 "${tool[@]}" verify "$tmp/clean.age"
@@ -63,18 +63,18 @@ store.db.close()
 JS
 test -s "$tmp/crash/service.sqlite-wal"
 source_mount="${source_project}_sync:/data"
-"${helper[@]}" -v "$source_mount" node:24-alpine touch /data/service.sqlite-journal
+"${helper[@]}" -v "$source_mount" node:26-alpine touch /data/service.sqlite-journal
 reject "${tool[@]}" backup "$tmp/journal.age"
 reject "${tool[@]}" backup-live "$tmp/live-journal.age"
-"${helper[@]}" -v "$source_mount" node:24-alpine sh -ec \
+"${helper[@]}" -v "$source_mount" node:26-alpine sh -ec \
   'rm /data/service.sqlite-journal; ln -s missing /data/service.sqlite-wal'
 reject "${tool[@]}" backup "$tmp/symlink.age"
 reject "${tool[@]}" backup-live "$tmp/live-symlink.age"
-"${helper[@]}" -v "$source_mount" node:24-alpine rm /data/service.sqlite-wal
+"${helper[@]}" -v "$source_mount" node:26-alpine rm /data/service.sqlite-wal
 tar cf - -C "$tmp/crash" service.sqlite service.sqlite-wal service.sqlite-shm |
-  "${helper[@]}" -i -v "$source_mount" node:24-alpine tar xf - -C /data
+  "${helper[@]}" -i -v "$source_mount" node:26-alpine tar xf - -C /data
 "${tool[@]}" backup "$archive"
-"${helper[@]}" -v "$source_mount:ro" node:24-alpine \
+"${helper[@]}" -v "$source_mount:ro" node:26-alpine \
   tar cf - -C /data service.sqlite service.sqlite-wal service.sqlite-shm > "$tmp/source.tar"
 for file in service.sqlite service.sqlite-wal service.sqlite-shm; do
   tar xOf "$tmp/source.tar" "$file" | cmp - "$tmp/crash/$file"
@@ -91,7 +91,7 @@ store.db.close()
 JS
 
 # Commit a deletion only to WAL, then keep a second deletion uncommitted.
-"${helper[@]}" -d --name "$source_project" -v "$source_mount" node:24-alpine node -e '
+"${helper[@]}" -d --name "$source_project" -v "$source_mount" node:26-alpine node -e '
   const db = new (require("node:sqlite").DatabaseSync)("/data/service.sqlite")
   db.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0")
   const remove = db.prepare("DELETE FROM kv WHERE k=?")
@@ -141,7 +141,7 @@ reject "${tool[@]}" restore "$archive"
 # Inspect the volume inside the helper container.
 # shellcheck disable=SC2016
 "${helper[@]}" --user 1000:1000 -v "${target}_sync:/data" \
-  node:24-alpine sh -ec '
+  node:26-alpine sh -ec '
     test -w /data && test -w /data/service.sqlite
     test "$(ls -A /data)" = service.sqlite
     cat /data/service.sqlite

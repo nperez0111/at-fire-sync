@@ -29,13 +29,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24
+          node-version: 26
+      - run: npm install -g "$(node -p 'require("./package.json").packageManager')"
       - if: matrix.task == 'check' || matrix.task == 'test'
-        run: corepack pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile
       - if: matrix.task != 'audit'
-        run: corepack pnpm run ${{ matrix.task }}
+        run: pnpm run ${{ matrix.task }}
       - if: matrix.task == 'audit'
-        run: corepack pnpm audit --audit-level high
+        run: pnpm audit --audit-level high
 
   recovery:
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          node-version: 24
+          node-version: 26
       - run: |
           sudo apt-get update
           sudo apt-get install -y age

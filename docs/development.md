@@ -1,14 +1,15 @@
 # Developing AT Fire Sync
 
-Use Node.js 24 and pnpm. Docker is required for the Firefox test.
+Use Node.js 26 and the pinned pnpm version. Docker is required for the Firefox test.
 
 ```sh
-corepack pnpm install --frozen-lockfile
-corepack pnpm check
-corepack pnpm test
-corepack pnpm build
-corepack pnpm test:desktop
-corepack pnpm exec tsx test/benchmark.ts
+npm install -g "$(node -p 'require("./package.json").packageManager')"
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+pnpm build
+pnpm test:desktop
+pnpm exec tsx test/benchmark.ts
 ```
 
 `check` runs TypeScript, lint and formatting checks. Vitest exercises the HTTP
@@ -27,7 +28,7 @@ For a [local Docker build](self-hosting.md#build-from-source), use `at-fire-sync
 To run the Node build directly, export `ORIGIN` with your public HTTPS origin and
 `DB_ENCRYPTION_KEY` with 64 hex digits. Generate it once with `openssl rand -hex 32`
 and reuse it for the same database. Run
-`HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default
+`HOST=127.0.0.1 PORT=8000 pnpm start`. Set `DB` to override the default
 `unified.sqlite` path or use `DB=:memory:` for a disposable database. The server
 generates the OAuth signing JWK and stores it encrypted in the database.
 

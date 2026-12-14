@@ -27,7 +27,7 @@ case $1 in
       active=$(docker ps -q --filter "volume=$data")
       [[ -z $active ]] || die "Stop containers using $data first"
     fi
-    "${helper[@]}" -v "$data:/data:ro" --tmpfs /stage node:24-alpine sh -ec '
+    "${helper[@]}" -v "$data:/data:ro" --tmpfs /stage node:26-alpine sh -ec '
       mode=$1
       test -f /data/service.sqlite && test ! -L /data/service.sqlite || exit 1
       set -- data/service.sqlite
@@ -87,7 +87,7 @@ JS
       if grep -Fxq "$data" <<< "$volumes"; then die "Refusing existing volume $data"; fi
       docker volume create --label "com.docker.compose.project=$project" \
         --label com.docker.compose.volume=sync "$data" >/dev/null
-      "${helper[@]}" -i -v "$data:/data" node:24-alpine sh -ec '
+      "${helper[@]}" -i -v "$data:/data" node:26-alpine sh -ec '
         test -z "$(ls -A /data)"
         umask 077
         cat > /data/service.sqlite

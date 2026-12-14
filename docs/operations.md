@@ -3,9 +3,9 @@
 ## Checks and releases
 
 CI runs on branch pushes, pull requests and Mondays at 04:17 UTC. It runs
-`corepack pnpm check`, Vitest (`corepack pnpm test`), the offline Firefox
+`pnpm check`, Vitest (`pnpm test`), the offline Firefox
 desktop test, the recovery drill below and the production Docker build.
-`corepack pnpm audit --audit-level high` checks the lockfile including development
+`pnpm audit --audit-level high` checks the lockfile including development
 dependencies. Trivy checks the saved runtime image. High and critical findings
 block release. Review advisories, update dependencies or base images, then rerun
 CI. When updating Trivy, update its archive SHA-256 in `ci.yml` too.
@@ -72,7 +72,7 @@ contain server state, **not** the Firefox data stored in users' personal Spaces.
 
 ## Encrypted live and offline backups
 
-Use Linux, Bash, GNU tar/coreutils, Node 24, Docker Compose and `age`. Run from
+Use Linux, Bash, GNU tar/coreutils, Node 26, Docker Compose and `age`. Run from
 the matching source checkout with the same project name and `ORIGIN` as your
 deployment. Generate an identity **on a separate recovery machine**
 with `age-keygen -o recovery.key`; store it securely offline. Copy only the
@@ -83,7 +83,7 @@ The archive contains only `service.sqlite`. Use a private encrypted filesystem
 or adequately sized tmpfs for `TMPDIR`: staging needs room for multiple copies.
 Do not rotate keys, replace the volume or redeploy during backup. Set
 `COMPOSE_PROJECT_NAME` explicitly to the **existing** project; the tool expects
-`<project>_sync`. Pre-pull `node:24-alpine` before the first run.
+`<project>_sync`. Pre-pull `node:26-alpine` before the first run.
 
 ```bash
 export COMPOSE_PROJECT_NAME=at-fire-sync
