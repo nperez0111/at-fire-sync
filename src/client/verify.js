@@ -1,6 +1,7 @@
 import { derive, encode, text } from './keys.js'
 import { post, saveKey, select } from './form.js'
 import { register, supported, unlock, wrap } from './passkey.js'
+import { recalled } from './session.js'
 
 const field = select('#backup')
 const button = select('#verify')
@@ -67,6 +68,7 @@ const submit = select('#save-passkey')
 const feedback = select('#editor-result')
 let account
 let available
+let remembered = false
 let change
 let expiry
 let generation = 0
@@ -114,9 +116,12 @@ async function checkPasskey(entry) {
   const status = entry ? result : select('#key-result')
   hideKey()
   select('#passkey-controls').disabled = reveal.disabled = true
-  status.textContent = 'Waiting for your passkey…'
+  status.textContent = entry || !remembered ? 'Waiting for your passkey…' : 'Opening your key…'
   try {
-    const value = await unlock(entry ? { did: account.did, envelope: entry.envelope } : account)
+    const value =
+      !entry && remembered
+        ? await sessionValue()
+        : await unlock(entry ? { did: account.did, envelope: entry.envelope } : account)
     await validate(value)
     if (generation !== current) return
     status.textContent = entry ? `“${entry.name}” unlocks the correct Sync key.` : ''
@@ -151,16 +156,36 @@ function row(entry, index) {
   return item
 }
 
+async function sessionValue() {
+  const value = await recalled()
+  if (!value) {
+    remembered = false
+    throw Error('Your saved session is no longer available. Reload the page to unlock Sync.')
+  }
+  return value
+}
+
 async function refresh() {
   retry.hidden = add.hidden = select('#key-access').hidden = true
   list.textContent = ''
   info.textContent = 'Checking your Space…'
+  remembered = await recalled()
+    .then(async (value) => {
+      if (!value) return false
+      await validate(value)
+      return true
+    })
+    .catch(() => false)
+  select('#key-access').hidden = !remembered
+  select('#key-help').textContent = remembered
+    ? 'Your key is unlocked in this browser session. Keep a separate copy somewhere private.'
+    : 'Use a passkey to view or download your key. Keep it somewhere private.'
   try {
     ;[account, available] = await Promise.all([post('/passkey/load', {}), supported()])
     const count = account.entries.length
     list.replaceChildren(...account.entries.map(row))
     add.hidden = !available || count >= 10
-    select('#key-access').hidden = !available || !count
+    select('#key-access').hidden = !remembered && (!available || !count)
     info.textContent = count
       ? `${count} of 10 saved for ${location.host}.`
       : 'No passkeys saved for this site yet.'
@@ -180,8 +205,9 @@ function edit(action, entry) {
   result.textContent = feedback.textContent = ''
   const removing = action === 'Remove'
   const last = removing && account.entries.length === 1
-  const manual = last || !available || !account.entries.length
-  change = { action, entry, last, manual }
+  const cached = action === 'Add' && remembered
+  const manual = !cached && (last || !available || !account.entries.length)
+  change = { action, entry, last, manual, cached }
   select('#editor-title').textContent = entry ? `${action} “${entry.name}”` : 'Add passkey'
   select('#editor-info').textContent = removing
     ? (last
@@ -193,7 +219,7 @@ function edit(action, entry) {
   select('#name-field').hidden = removing
   name.value = entry?.name ?? ''
   name.readOnly = false
-  select('#auth-field').hidden = false
+  select('#auth-field').hidden = cached
   select('#auth-field').open = manual
   select('#auth-field summary').hidden = manual
   auth.value = ''
@@ -233,7 +259,9 @@ async function prepare(pending) {
 
   const input = select('#auth-field').open ? auth.value.trim() : ''
   auth.value = ''
-  const value = input || (manual ? '' : await unlock(account))
+  const value = pending.cached
+    ? await sessionValue()
+    : input || (manual ? '' : await unlock(account))
   const binding = await validate(value)
   if (pending !== change) return
   if (action === 'Rename') return { did, ...binding, id: entry.envelope.id, name: label }

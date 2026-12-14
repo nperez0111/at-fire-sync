@@ -27,7 +27,7 @@ export function verification(checksum: string) {
       <details id="recovery-options">
         <summary>Recovery key options</summary>
         <div id="key-access" hidden>
-          <p>Use a passkey to view or download your key. Keep it somewhere private.</p>
+          <p id="key-help"></p>
           <button type="button" id="reveal-key">
             Show recovery key
           </button>

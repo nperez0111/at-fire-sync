@@ -5,13 +5,7 @@ import { collection, personal, ref } from './spaces.ts'
 
 const rkey = 'generation'
 
-export async function verifyGeneration(
-  call: Call,
-  did: string,
-  kid: string,
-  proof: string,
-  backup?: { rkey: string; value: Record<string, unknown> },
-) {
+export async function verifyGeneration(call: Call, did: string, kid: string, proof: string) {
   const created = await personal(call, did, true)
 
   const repo = { space: ref(did), repo: did }
@@ -54,9 +48,7 @@ export async function verifyGeneration(
   const value = { $type: collection, version: 1, digest }
   const write = { $type: 'com.atproto.space.applyWrites#create', collection, rkey, value }
   try {
-    // First setup must never commit a generation without its only unlock method.
-    const writes = backup ? [write, { ...write, ...backup }] : [write]
-    await call('applyWrites', { ...repo, writes })
+    await call('applyWrites', { ...repo, writes: [write] })
   } catch (error) {
     // A concurrent setup or a lost commit response can both leave a valid marker.
     if (!(await matches())) throw error

@@ -71,44 +71,6 @@ function readEntries(record: any): Entry[] {
   return entries
 }
 
-export function initialBackup(origin: string, did: string, data: any) {
-  check(object(data, ['did', 'envelope']) && data.did === did, 403)
-  return {
-    rkey: 'passkey-' + hash(origin),
-    value: {
-      $type: collection,
-      version: 2,
-      entries: [{ name: 'First passkey', envelope: envelope(data.envelope, 400) }],
-    },
-  }
-}
-
-export async function confirmBackup(
-  call: Call,
-  did: string,
-  backup: ReturnType<typeof initialBackup>,
-) {
-  const record = await call(
-    'getRecord',
-    {
-      space: ref(did),
-      repo: did,
-      collection,
-      rkey: backup.rkey,
-    },
-    'RecordNotFound',
-  )
-  const expected = backup.value.entries[0].envelope
-  const stored = readEntries(record).find((e) => e.envelope.id === expected.id)?.envelope
-  check(
-    stored &&
-      stored.salt === expected.salt &&
-      stored.iv === expected.iv &&
-      stored.ciphertext === expected.ciphertext,
-    409,
-  )
-}
-
 export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' | 'rename') {
   const { db, did, browser, req, origin } = ctx
   check(did && browser && req.headers.origin === origin, 403)

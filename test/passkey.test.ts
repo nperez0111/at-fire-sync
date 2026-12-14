@@ -67,7 +67,7 @@ async function fixture() {
   return { db, records, provider, call, client, post: client(origin) }
 }
 
-test('first login commits passkey and generation together, retries only the same backup', async () => {
+test('first login creates only the generation, without enrolling a passkey', async () => {
   const { db, records, call } = await fixture()
   db.del('link:' + did)
   records.clear()
@@ -84,29 +84,14 @@ test('first login commits passkey and generation together, retries only the same
       headers: { origin, cookie, 'content-type': 'application/json' },
       body: JSON.stringify(data),
     })
-  const finish = async (backup: object) => {
-    const { transaction } = await (await post('/begin', {})).json()
-    return post('/finish', {
-      transaction,
-      kid,
-      proof,
-      jwe: 'encrypted',
-      challenge: hash('pkce'),
-      passkey: backup,
-    })
-  }
-  expect((await finish({ did, envelope: { ...envelope, salt: 'invalid' } })).status).toBe(400)
-  expect(writes).toHaveLength(0)
-  expect((await finish({ did, envelope })).status).toBe(200)
+  const { transaction } = await (await post('/begin', {})).json()
+  expect(
+    (await post('/finish', { transaction, kid, proof, jwe: 'encrypted', challenge: hash('pkce') }))
+      .status,
+  ).toBe(200)
   expect(writes).toHaveLength(1)
-  expect(writes[0]).toHaveLength(2)
-  expect(await (await post('/passkey/load', {})).json()).toEqual({
-    did,
-    entries: [{ name: 'First passkey', envelope }],
-  })
-  expect((await finish({ did, envelope })).status).toBe(200)
-  expect((await finish({ did, envelope: { ...envelope, id: bytes(2) } })).status).toBe(409)
-  expect(writes).toHaveLength(1)
+  expect(writes[0]).toHaveLength(1)
+  expect(await (await post('/passkey/load', {})).json()).toEqual({ did, entries: [] })
 })
 
 test('named passkeys are independently managed, origin-bound and erased with the Space', async () => {

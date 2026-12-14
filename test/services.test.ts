@@ -89,6 +89,19 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
       jwe: 'encrypted',
     })
   const login = await finish()
+  assert.equal((await post('/session-key', {})).wrappingKey, login.wrappingKey)
+  assert.match(login.wrappingKey, /^[\w-]{43}$/)
+  const other = browserCookie(db, did, random())
+  const sessionKey = (cookie: string, from = origin) =>
+    app.request('/session-key', {
+      method: 'POST',
+      headers: { cookie, origin: from },
+      body: '{}',
+    })
+  assert.notEqual((await (await sessionKey(other)).json()).wrappingKey, login.wrappingKey)
+  assert.equal((await sessionKey(cookie, 'https://other.example')).status, 403)
+  await app.request('/settings/logout', { method: 'POST', headers: { cookie: other, origin } })
+  assert.equal((await sessionKey(other)).status, 403)
   const activity = async (session = cookie) =>
     responseBody(await app.request('/sync-status', { headers: { cookie: session } }))
   assert.deepEqual(await activity(), { lastSuccess: null })

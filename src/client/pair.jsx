@@ -5,6 +5,7 @@ import { post } from './form.js'
 import { text, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { supported, unlock } from './passkey.js'
+import { recalled, remember } from './session.js'
 
 async function comparisonNumber(key, flow) {
   const bytes = await crypto.subtle.digest(
@@ -44,11 +45,7 @@ function Pairing({ phone, fragment, username }) {
 
   useEffect(() => {
     if (!phone) {
-      Promise.all([supported(), post('/passkey/load', {})])
-        .then(([available, account]) => {
-          if (active.current) setBackup(available && account.entries.length ? account : false)
-        })
-        .catch(() => setBackup(false))
+      void start()
     }
     const leave = () => finish('Start over to pair a device.')
     addEventListener('pagehide', leave)
@@ -57,6 +54,30 @@ function Pairing({ phone, fragment, username }) {
       clear()
     }
   }, [])
+
+  async function start() {
+    const value = await recalled()
+    if (!active.current) return
+    if (value) {
+      setBusy(true)
+      try {
+        await show(false, value)
+        return
+      } catch (error) {
+        if (!active.current) return
+        setError(error.message)
+        if (!recovery.current) return finish('Start over to pair a device.')
+      } finally {
+        setBusy(false)
+      }
+    }
+    try {
+      const [available, account] = await Promise.all([supported(), post('/passkey/load', {})])
+      if (active.current) setBackup(available && account.entries.length ? account : false)
+    } catch {
+      setBackup(false)
+    }
+  }
 
   async function poll(path, data, field) {
     for (let i = 0; i < 120; i++) {
@@ -99,13 +120,14 @@ function Pairing({ phone, fragment, username }) {
     })
   }
 
-  async function show(usePasskey) {
-    const value = usePasskey ? await unlock(backup) : recovery.current.value.trim()
+  async function show(usePasskey, cached) {
+    const value = cached ?? (usePasskey ? await unlock(backup) : recovery.current.value.trim())
     if (!active.current) return
     const match = /^(\d{13})-([\w-]{86})$/.exec(value)
     if (!match) throw Error('Paste your full saved recovery key.')
     const { proof, kid, k } = await derive(match)
-    const { id, key } = await post('/pair/start', { proof, kid })
+    const { id, key, wrappingKey } = await post('/pair/start', { proof, kid })
+    if (!cached) await remember(value, wrappingKey)
     if (!active.current) return
     recovery.current.value = ''
     await QRCode.toCanvas(
@@ -119,7 +141,7 @@ function Pairing({ phone, fragment, username }) {
     canvas.current.removeAttribute('style')
     setScreen({
       qr: true,
-      message: 'In Firefox on your iPhone, choose Ready to Scan. This code expires in two minutes.',
+      message: 'Scan with Firefox on your mobile device. This code expires in two minutes.',
     })
     timer.current = setTimeout(() => finish('Pairing expired. Start over for a new code.'), 120000)
     const result = await poll('/pair/status', { id }, 'ios')
@@ -129,13 +151,13 @@ function Pairing({ phone, fragment, username }) {
     if (!active.current) return
     setScreen({
       number,
-      message: 'Only approve if this number matches the one on your iPhone.',
+      message: 'Only approve if this number matches the one on your mobile device.',
       label: 'Numbers match · Approve',
       async confirm() {
         const jwe = await encrypt(ios, kid, k)
         if (!active.current) return
         await post('/pair/approve', { id, challenge: ios.code_challenge, jwe })
-        finish('Approved. Finish signing in on your iPhone.')
+        finish('Approved. Finish signing in on your mobile device.')
       },
     })
   }
@@ -160,12 +182,12 @@ function Pairing({ phone, fragment, username }) {
   return (
     <>
       <p id="qr-step" aria-live="polite">
-        {screen.message}
+        {!phone && screen.initial && backup === null ? 'Preparing your QR code…' : screen.message}
       </p>
       {!phone && (
         <>
           {screen.initial && (
-            <div>
+            <div hidden={backup === null}>
               {backup && (
                 <button type="button" class="af-action" disabled={busy} onClick={() => run(true)}>
                   Unlock with passkey
@@ -203,7 +225,7 @@ function Pairing({ phone, fragment, username }) {
             ref={canvas}
             hidden={!screen.qr}
             id="qr-image"
-            aria-label="Scan with Firefox for iOS"
+            aria-label="Scan with Firefox on your mobile device"
           />
         </>
       )}

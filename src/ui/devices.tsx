@@ -83,7 +83,7 @@ export function Devices({ devices, linked }: { devices: Device[]; linked: boolea
         <h2>Devices · {devices.length}</h2>
         {linked ? (
           <a class="af-small" href="/pair">
-            Pair an iPhone
+            Pair a mobile device
           </a>
         ) : (
           <a class="af-small" href="/setup">

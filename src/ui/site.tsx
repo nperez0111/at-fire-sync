@@ -136,7 +136,7 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?
   return String(
     <section class="sheet">
       <div class="eyebrow">AT Fire Sync</div>
-      <h1>{qr ? 'Pair your iPhone' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
+      <h1>{qr ? 'Pair a mobile device' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
       <p>
         {qr
           ? 'Sign in with the AT handle you already use for Sync. Have your saved recovery key ready.'
@@ -205,7 +205,8 @@ export const privacy = String(
     <p>
       The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
       the server as you would any provider of software handling secrets. Save the key privately and
-      never share it.
+      never share it. This browser keeps an encrypted copy for pairing and recovery during your
+      10-minute web session. The site can no longer unlock that copy after sign-out or expiry.
     </p>
     <p>
       For each passkey, your browser encrypts a copy of the recovery key. Your personal Space stores

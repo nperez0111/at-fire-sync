@@ -43,19 +43,20 @@ function Configure({ origin }: SetupProps) {
 function AdditionalDevice({ origin }: SetupProps) {
   return (
     <section id="add" class="af-panel" tabIndex={-1}>
-      <h2>Pair an iPhone by QR code</h2>
+      <h2>Pair a mobile device by QR code</h2>
       <p>Unlock Sync on your computer without typing a key on the phone.</p>
       <ol>
         <li>
-          On your iPhone, follow the first two steps in the <a href="#ios">iOS guide</a> to set the
-          account address. In Firefox Settings, choose <strong>Ready to Scan</strong>.
+          Set the custom account address in Firefox for <a href="#ios">iOS</a> or{' '}
+          <a href="#android">Android</a>. Choose the QR scanner in Firefox’s sign-in screen (
+          <strong>Ready to Scan</strong> on iOS). If it’s missing, use manual sign-in.
         </li>
         <li>
           On your computer, open{' '}
           <a href="/pair" {...newTab}>
             {origin}/pair
           </a>
-          , sign in with the same AT account and use a passkey or recovery key.
+          . If prompted, sign in with the same AT account and unlock Sync.
         </li>
         <li>
           Scan the code in Firefox. Approve on the computer only if both numbers match, then finish

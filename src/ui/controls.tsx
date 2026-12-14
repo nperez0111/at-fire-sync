@@ -27,8 +27,8 @@ export function SignInSteps() {
         Space.
       </li>
       <li>
-        <strong>First device:</strong> save the generated recovery key in your password manager. You
-        can then add a passkey for faster unlocking.
+        <strong>First device:</strong> save the generated recovery key in your password manager,
+        then confirm you’ve saved it.
       </li>
       <li>
         <strong>Additional device:</strong> use the same AT account and unlock Sync with your

@@ -91,8 +91,7 @@ for (const client_id of [iosClient, androidClient])
         const key = fields['#recovery'].value.slice(14)
         expect(key).toHaveLength(86)
         fields['#key-saved'].checked = true
-        fields['#key-form'].onsubmit({ preventDefault() {} })
-        await fields['#skip-passkey'].onclick()
+        await fields['#key-form'].onsubmit({ preventDefault() {} })
         expect(created).toBe(true)
         expect(db.get('link:' + did).origin).toBe(origin)
         expect(commands).toEqual([

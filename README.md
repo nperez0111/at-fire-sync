@@ -43,13 +43,20 @@ https://at-fire-sync.nickthesick.com
 3. **Save your recovery key.** Your browser generates it automatically. Save
    your AT handle as the username and the key as the password for this site.
    If your manager doesn’t offer to save it, copy it manually or download it
-   and keep the file private. You can then add a passkey or skip that step.
+   and keep the file private. Confirm you saved it to connect Firefox.
    On subsequent devices, use the same server, AT account and passkey or saved key.
    **Signing back in to your AT account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark
    on one and select **Sync Now** on both. Look for it on the second device.
    If it’s missing, keep the working profile intact and check `about:sync-log`
    on desktop.
+
+During the 10-minute web session, the browser keeps one AES-GCM encrypted
+copy in local storage. Open [/pair](https://at-fire-sync.nickthesick.com/pair)
+in the same browser to pair a mobile device without retyping the key. You can
+also download it again or add a passkey from Account → Passkeys & recovery.
+The wrapping key is specific to the session, account and Sync generation.
+Sign-out, expiry or reset makes the local copy unusable. Keep your own backup.
 
 ### Unlock with a passkey
 

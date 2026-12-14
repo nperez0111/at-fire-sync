@@ -43,7 +43,7 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
       )}
       <p>
         <button type="submit" class="af-action" id="key-submit" disabled={!linked}>
-          {linked ? 'Connect this profile' : 'Continue'}
+          Connect this profile
         </button>
       </p>
       {linked && (
@@ -70,28 +70,7 @@ export function connectAccount(username: string, linked: boolean, reset: boolean
             </details>
           </>
         ) : (
-          <>
-            {form}
-            <div id="enroll" hidden>
-              <p id="enroll-info">
-                Add a passkey for faster unlocking on your other devices. Choose a provider with
-                passkey encryption (PRF). You can also add one later in Settings.
-              </p>
-              <div class="af-row">
-                <button type="button" class="af-action" id="create-passkey">
-                  Create passkey
-                </button>
-                <button type="button" class="af-small" id="skip-passkey">
-                  Skip and connect
-                </button>
-              </div>
-              <p>
-                <button type="button" class="af-small" id="review-key">
-                  Review recovery key
-                </button>
-              </p>
-            </div>
-          </>
+          form
         )}
         <output aria-live="polite"></output>
         <p id="view-account" hidden>

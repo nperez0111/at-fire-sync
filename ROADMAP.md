@@ -31,7 +31,7 @@ keys, raw OAuth URLs, cookies or authorization headers.
 | Client or flow        | Evidence still needed                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | iPhone manual sign-in | Create a bookmark on each device and confirm both transfers. Edit one and delete the other, then check both profiles.             |
-| iPhone QR pairing     | Scan a real code with **Ready to Scan**, compare numbers, approve and sync. Check cancellation, expiry and replay.                |
+| Mobile QR pairing     | Scan a real code on iOS and Android, compare numbers, approve and sync. Check cancellation, expiry and replay.                    |
 | Android               | Repeat Firefox 162’s successful emulator sign-in and live sync on a physical device. Verify bookmark transfer in both directions. |
 | iPad                  | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                             |
 

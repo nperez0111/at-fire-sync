@@ -2,7 +2,7 @@ export function screen(phone: boolean, username?: string) {
   return String(
     <div class="af-setup">
       <p class="af-kicker">AT Fire Sync / Pairing</p>
-      <h1>{phone ? 'Connect this iPhone' : 'Pair your iPhone'}</h1>
+      <h1>{phone ? 'Connect this device' : 'Pair a mobile device'}</h1>
       <div
         class="af-panel"
         id="qr-screen"

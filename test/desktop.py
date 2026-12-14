@@ -57,22 +57,24 @@ def check_passkeys(m,original):
             if m.execute_script("return "+expr):return
             time.sleep(.1)
         raise AssertionError(expr)
-    wait("document.querySelector('#test-passkey-0')")
-    m.find_element("id","add-passkey").click()
-    m.find_element("id","passkey-name").send_keys("Spare")
-    for label in ["Continue","Create passkey","Confirm passkey and save"]:
-        wait(f"document.querySelector('#save-passkey:enabled')?.textContent === '{label}'")
-        m.find_element("id","save-passkey").click()
-    wait("document.querySelector('#test-passkey-1:enabled')")
-    m.find_element("id","test-passkey-0").click()
-    wait("document.querySelector('#passkey-result').textContent.includes('correct Sync key')")
+    wait("document.querySelector('#add-passkey:not([hidden])')")
     m.find_element("css selector","#recovery-options summary").click()
     m.find_element("id","reveal-key").click()
-    wait("document.querySelector('#revealed-key').textContent.length === 100 && document.body.dataset.credential === 'Ag'")
+    wait("document.querySelector('#revealed-key').textContent.length === 100")
     assert m.execute_script("return document.querySelector('#revealed-key').textContent === arguments[0]",script_args=[original])
     m.find_element("id","hide-key").click()
     wait("!document.querySelector('#revealed-key').textContent")
-    print("PASS: second passkey added, first tested, recovery key unlocked with second and cleared")
+    for index,name in enumerate(["Primary","Spare"]):
+        m.find_element("id","add-passkey").click()
+        assert not m.find_element("id","passkey-key").is_displayed()
+        m.find_element("id","passkey-name").send_keys(name)
+        for label in ["Continue","Create passkey","Confirm passkey and save"]:
+            wait(f"document.querySelector('#save-passkey:enabled')?.textContent === '{label}'")
+            m.find_element("id","save-passkey").click()
+        wait(f"document.querySelector('#test-passkey-{index}:enabled')")
+    m.find_element("id","test-passkey-0").click()
+    wait("document.querySelector('#passkey-result').textContent.includes('correct Sync key')")
+    print("PASS: session recovery, two passkeys added in Settings without retyping the key")
 
 def run_profile(recovery=None):
     with tempfile.TemporaryDirectory() as profile:
@@ -130,18 +132,6 @@ def run_profile(recovery=None):
                 assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
                 m.find_element("id","key-saved").click()
                 m.find_element("id","key-submit").click()
-                m.find_element("id","review-key").click()
-                assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
-                m.find_element("id","key-saved").click()
-                m.find_element("id","key-submit").click()
-                m.execute_script("document.body.dataset.noPrf='true'")
-                m.find_element("id","create-passkey").click()
-                m.find_element("id","create-passkey").click()
-                assert "isn’t linked" in m.find_element("id","enroll-info").text
-                assert m.find_element("id","skip-passkey").is_displayed()
-                m.execute_script("delete document.body.dataset.noPrf")
-                m.find_element("id","create-passkey").click()
-                m.find_element("id","create-passkey").click()
             else:
                 for _ in range(50):
                     if m.find_element("id","unlock-passkey").is_displayed():break
@@ -159,6 +149,18 @@ def run_profile(recovery=None):
             if not recovery:
                 check_passkeys(m,original)
                 m.navigate(origin+"/pair")
+                assert m.execute_script("return !localStorage.getItem('at-fire-sync:recovery').includes(arguments[0])",script_args=[original])
+                for _ in range(40):
+                    if m.execute_script("""const c=document.querySelector('#qr-image');
+                        return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
+                    time.sleep(.25)
+                else:raise RuntimeError("Pairing QR did not render")
+                print("PASS: Firefox rendered the pairing QR without prompting")
+                m.execute_script("localStorage.setItem('at-fire-sync:recovery','invalid')")
+                m.navigate(origin+"/pair")
+                for _ in range(50):
+                    if m.execute_script("return !!document.querySelector('#manual-key')?.offsetWidth"):break
+                    time.sleep(.1)
                 m.find_element("css selector","#manual-key summary").click()
                 m.find_element("id","qr-action").click()
                 for _ in range(20):
@@ -167,11 +169,10 @@ def run_profile(recovery=None):
                 else:raise RuntimeError("Pairing did not show a recovery key error")
                 m.find_element("xpath","//button[normalize-space()='Unlock with passkey']").click()
                 for _ in range(40):
-                    if m.execute_script("""const c=document.querySelector('#qr-image');
-                        return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
+                    if m.execute_script("return document.querySelector('#qr-image').clientWidth>0"):break
                     time.sleep(.25)
-                else:raise RuntimeError("Pairing QR did not render")
-                print("PASS: Firefox rendered the pairing QR")
+                else:raise RuntimeError("Pairing fallback did not render")
+                assert m.execute_script("return localStorage.getItem('at-fire-sync:recovery') !== 'invalid'")
                 m.navigate(origin+"/at-firefox-tab")
             # Login starts a background sync. Waiting for its lock shouldn't
             # consume the manual sync attempts on a busy test host.

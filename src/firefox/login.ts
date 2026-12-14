@@ -4,7 +4,6 @@ import { profile } from './identity.ts'
 import { desktopCode, nativeCode } from './codes.ts'
 import type { remote } from '../storage/spaces.ts'
 import { verifyGeneration } from '../storage/recovery.ts'
-import { initialBackup, confirmBackup } from '../storage/passkey.ts'
 
 function authenticated({ did, req, origin }: Context) {
   check(did && req.headers.origin === origin, 403)
@@ -24,8 +23,7 @@ export function beginLogin(context: Context) {
 export function finishLogin(context: Context, getRemote: typeof remote) {
   const did = authenticated(context)
   const { db, browser, body, origin } = context
-  const { kid, challenge, jwe, transaction, proof, passkey } = JSON.parse(body)
-  const backup = passkey === undefined ? undefined : initialBackup(origin, did, passkey)
+  const { kid, challenge, jwe, transaction, proof } = JSON.parse(body)
   check(typeof transaction === 'string', 403)
   const flow = db.get('login:' + hash(transaction))
   check(flow?.did === did && flow.browser === browser, 403)
@@ -37,9 +35,7 @@ export function finishLogin(context: Context, getRemote: typeof remote) {
     const old = checkLink(db, did, origin, kid, proof)
     const active = await locked('sync:' + did, async () => {
       const call = await getRemote(context.oauth, did)
-      await verifyGeneration(call, did, kid, proof, backup)
-      // Also check retries where the generation was already committed.
-      if (backup) await confirmBackup(call, did, backup)
+      await verifyGeneration(call, did, kid, proof)
       return old ?? createLink(db, did, origin, kid, proof)
     })
     const authorization = { did, binding: hash(active.secret), challenge, jwe }
