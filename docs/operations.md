@@ -108,6 +108,8 @@ seconds. Failed batches are dropped and emit `export_failed` locally.
 
 ## Request timings
 
+For Sync, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, and `publish` sums remote write times including cleanup. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes queue time. Unreached or incomplete stages can report zero.
+
 Inspect `Server-Timing` in the browser's Network panel. Dynamic routes report milliseconds from application handler entry to response creation (`total`), split into service initialization (`init`), browser/session checks (`session`), request body (`body`), and route work (`handler` or `dashboard`). On failure, `error` measures creating the error response. Static files, network transit and browser rendering are outside these measurements.
 
 Nested metrics are **not additive**: `restore` is the part of `session` waiting for the OAuth check, including shared in-flight work. `data` and `render` break down signed-in dashboard preparation and HTML generation. `space` measures cumulative Space calls during SyncStorage handling and can overlap if requests run in parallel. Dashboard logs include the same breakdown rounded to milliseconds.

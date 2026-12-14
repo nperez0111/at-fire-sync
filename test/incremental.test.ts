@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
+import { encode, restore } from '../src/space/manifest.ts'
 import { open, readSnapshot } from '../src/space/publish.ts'
 import { type Snapshot } from '../src/space/snapshot.ts'
 
@@ -136,6 +137,57 @@ test('interrupted staging cleans only its own keys and competing publishes stay 
   const results = await Promise.allSettled([a.commit(), b.commit()])
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
   assert.deepEqual(await cold(), a.state)
+})
+
+function smallCollections() {
+  const state: Snapshot = { modified: 1, collections: {} }
+  for (let i = 0; i < 12; i++) {
+    state.collections[':c' + i] = {
+      modified: 1,
+      items: { ':a': { id: 'a', modified: 1, payload: String(i) } },
+    }
+  }
+  state.collections[':copy'] = state.collections[':c0']
+  return { state, ...encode(state, new Map()) }
+}
+
+test('cold reads share six slots across collections and refill without a batch barrier', async () => {
+  const { state, data, added, bytes } = smallCollections()
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const result = restore(data, hash(data), async (ref) => {
+    if (++calls !== 6) await wait
+    return { content: added.get(ref) }
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  const started = calls
+  release()
+  const restored = await result
+  assert.equal(started, 7)
+  assert.equal(calls, 12)
+  assert.equal(restored.bytes, bytes)
+  assert.deepEqual(restored.state, state)
+})
+
+test('a failed cold read stops queued collections even as outstanding reads finish', async () => {
+  const { data, added } = smallCollections()
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const result = restore(data, hash(data), async (ref) => {
+    if (++calls === 3) return null
+    await wait
+    return { content: added.get(ref) }
+  })
+  await assert.rejects(result, { status: 503 })
+  release()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(calls, 6)
 })
 
 test('cold readers reject bad content, missing chunks and tampered manifests', async () => {

@@ -94,7 +94,7 @@ export async function restore(
   )
   const state: Snapshot = { modified: index.modified, collections: {} }
   const refs = new Map<string, string>()
-  const pending = new Map<string, Promise<Buffer>>()
+  const counts = new Map<string, number>()
   async function fetchChunk(ref: string) {
     const key = namespace + ref
     const hit = namespace && cache.get(key)
@@ -105,12 +105,6 @@ export async function restore(
     if (namespace) remember(key, content)
     return raw
   }
-  function part(ref: string) {
-    const chunk = pending.get(ref) ?? fetchChunk(ref)
-    pending.set(ref, chunk)
-    return chunk
-  }
-  let bytes = 0
   for (const [name, col] of Object.entries(index.collections)) {
     check(
       /^:[\w.-]{1,32}$/.test(name) &&
@@ -126,15 +120,33 @@ export async function restore(
       const id = ref.slice(0, 43)
       check(!refs.has(id) || refs.get(id) === ref, 503)
       refs.set(id, ref)
+      counts.set(ref, (counts.get(ref) ?? 0) + 1)
     }
-    // Bound cold-read concurrency and count repeated references against quota.
-    const parts: Buffer[] = []
-    for (let i = 0; i < col.chunks.length; i += 6) {
-      const batch = await Promise.all(col.chunks.slice(i, i + 6).map(part))
-      for (const raw of batch) bytes += raw.length
-      check(bytes <= profileBytes, 503)
-      parts.push(...batch)
+  }
+
+  // Share one queue across collections. Fetch once, charge every occurrence.
+  const queue = counts.entries()
+  const chunks = new Map<string, Buffer>()
+  let bytes = 0
+  let failed = false
+  async function worker() {
+    try {
+      for (const [ref, count] of queue) {
+        if (failed) return
+        const raw = await fetchChunk(ref)
+        bytes += raw.length * count
+        check(bytes <= profileBytes, 503)
+        chunks.set(ref, raw)
+      }
+    } catch (error) {
+      failed = true
+      throw error
     }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, counts.size) }, worker))
+
+  for (const [name, col] of Object.entries(index.collections)) {
+    const parts = col.chunks.map((ref) => chunks.get(ref)!)
     state.collections[name] = {
       modified: col.modified,
       items: parse(Buffer.concat(parts).toString()),

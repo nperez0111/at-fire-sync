@@ -5,11 +5,13 @@ import type { Call } from '../src/space/remote.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const records = new Map<string, unknown>()
+const latency = Number(process.env.PDS_LATENCY_MS ?? 0)
 let calls = 0,
   read = 0,
   written = 0
 const call: Call = async (op, args) => {
   calls++
+  if (latency) await new Promise((resolve) => setTimeout(resolve, latency))
   if (op === 'applyWrites') {
     written += Buffer.byteLength(JSON.stringify(args))
     for (const { rkey, value } of args.writes as { rkey: string; value?: object }[]) {

@@ -19,6 +19,7 @@ export async function withSpace(
     status = 503
   try {
     const request = await getRemote(oauth, user.did)
+    if (c.timings) c.timings.restore = Date.now() - start
     const measured: Call = async (op, data, missing) => {
       calls++
       if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
@@ -27,12 +28,18 @@ export async function withSpace(
       try {
         response = await request(op, data, missing)
       } finally {
-        if (c.timings) c.timings.space = (c.timings.space ?? 0) + (performance.now() - started)
+        if (c.timings) {
+          const duration = performance.now() - started
+          c.timings.space = (c.timings.space ?? 0) + duration
+          if (op === 'applyWrites') c.timings.publish = (c.timings.publish ?? 0) + duration
+        }
       }
       if (response) read_bytes += Buffer.byteLength(JSON.stringify(response))
       return response
     }
+    const opening = performance.now()
     const store = await open(measured, user.did, user.kid)
+    if (c.timings) c.timings.snapshot = performance.now() - opening
     const result = await run(store)
     status = res.statusCode
     recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
@@ -45,6 +52,10 @@ export async function withSpace(
     log({
       event: 'space',
       operation: req.method === 'GET' ? 'read' : 'write',
+      queue_ms: Math.round(c.timings?.queue ?? 0),
+      restore_ms: Math.round(c.timings?.restore ?? 0),
+      snapshot_ms: Math.round(c.timings?.snapshot ?? 0),
+      publish_ms: Math.round(c.timings?.publish ?? 0),
       calls,
       read_bytes,
       written_bytes,

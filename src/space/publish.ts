@@ -18,8 +18,9 @@ export async function readSnapshot(
   get: (rkey: string) => Promise<any>,
   key: string,
   namespace?: string,
+  policy?: Promise<unknown>,
 ) {
-  const head = await get(key)
+  const [, head] = await Promise.all([policy, get(key)])
   // Every first publish creates its guard in the same transaction. Losing
   // just the head must not make an established account look brand new.
   const prefix = `chunk-${key.slice(5)}-`
@@ -45,7 +46,6 @@ export async function readSnapshot(
 // Large snapshots stage unreferenced chunks before atomically replacing the
 // head. A create-only revision guard fences competing writers.
 export async function open(call: Call, did: string, kid: string) {
-  await personal(call, did)
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
   const get = async (rkey: string) => {
@@ -55,7 +55,14 @@ export async function open(call: Call, did: string, kid: string) {
     return record.value
   }
   const namespace = `${repo.space}/${key}/`
-  const { head, state, version, prefix, refs, bytes } = await readSnapshot(get, key, namespace)
+  // Both reads target the same authenticated Space. Do not follow references,
+  // populate the chunk cache or allow writes until policy validation succeeds.
+  const { head, state, version, prefix, refs, bytes } = await readSnapshot(
+    get,
+    key,
+    namespace,
+    personal(call, did),
+  )
   const usage = {
     bytes,
     limit: profileBytes,

@@ -4,7 +4,9 @@ import type { IncomingMessage } from 'node:http'
 import type { Service } from '../app/service.ts'
 import type { ProtocolReply } from './protocol.ts'
 export type Context = {
-  timings?: Partial<Record<'restore' | 'data' | 'render' | 'space', number>>
+  timings?: Partial<
+    Record<'restore' | 'data' | 'render' | 'space' | 'queue' | 'snapshot' | 'publish', number>
+  >
   req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>
   res: Reply
   db: Store

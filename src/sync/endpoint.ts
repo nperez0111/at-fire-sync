@@ -30,7 +30,9 @@ async function execute(c: RequestContext, event: H3Event, run: (resource: Resour
   const verify = (id: string) => credential(db, origin, uid, id)
   const id = hawk(req, origin, body, db, (id) => verify(id).key)
   const user = verify(id)
+  const queued = performance.now()
   return locked('sync:' + user.did, async () => {
+    if (c.timings) c.timings.queue = performance.now() - queued
     check(verify(id).key === user.key, 401)
     return withSpace(c, user, async (store) => {
       const before = store.state.modified

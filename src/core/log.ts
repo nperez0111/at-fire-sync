@@ -14,6 +14,10 @@ type Event =
   | {
       event: 'space'
       operation: 'read' | 'write'
+      queue_ms: number
+      restore_ms: number
+      snapshot_ms: number
+      publish_ms: number
       calls: number
       read_bytes: number
       written_bytes: number

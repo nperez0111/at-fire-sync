@@ -19,7 +19,7 @@ See the [README](README.md) for current setup, deployment and limitations.
 - **Desktop verification:** Two Firefox ESR profiles transferred bookmarks,
   history, a login and an open tab using an in-memory Space. An earlier prototype
   also transferred a bookmark through a real PDS.
-- **Mobile sign-in:** iPhone sign-in and authenticated Sync traffic were observed.
+- **Mobile sync:** Two-way sync between iOS and desktop was confirmed by a user.
   Automated tests exercise iOS and Android sign-in, key delivery and QR pairing.
 
 ## Next: verify mobile sync
@@ -28,12 +28,12 @@ Use a disposable AT identity and a fresh desktop profile. Record the Firefox
 and OS versions, exact settings and any restart required. Never record recovery
 keys, raw OAuth URLs, cookies or authorization headers.
 
-| Client or flow        | Evidence still needed                                                                                                             |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| iPhone manual sign-in | Create a bookmark on each device and confirm both transfers. Edit one and delete the other, then check both profiles.             |
-| Mobile QR pairing     | Scan a real code on iOS and Android, compare numbers, approve and sync. Check cancellation, expiry and replay.                    |
-| Android               | Repeat Firefox 162’s successful emulator sign-in and live sync on a physical device. Verify bookmark transfer in both directions. |
-| iPad                  | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                             |
+| Client or flow    | Evidence still needed                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| iPhone follow-up  | Two-way sync confirmed. Check edits and deletions after restart and token renewal.                                                |
+| Mobile QR pairing | Scan a real code on iOS and Android, compare numbers, approve and sync. Check cancellation, expiry and replay.                    |
+| Android           | Repeat Firefox 162’s successful emulator sign-in and live sync on a physical device. Verify bookmark transfer in both directions. |
+| iPad              | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                             |
 
 For each client, repeat Sync after restart and after the one-hour token expires.
 Disconnect the phone, confirm it loses access while desktop keeps syncing, then

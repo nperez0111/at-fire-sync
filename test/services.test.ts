@@ -295,6 +295,27 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   assert.ok(!JSON.stringify(status).includes('opaque'))
   assert.deepEqual(await request(path).run(), ['a'])
 })
+test('policy and head reads overlap, but invalid policy blocks all dependent reads', async () => {
+  const calls: string[] = []
+  let deny!: () => void
+  const policy = new Promise<null>((resolve) => {
+    deny = () => resolve(null)
+  })
+  const pending = open(
+    async (op, args) => {
+      calls.push(op === 'getSpace' ? op : String(args.rkey))
+      return op === 'getSpace' ? policy : null
+    },
+    did,
+    kid,
+  )
+  const initial = [...calls]
+  deny()
+  await assert.rejects(pending, { status: 403 })
+  assert.deepEqual(initial, ['getSpace', 'head-' + hash(kid)])
+  assert.deepEqual(calls, initial)
+})
+
 test('Space reload, large snapshots, competing commits, generation isolation and policy', async () => {
   const { call } = fixture()
   const a = await open(call, did, kid),

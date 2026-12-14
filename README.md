@@ -11,7 +11,7 @@ Personal Data Server (PDS). You don’t need a Mozilla account or a browser exte
 | Firefox client                                                    | What we’ve verified                                                                                                                                                        |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Firefox ESR synced existing bookmarks, history, a saved login and an open tab between two profiles in a test Space. An earlier live PDS trial verified a bookmark.         |
-| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation.                                      |
+| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | Two-way sync between iPhone and desktop confirmed. QR scanning and iPad use still need device confirmation.                                                                |
 | [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space. Physical devices and cross-device bookmark transfer remain unverified. |
 
 Keep a separate backup of your data. Each key generation supports
