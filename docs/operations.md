@@ -27,7 +27,7 @@ Only the publish job gets package write access. Record the pushed digest, projec
 Pin the digest in your deployment override and use `--no-build` when consuming
 a published image. Release does not deploy.
 
-## Encrypted cold backup
+## Encrypted live and offline backups
 
 Use Linux, Bash, GNU tar/coreutils, Node 24, Docker Compose and `age`. Run from
 the release checkout. Generate an identity **on a separate recovery machine**
@@ -38,15 +38,30 @@ before relying on this key.
 The archive contains `service.sqlite`, `db.key` and `oauth.jwk` together.
 Anyone with the archive and identity can read server credentials. Use a private
 encrypted filesystem or adequately sized tmpfs for `TMPDIR`: staging contains
-plaintext keys and needs room for multiple copies. Avoid concurrent lifecycle
-operations. Set `COMPOSE_PROJECT_NAME` explicitly to the **existing** project;
-the tool expects `<project>_sync` and `<project>_sync-key`. Pre-pull
-`node:24-alpine` before the maintenance window.
+plaintext keys and needs room for multiple copies. Do not rotate keys, replace
+volumes or redeploy during backup. Set `COMPOSE_PROJECT_NAME` explicitly to
+the **existing** project; the tool expects `<project>_sync` and
+`<project>_sync-key`. Pre-pull `node:24-alpine` before the first run.
 
 ```bash
 export COMPOSE_PROJECT_NAME=at-fire-sync
 export AGE_RECIPIENT='age1...'
 archive="/secure/backups/sync-$(date -u +%Y%m%dT%H%M%SZ).age"
+bash scripts/backup.sh backup-live "$archive"
+```
+
+Leave Sync running for `backup-live`. The helper mounts both volumes read-only
+and uses Node's native `node:sqlite` backup API in a read transaction. The
+standalone snapshot includes committed WAL data as of the first read, excluding
+pending and later writes. Allow space for the database in the helper's `/stage`
+tmpfs and for WAL growth while the snapshot is open. Both modes validate the
+snapshot and keys before publishing a complete encrypted archive.
+
+If SQLite cannot open the live WAL read-only or the live backup fails, check
+the error. For an offline retry, use a fresh archive name and stop all writers:
+
+```bash
+archive="/secure/backups/sync-offline-$(date -u +%Y%m%dT%H%M%SZ).age"
 (
   set -e
   docker compose stop sync
@@ -56,14 +71,13 @@ archive="/secure/backups/sync-$(date -u +%Y%m%dT%H%M%SZ).age"
 docker compose ps sync
 ```
 
-Keep all writers stopped throughout the backup. Both source volumes are mounted
-read-only. After an abrupt shutdown, committed writes may still be in
-`service.sqlite-wal`. The tool copies the database and any WAL into private
+`backup` refuses running volume consumers. After an abrupt shutdown, committed
+writes may still be in `service.sqlite-wal`. The tool copies the database and any WAL into private
 staging, lets SQLite rebuild the `-shm` index and checkpoints the staged copy
 before validating and archiving the standalone database.
 
-Check the backup exit status and `/health` after restart. A running volume
-consumer, unexpected sidecar (including `-journal`), symlink or nonregular
+Check the backup exit status and `/health` after restart. An unexpected
+sidecar (including `-journal`), symlink or nonregular
 sidecar, failed checkpoint, validation error or existing destination fails
 backup. Investigate recovery on a separate copy; never delete source sidecars
 to force a backup. Schedule daily and before upgrades,
@@ -104,15 +118,25 @@ volumes. After new writes, reconcile state first. Avoid `docker compose down -v`
 
 Run `bash scripts/test-backup.sh` for a synthetic drill. It uses random project
 names, disposable volumes and a temporary identity, checks corrupted inputs
-and overwrite refusal, checks that the source files stay intact, and verifies
-that a commit present only in the WAL survives restore.
+and overwrite refusal, checks offline WAL recovery without source changes,
+and restores a live snapshot taken with an uncommitted transaction open.
 
 ## Monitoring
 
-Structured JSON events on stdout report HTTP status and duration by service
+LogTape writes newline-delimited JSON to stdout. Each line contains a UTC ISO
+`timestamp`, `level`, `service` (`at-fire-sync`), `event` and flat event-specific
+fields. This is an application schema, not OTLP. Events report HTTP status and duration by service
 area, and Space call counts, bytes and duration by operation. Monitor repeated
 5xx responses, rising Space latency and `diagnostics_failed` events. A healthy
 `/health` response checks the local service, not a user's PDS.
+
+Every minute `sqlite` reports `operations`, `failures`, `total_ms` and `max_ms`
+for the interval and the current `db_bytes` and `wal_bytes`. A failed operation,
+an operation taking at least 100 ms or a WAL file of at least 64 MiB raises
+the level to `warning`. WAL size includes reusable space: investigate sustained
+growth rather than treating it as a count of pending writes. Check disk space,
+permissions and database health on `sqlite_maintenance_failed`. These are log
+events; notifications require a separate collector and alert rule.
 
 For optional OpenObserve ingestion, use a Compose override to set
 `OPENOBSERVE_URL` to `https://HOST/api/ORG/STREAM/_json` and

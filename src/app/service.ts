@@ -1,4 +1,5 @@
 import { Store } from '../core/store.ts'
+import { maintain } from '../core/maintenance.ts'
 import { https } from '../core/validation.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope } from '../space/personal.ts'
@@ -27,10 +28,11 @@ export async function createService() {
   if (process.env.SERVICE && process.env.SERVICE !== 'unified')
     throw new Error('Split deployments are no longer supported. Use one ORIGIN and database.')
   const origin = https(process.env.ORIGIN!)
-  const db = new Store(process.env.DB || 'unified.sqlite')
+  const path = process.env.DB || 'unified.sqlite'
+  const db = new Store(path)
   const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
   warmDashboard()
-  setInterval(() => db.prune(), 60000).unref()
+  setInterval(() => maintain(db, path), 60000).unref()
   return {
     getRemote: remote,
     db,

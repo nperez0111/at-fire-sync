@@ -25,6 +25,9 @@ importers:
       '@atproto/oauth-client-node':
         specifier: ^0.6.0
         version: 0.6.0
+      '@logtape/logtape':
+        specifier: ^2.4.3
+        version: 2.4.3
       '@substrate-system/actor-typeahead':
         specifier: 0.0.4
         version: 0.0.4
@@ -353,6 +356,9 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@logtape/logtape@2.4.3':
+    resolution: {integrity: sha512-EkXZ9QjKT3yTeA3HN3eCNlMJ0heTx3+WIC1RUAH68qvkqIZRwIbRSBzM7vBXSjtf4qSON9h0j9X1gvQeIywr+w==}
 
   '@oxc-project/runtime@0.162.0':
     resolution: {integrity: sha512-o6+hnD1eCYuFzUm3I6gOKMgeodCgG3AbUm0I4DeK9XPZIlmKygDnw9M/1FBBKFoNmPrphUSxfcsSV6vg6XqcVw==}
@@ -1731,6 +1737,8 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@logtape/logtape@2.4.3': {}
 
   '@oxc-project/runtime@0.162.0': {}
 

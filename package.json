@@ -17,6 +17,7 @@
     "@atproto-labs/fetch-node": "^0.6.1",
     "@atproto/jwk-jose": "^0.3.0",
     "@atproto/oauth-client-node": "^0.6.0",
+    "@logtape/logtape": "^2.4.3",
     "@substrate-system/actor-typeahead": "0.0.4",
     "h3": "2.1.1",
     "hono": "^5.0.2",

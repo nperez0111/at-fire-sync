@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 077
 die() { echo "$*" >&2; exit 1; }
-[[ $# == 2 ]] || die 'Usage: backup.sh {backup|verify|restore} FILE.age'
+[[ $# == 2 ]] || die 'Usage: backup.sh {backup-live|backup|verify|restore} FILE.age'
 script_dir=$(cd "$(dirname "$0")" && pwd)
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
@@ -20,14 +20,17 @@ if [[ $1 != verify ]]; then
 fi
 
 case $1 in
-  backup)
+  backup-live|backup)
     : "${AGE_RECIPIENT:?Set the age public recipient}"
     docker volume inspect "$data" "$keys" >/dev/null
-    for vol in "$data" "$keys"; do
-      active=$(docker ps -q --filter "volume=$vol")
-      [[ -z $active ]] || die "Stop containers using $vol first"
-    done
-    "${helper[@]}" -v "$data:/data:ro" -v "$keys:/keys:ro" node:24-alpine sh -ec '
+    if [[ $1 == backup ]]; then
+      for vol in "$data" "$keys"; do
+        active=$(docker ps -q --filter "volume=$vol")
+        [[ -z $active ]] || die "Stop containers using $vol first"
+      done
+    fi
+    "${helper[@]}" -v "$data:/data:ro" -v "$keys:/keys:ro" --tmpfs /stage node:24-alpine sh -ec '
+      mode=$1
       for f in /data/service.sqlite /keys/db.key /keys/oauth.jwk; do
         test -f "$f" && test ! -L "$f" || exit 1
       done
@@ -41,8 +44,22 @@ case $1 in
           *) echo "Unexpected SQLite sidecar; recover database first" >&2; exit 1 ;;
         esac
       done
+      if test "$mode" = backup-live; then
+        node --input-type=module <<JS
+import { DatabaseSync, backup } from "node:sqlite"
+const db = new DatabaseSync("/data/service.sqlite", { readOnly: true })
+try {
+  // Pin one read snapshot across all backup steps while WAL writers continue.
+  db.exec("PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=5000; BEGIN; SELECT count(*) FROM sqlite_schema")
+  await backup(db, "/stage/service.sqlite")
+} finally {
+  db.close()
+}
+JS
+        set -- stage/service.sqlite keys/db.key keys/oauth.jwk
+      fi
       tar cf - -C / "$@"
-    ' | tar xf - --strip-components=1 --no-same-owner -C "$stage"
+    ' sh "$1" | tar xf - --strip-components=1 --no-same-owner -C "$stage"
     if [[ -s $stage/service.sqlite-wal ]]; then
       chmod 600 "$stage/service.sqlite" "$stage/service.sqlite-wal"
       node --input-type=module - "$stage/service.sqlite" <<'JS'
@@ -90,6 +107,6 @@ JS
         '
     fi
     ;;
-  *) die 'Expected backup, verify or restore' ;;
+  *) die 'Expected backup-live, backup, verify or restore' ;;
 esac
 echo "$1 succeeded"

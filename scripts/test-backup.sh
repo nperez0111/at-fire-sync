@@ -6,6 +6,7 @@ tmp=$(mktemp -d)
 source_project="backup-test-$(node -p 'crypto.randomUUID()')"
 target="${source_project}-restore"
 cleanup() {
+  docker rm -f "$source_project" >/dev/null 2>&1 || true
   rm -rf -- "$tmp"
   docker volume rm "$source_project"_sync{,-key} "$target"_sync{,-key} >/dev/null 2>&1 || true
 }
@@ -53,9 +54,11 @@ test -s "$tmp/crash/service.sqlite-wal"
 source_mount="${source_project}_sync:/data"
 "${helper[@]}" -v "$source_mount" node:24-alpine touch /data/service.sqlite-journal
 reject "${tool[@]}" backup "$tmp/journal.age"
+reject "${tool[@]}" backup-live "$tmp/live-journal.age"
 "${helper[@]}" -v "$source_mount" node:24-alpine sh -ec \
   'rm /data/service.sqlite-journal; ln -s missing /data/service.sqlite-wal'
 reject "${tool[@]}" backup "$tmp/symlink.age"
+reject "${tool[@]}" backup-live "$tmp/live-symlink.age"
 "${helper[@]}" -v "$source_mount" node:24-alpine rm /data/service.sqlite-wal
 tar cf - -C "$tmp/crash" service.sqlite service.sqlite-wal service.sqlite-shm |
   "${helper[@]}" -i -v "$source_mount" node:24-alpine tar xf - -C /data
@@ -66,6 +69,39 @@ for file in service.sqlite service.sqlite-wal service.sqlite-shm; do
   tar xOf "$tmp/source.tar" "$file" | cmp - "$tmp/crash/$file"
 done
 reject "${tool[@]}" backup "$archive"
+"${tool[@]}" verify "$archive"
+mkdir "$tmp/cold"
+age -d -i "$AGE_IDENTITY" "$archive" | tar xf - -C "$tmp/cold"
+DB_KEY_FILE=$tmp/cold/db.key node --input-type=module - "$tmp/cold/service.sqlite" <<'JS'
+import { Store } from './src/core/store.ts'
+const store = new Store(process.argv[2])
+if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing cold WAL commit')
+store.db.close()
+JS
+
+# Commit a deletion only to WAL, then keep a second deletion uncommitted.
+"${helper[@]}" -d --name "$source_project" -v "$source_mount" node:24-alpine node -e '
+  const db = new (require("node:sqlite").DatabaseSync)("/data/service.sqlite")
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA wal_autocheckpoint=0")
+  const remove = db.prepare("DELETE FROM kv WHERE k=?")
+  remove.run("fixture")
+  db.exec("BEGIN IMMEDIATE")
+  remove.run("wal-only")
+  require("node:fs").writeFileSync("/tmp/ready", "")
+  setInterval(() => {}, 1000)
+' >/dev/null
+docker exec "$source_project" sh -ec '
+  for i in $(seq 1 50); do
+    if test -f /tmp/ready; then test -s /data/service.sqlite-wal; exit; fi
+    sleep 0.1
+  done
+  exit 1
+'
+reject "${tool[@]}" backup "$tmp/active.age"
+archive=$tmp/live.age
+"${tool[@]}" backup-live "$archive"
+docker exec "$source_project" test -s /data/service.sqlite-wal
+reject "${tool[@]}" backup-live "$archive"
 "${tool[@]}" verify "$archive"
 head -c -1 "$archive" > "$tmp/truncated.age"
 reject "${tool[@]}" verify "$tmp/truncated.age"
@@ -93,6 +129,7 @@ DB_KEY_FILE=$tmp/db.key node --input-type=module - "$tmp/service.sqlite" <<'JS'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
 if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing WAL commit')
+if (store.get('fixture')) throw new Error('Missing live WAL deletion')
 store.db.close()
 JS
 echo 'Isolated recovery passed'
