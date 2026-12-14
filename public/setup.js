@@ -109,21 +109,11 @@ const ios =
 const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#configure'
 const start = document.querySelector('#start')
 if (start) {
-  const platforms = document.querySelectorAll('.platforms a')
-  function choose(link) {
-    for (const item of platforms) item.removeAttribute('aria-current')
-    link.setAttribute('aria-current', 'true')
+  const link = document.querySelector(`.platforms a[href="/setup${preferred}"]`)
+  if (link) {
     start.href = link.href
     start.querySelector('strong').textContent =
       link.hash === '#configure' ? 'Set up Firefox' : `Set up Firefox on ${link.textContent.trim()}`
-  }
-  for (const link of platforms) {
-    if (link.hash === preferred) choose(link)
-    link.addEventListener('click', (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      event.preventDefault()
-      choose(link)
-    })
   }
 }
 
@@ -136,7 +126,8 @@ if (wizard) {
   function showStep(focus) {
     if (focus && location.hash === '#main') return
     const hash = location.hash || preferred
-    const current = steps.find((step) => step.id === hash.slice(1)) || steps[0]
+    const current =
+      steps.find((step) => step.id === hash.slice(1)) || wizard.querySelector(preferred)
     const selected = current.closest('[data-guide]')
     for (const guide of guides) guide.hidden = guide !== selected
     for (const device of devices) {
@@ -150,7 +141,7 @@ if (wizard) {
     }
     if (focus) {
       current.focus({ preventScroll: true })
-      wizard.scrollIntoView({ block: 'start' })
+      current.scrollIntoView({ block: 'start' })
     }
   }
   showStep(false)

@@ -1,33 +1,16 @@
 import { getCookie, type H3Event } from 'h3'
 import type { RequestContext } from '../http/context.ts'
 import { resetCallback } from './reset.ts'
+import { authorization, currentLogin } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
 import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { check } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
-import { now } from '../core/time.ts'
 import { nativeRequest } from '../firefox/native.ts'
 import { redirectWithCookie, session } from './browser.ts'
 
-let minute = 0,
-  attempts = 0
-const sources = new Map<string, number>()
-export async function startLogin(
-  { db, oauth, origin, scope, body }: RequestContext,
-  event: H3Event,
-) {
-  check(event.req.headers.get('origin') === origin, 403)
-  if (minute !== Math.floor(now() / 60)) {
-    minute = Math.floor(now() / 60)
-    attempts = 0
-    sources.clear()
-  }
-  const source = event.req.headers.get('x-real-ip') || 'direct'
-  const n = (sources.get(source) || 0) + 1
-  check(n <= 10, 429)
-  check(++attempts <= 60, 429)
-  sources.set(source, n)
+export async function startLogin({ db, oauth, scope, body }: RequestContext, event: H3Event) {
   const form = new URLSearchParams(body)
   const handle = form.get('handle')?.trim().replace(/^@/, '').toLowerCase()
   check(handle && handle.length <= 253 && /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(handle))
@@ -53,14 +36,20 @@ export async function callback(ctx: RequestContext, event: H3Event) {
   const { db, url, oauth } = ctx
   const state = getCookie(event, '__Host-flow')
   const param = url.searchParams.get('state')
-  check(state && param && db.get('state:' + param)?.appState === state, 403)
+  check(
+    state &&
+      param &&
+      url.searchParams.getAll('state').length === 1 &&
+      db.get('state:' + param)?.appState === state,
+    403,
+  )
   if (state.startsWith('reset-')) return resetCallback(ctx, event, state)
-  const result = await oauth.callback(url.searchParams)
+  const started = db.get('login-start:' + hash(state)) ?? 0
+  const result = await authorization.run({ started }, () => oauth.callback(url.searchParams))
   // The account isn't known at /login. Don't turn an older, still outstanding
   // OAuth flow into a new browser session after that account has been reset.
-  const started = db.get('login-start:' + hash(state)) ?? 0
   db.del('login-start:' + hash(state))
-  const current = () => check(started > (db.get('reset-at:' + result.session.did) ?? -1), 403)
+  const current = () => currentLogin(db, result.session.did, started)
   current()
   const target = db.get('return:' + hash(state))
   db.del('return:' + hash(state))

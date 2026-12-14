@@ -48,8 +48,8 @@ function Configure({ origin, platform }: GuideProps) {
 
 function AdditionalDevice({ origin }: SetupProps) {
   return (
-    <section id="add" class="af-panel" tabIndex={-1}>
-      <h2>Pair a mobile device by QR code</h2>
+    <section id="add" class="af-panel" tabIndex={-1} aria-labelledby="add-title">
+      <h2 id="add-title">Pair a mobile device by QR code</h2>
       <p>Unlock Sync on your computer without typing a key on the phone.</p>
       <ol>
         <li>
@@ -94,7 +94,7 @@ function SignIn({ origin, platform }: GuideProps) {
         <li>
           {platform === 'configure' && (
             <>
-              Open <strong>☰ → Settings → Sync</strong> and choose <strong>Sign in</strong>.
+              Open <strong>Menu → Settings → Sync</strong> and choose <strong>Sign in</strong>.
             </>
           )}
           {platform === 'ios' && (
@@ -105,7 +105,7 @@ function SignIn({ origin, platform }: GuideProps) {
           )}
           {platform === 'android' && (
             <>
-              Open Firefox and tap <strong>☰ → Sign in</strong>.
+              Open Firefox and tap <strong>Menu → Sign in</strong>.
             </>
           )}
         </li>
@@ -122,17 +122,17 @@ function CheckSync({ platform }: Pick<GuideProps, 'platform'>) {
         <li>
           {platform === 'configure' && (
             <>
-              Open <strong>☰ → Settings → Sync</strong> and look for your account.
+              Open <strong>Menu → Settings → Sync</strong> and look for your account.
             </>
           )}
           {platform === 'ios' && (
             <>
-              Open <strong>☰ → Settings</strong> in Firefox and look for your account.
+              Open <strong>Menu → Settings</strong> in Firefox and look for your account.
             </>
           )}
           {platform === 'android' && (
             <>
-              Open <strong>☰ → your handle</strong> and check the time under{' '}
+              Open <strong>Menu → your handle</strong> and check the time under{' '}
               <strong>Sync now</strong>.
             </>
           )}
@@ -223,6 +223,7 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
 
 function Guide({ platform, origin }: GuideProps) {
   const prefix = platform === 'configure' ? '' : platform + '-'
+  const device = { configure: 'Desktop', ios: 'iPhone / iPad', android: 'Android' }[platform]
   const steps = [
     {
       id: platform,
@@ -247,7 +248,10 @@ function Guide({ platform, origin }: GuideProps) {
   ]
   return (
     <div data-guide={platform}>
-      <nav aria-label="Setup steps">
+      <noscript>
+        <h2>{device}</h2>
+      </noscript>
+      <nav aria-label={`${device} setup steps`}>
         {steps.map(({ id, label }, i) => (
           <a href={'#' + id}>
             <span>{i + 1}</span>
@@ -259,8 +263,13 @@ function Guide({ platform, origin }: GuideProps) {
         const previous = steps[i - 1]
         const next = steps[i + 1]
         return (
-          <section class="af-panel" id={id} tabIndex={-1}>
-            <h2>{title}</h2>
+          <section class="af-panel" id={id} tabIndex={-1} aria-labelledby={`${id}-title`}>
+            <h2 id={`${id}-title`}>
+              <span class="sr-only">
+                {device}, step {i + 1} of {steps.length}:{' '}
+              </span>
+              {title}
+            </h2>
             {body}
             <div class="af-row">
               {previous && <a href={'#' + previous.id}>← Back</a>}

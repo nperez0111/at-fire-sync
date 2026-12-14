@@ -12,6 +12,7 @@ services:
       options: { max-size: '10m', max-file: '3' }
     environment:
       PORT: '8000'
+      TRUST_REAL_IP: ${TRUST_REAL_IP:-0}
       DB_KEY_FILE: /keys/db.key
       OAUTH_KEY_FILE: /keys/oauth.jwk
       ORIGIN: ${ORIGIN:-https://at-fire-sync.nickthesick.com}

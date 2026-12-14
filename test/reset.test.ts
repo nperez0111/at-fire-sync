@@ -1,18 +1,22 @@
 import { expect, test } from 'vitest'
 import { hash } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
+import { grantStore } from '../src/oauth/client.ts'
+import { recentlyChecked } from '../src/oauth/checks.ts'
 import { createLink } from '../src/firefox/link.ts'
 import type { Service } from '../src/app/service.ts'
 import { collection, ref, scope } from '../src/space/personal.ts'
 import type { Call } from '../src/space/remote.ts'
-import { browserCookie, testApp } from './app.ts'
+import { browserCookie, pageHeaders, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
 const other = 'did:plc:other'
 const ios = { platform: 'android', code_challenge: hash('pkce'), clientId: 'native' }
 
-function fixture() {
+const deletion = '/settings/delete'
+
+function fixture(path = '/reset') {
   const db = new Store(':memory:')
   const records = new Map([
     ['generation', 'first'],
@@ -26,8 +30,10 @@ function fixture() {
     fail: 0,
     ignore: false,
     writes: 0,
+    reads: 0,
   }
   const call: Call = async (op, args: any) => {
+    provider.reads++
     expect(args.space).toBe(ref(did))
     if (op === 'getSpace') return { space: args.space, policy: { $type: provider.policy } }
     expect(args.repo).toBe(did)
@@ -69,16 +75,23 @@ function fixture() {
       db.set('state:fixture', { appState: options.state })
       return new URL('https://auth.example.org')
     },
-    callback: async () => ({
-      session: { did: provider.did, getTokenInfo: async () => ({ scope: provider.scope }) },
-    }),
+    callback: async () => {
+      if (path === deletion) await grantStore(db).set(provider.did, { token: 'fresh' })
+      return {
+        session: { did: provider.did, getTokenInfo: async () => ({ scope: provider.scope }) },
+      }
+    },
+    restore: async () => ({ did }),
   } as unknown as Service['oauth']
   const app = testApp(db, origin, { oauth, getRemote: async () => call })
   let cookie = browserCookie(db, did)
   db.set('ios-browser:' + hash('fixture'), ios)
   function request(path: string, body?: string, session = cookie, source = origin) {
     return app.request(path, {
-      headers: { cookie: session, origin: source },
+      headers:
+        path === '/begin'
+          ? pageHeaders(source, db.get('browser:' + hash(session.split('=')[1])) ?? did, session)
+          : { cookie: session, origin: source },
       method: body === undefined ? 'GET' : 'POST',
       body,
     })
@@ -87,23 +100,168 @@ function fixture() {
     cookie = response.headers.get('set-cookie')!.split(';')[0]
   }
   async function csrf() {
-    const text = await (await request('/reset')).text()
+    const text = await (await request(path)).text()
     return 'csrf=' + text.match(/name="csrf" value="(\w+)"/)![1]
   }
-  async function reauth() {
-    const login = await request('/reset/login', await csrf())
+  async function reauth(option = '') {
+    const login = await request(path + '/login', (await csrf()) + option)
     expect(login.status).toBe(303)
     const flow = login.headers.get('set-cookie')!.split(';')[0]
     return request('/callback?state=fixture', undefined, cookie + '; ' + flow)
   }
-  async function confirmation() {
-    const response = await reauth()
-    expect(response.headers.get('location')).toBe('/reset')
+  async function confirmation(option = '') {
+    const response = await reauth(option)
+    expect(response.headers.get('location')).toBe(path)
     rotate(response)
     return (await csrf()) + '&confirm=DELETE'
   }
   return { db, records, provider, request, rotate, csrf, reauth, confirmation }
 }
+
+test('delete requires fresh same-account OAuth and a purpose-bound, single-use confirmation', async () => {
+  const f = fixture(deletion)
+  expect((await f.request(deletion, undefined, '')).status).toBe(403)
+  expect(await (await f.request('/settings')).text()).toContain(`href="${deletion}"`)
+  const initial = await (await f.request(deletion)).text()
+  expect(initial).toContain('type="checkbox"')
+  expect(initial).not.toContain(' checked')
+  expect(initial).not.toContain('name="confirm"')
+  const start = await f.csrf()
+  expect((await f.request(deletion, start + '&confirm=DELETE')).status).toBe(403)
+  expect(
+    (await f.request(deletion + '/login', start, undefined, 'https://evil.example')).status,
+  ).toBe(403)
+  expect((await f.request(deletion + '/login', start + '&space=erase&space=erase')).status).toBe(
+    400,
+  )
+  f.provider.did = other
+  expect((await f.reauth()).status).toBe(403)
+  expect(f.db.get('at:' + other)).toBeUndefined()
+  f.provider.did = did
+  const body = await f.confirmation()
+  expect(await (await f.request(deletion)).text()).toContain('Delete account only')
+  expect((await f.request('/reset', body)).status).toBe(403)
+  expect((await f.request(deletion, body, undefined, 'https://evil.example')).status).toBe(403)
+  expect((await f.request(deletion, body + '&csrf=again')).status).toBe(403)
+  expect((await f.request(deletion, body + '&space=erase')).status).toBe(400)
+  expect((await f.request(deletion, body + '&confirm=DELETE')).status).toBe(400)
+  expect((await f.request(deletion, body.replace('DELETE', 'delete'))).status).toBe(400)
+  const cancel = await f.request(deletion, body.replace('confirm=DELETE', 'cancel=yes'))
+  expect(cancel.headers.get('location')).toBe('/settings')
+  expect((await f.request(deletion, body)).status).toBe(403)
+  expect(f.db.get('at:' + did)).toBeDefined()
+  expect(f.provider.reads).toBe(0)
+})
+
+test('delete rejects a reset ticket, expired confirmation or changed account link', async () => {
+  const reset = fixture()
+  expect((await reset.request(deletion, await reset.confirmation())).status).toBe(403)
+  const f = fixture(deletion)
+  const first = await f.confirmation()
+  const [ticket] = f.db.liveKeys(['reset-auth'])
+  f.db.set(ticket, f.db.get(ticket), -1)
+  expect((await f.request(deletion, first)).status).toBe(403)
+  const second = await f.confirmation()
+  createLink(f.db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
+  expect((await f.request(deletion, second)).status).toBe(403)
+  expect(f.db.get('link:' + did)).toBeDefined()
+  expect(f.db.get('at:' + did)).toBeDefined()
+})
+
+test('local deletion removes grants, sessions, caches and settings without Space access', async () => {
+  const f = fixture(deletion)
+  const { db } = f
+  createLink(db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
+  const old = browserCookie(db, did, 'another')
+  const unaffected = browserCookie(db, other, 'other')
+  db.set('at:' + other, { token: 'keep' })
+  db.set('display:' + other, '@other')
+  const device = 'a'.repeat(32)
+  const neighbor = `commands:${did}:nested:${device}:1`
+  db.set(neighbor, true)
+  const owned = {
+    ['display:' + did]: '@owner',
+    ['display-miss:' + did]: true,
+    ['devices:' + did]: {},
+    ['commands:' + did + ':' + device + ':1']: true,
+    ['device-grant:' + did + ':' + device]: 'session:desktop',
+    ['sync-status:' + did]: {},
+    ['existing:' + did]: true,
+    ['unlock:' + hash('fixture')]: 'secret',
+    ['settings-notice:' + hash('another')]: { name: 'Firefox' },
+    ['batch:' + hash(did) + ':queued']: true,
+    'session:desktop': { did },
+    'activity:session:desktop': 1,
+    'hawk-grant:token': 'session:desktop',
+    'ios-refresh:mobile': { did },
+    'ios-session:session': 'mobile',
+    'ios-access:token': { id: 'mobile' },
+    'pair-transfer:receipt': 'session',
+    'qr:pending': { did },
+    'login:pending': { did },
+    ['reset-flow:' + hash('reset-pending')]: { did },
+    'state:pending': { appState: 'reset-pending' },
+  }
+  for (const [key, value] of Object.entries(owned)) db.set(key, value)
+  f.provider.scope = 'atproto'
+  const body = await f.confirmation()
+  expect(recentlyChecked(db, did)).toBe(true)
+  const responses = await Promise.all([f.request(deletion, body), f.request(deletion, body)])
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 403])
+  const success = responses.find((r) => r.ok)!
+  expect(success.headers.get('set-cookie')).toMatch(/__Host-session=;.*Max-Age=0/)
+  expect(await success.text()).toContain('left in your AT Space')
+  expect(f.provider.reads).toBe(0)
+  expect(f.records.size).toBe(2)
+  for (const key of [...Object.keys(owned), 'link:' + did, 'at:' + did, 'reset-at:' + did])
+    expect(db.get(key), key).toBeUndefined()
+  expect(recentlyChecked(db, did)).toBe(false)
+  expect((await f.request('/begin', '{}', old)).status).toBe(403)
+  expect((await f.request('/begin', '{}', unaffected)).status).toBe(200)
+  expect(db.get('at:' + other)).toEqual({ token: 'keep' })
+  expect(db.get('display:' + other)).toBe('@other')
+  expect(db.get(neighbor)).toBe(true)
+  db.set('state:old', { appState: 'old-flow' })
+  db.set('login-start:' + hash('old-flow'), Date.now() - 1000)
+  expect((await f.request('/callback?state=old', undefined, '__Host-flow=old-flow')).status).toBe(
+    403,
+  )
+  await expect(grantStore(db).set(did, { token: 'stale refresh' })).rejects.toThrow()
+  expect(db.get('at:' + did)).toBeUndefined()
+  db.set('state:new', { appState: 'new-flow' })
+  db.set('login-start:' + hash('new-flow'), db.get('deleted-at:' + hash(did)) + 1)
+  db.set('return:' + hash('new-flow'), '/settings')
+  const fresh = await f.request('/callback?state=new', undefined, '__Host-flow=new-flow')
+  expect(fresh.headers.get('location')).toBe('/settings')
+  expect(db.get('at:' + did)).toEqual({ token: 'fresh' })
+})
+
+test('Space deletion checks grant and inventory, fences partial erasure and retries safely', async () => {
+  const f = fixture(deletion)
+  const option = '&space=erase'
+  f.provider.scope = 'atproto'
+  expect((await f.reauth(option)).status).toBe(503)
+  f.provider.scope = scope
+  const body = await f.confirmation(option)
+  expect(await (await f.request(deletion)).text()).toContain('Delete account and erase Sync data')
+  for (let i = 0; i < 230; i++) f.records.set('chunk-' + i, String(i))
+  expect((await f.request(deletion, body)).status).toBe(409)
+  expect(f.provider.writes).toBe(0)
+  f.provider.fail = 2
+  const failure = await f.request(deletion, await f.confirmation(option))
+  expect(failure.headers.get('location')).toBe(deletion)
+  f.rotate(failure)
+  expect(await (await f.request(deletion)).text()).toContain('Space deletion is incomplete')
+  expect(f.records.has('generation')).toBe(true)
+  expect((await f.request('/begin', '{}')).status).toBe(409)
+  expect((await f.request(deletion + '/login', await f.csrf())).status).toBe(409)
+  const success = await f.request(deletion, await f.confirmation(option))
+  expect(await success.text()).toContain('were erased from your AT Space')
+  expect(f.records.size).toBe(0)
+  expect(f.db.get('reset-pending:' + did)).toBeUndefined()
+  expect(f.db.get('at:' + did)).toBeUndefined()
+  expect((await f.request('/begin', '{}')).status).toBe(403)
+})
 
 test('reset needs a fresh matching sign-in, same origin, single-use CSRF and typed confirmation', async () => {
   const f = fixture()

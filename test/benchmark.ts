@@ -1,10 +1,13 @@
 // Deterministic opaque records. Measures JSON bodies, not HTTP/TLS overhead.
+import { marker } from './generation.ts'
 import { hash } from '../src/core/crypto.ts'
 import { open } from '../src/space/publish.ts'
 import type { Call } from '../src/space/remote.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const records = new Map<string, unknown>()
+const generation = marker(did, 'benchmark')
+records.set('generation', generation)
 const latency = Number(process.env.PDS_LATENCY_MS ?? 0)
 let calls = 0,
   read = 0,
@@ -31,7 +34,7 @@ const call: Call = async (op, args) => {
 for (const phase of ['initial', 'unchanged', 'edit']) {
   calls = read = written = 0
   const start = performance.now()
-  const store = await open(call, did, 'benchmark')
+  const store = await open(call, did, 'benchmark', generation.value.digest)
   if (phase === 'initial') {
     store.state.modified = 1
     for (const [name, n] of [

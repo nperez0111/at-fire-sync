@@ -6,7 +6,7 @@ import { Store } from '../src/core/store.ts'
 import { verifyGeneration } from '../src/space/generation.ts'
 import type { Call } from '../src/space/remote.ts'
 import { open } from '../src/space/publish.ts'
-import { browserCookie, result, testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
@@ -52,7 +52,7 @@ function instance(call: Call, origin = 'https://new.example') {
     result(
       await app.request(path, {
         method: 'POST',
-        headers: { origin, cookie },
+        headers: pageHeaders(origin, did, cookie),
         body: JSON.stringify(data),
       }),
     )
@@ -94,21 +94,25 @@ test('a fresh instance recovers the same generation but issues independent crede
   await assert.rejects(second.login(kid, hash('wrong')), { status: 409 })
   assert.equal(second.link(), undefined)
   assert.equal(JSON.stringify([...records.values()]), marker)
-  const snapshot = await open(call, did, first.link().kid)
+  const snapshot = await open(call, did, first.link().kid, first.link().generation)
   snapshot.state.modified = 123
   await snapshot.commit()
   assert.ok((await second.login()).code)
   assert.notEqual(first.link().secret, second.link().secret)
   assert.equal(second.link().origin, second.origin)
-  assert.equal((await open(call, did, second.link().kid)).state.modified, 123)
+  assert.equal(
+    (await open(call, did, second.link().kid, second.link().generation)).state.modified,
+    123,
+  )
 })
 
 test('a missing committed head never appears empty, even with a valid marker', async () => {
   const { call, records } = provider()
-  await instance(call).login()
-  await (await open(call, did, kid)).commit()
+  const local = instance(call)
+  await local.login()
+  await (await open(call, did, kid, local.link().generation)).commit()
   records.delete('head-' + hash(kid))
-  await assert.rejects(open(call, did, kid), { status: 503 })
+  await assert.rejects(open(call, did, kid, local.link().generation), { status: 503 })
   await assert.rejects(instance(call).login(), { status: 503 })
 })
 
@@ -117,7 +121,7 @@ test('neither a matching snapshot nor a local link can replace a missing marker'
     const { call, records } = provider()
     const local = instance(call)
     await local.login()
-    if (snapshot) await (await open(call, did, kid)).commit()
+    if (snapshot) await (await open(call, did, kid, local.link().generation)).commit()
     else records.set('a'.repeat(64) + '-0', { value: { content: 'YQ==' } })
     records.delete('generation')
     const before = new Map(records)
@@ -128,6 +132,22 @@ test('neither a matching snapshot nor a local link can replace a missing marker'
     assert.equal(fresh.link(), undefined)
     assert.deepEqual(records, before)
   }
+})
+
+test('verified re-login upgrades a legacy link without rotating its secret', async () => {
+  const { call, records } = provider()
+  const local = instance(call)
+  await local.login()
+  const { generation, ...legacy } = local.link()
+  const marker = records.get('generation')!
+  assert.equal(generation, marker.value.digest)
+  local.db.set('link:' + did, legacy)
+  records.delete('generation')
+  await assert.rejects(local.login(), { status: 409 })
+  assert.deepEqual(local.link(), legacy)
+  records.set('generation', marker)
+  await local.login()
+  assert.deepEqual(local.link(), { ...legacy, generation })
 })
 
 test('first login reconciles a lost marker response in an empty Space', async () => {

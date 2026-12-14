@@ -1,3 +1,4 @@
+import { marker } from './generation.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { credential } from '../src/firefox/tokens.ts'
@@ -151,7 +152,7 @@ test('lost final write response succeeds only for the exact attempted head', asy
       async (op, args) => {
         if (op === 'getSpace')
           return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-        if (op === 'getRecord') return head
+        if (op === 'getRecord') return args.rkey === 'generation' ? marker(did, kid) : head
         const writes = args.writes as { value: Record<string, unknown> }[]
         const value = writes.at(-1)!.value
         head = { value: competing ? { ...value, prefix: random() } : value }
@@ -159,6 +160,7 @@ test('lost final write response succeeds only for the exact attempted head', asy
       },
       did,
       kid,
+      marker(did, kid).value.digest,
     )
     if (competing) await assert.rejects(store.commit(), { status: 503 })
     else await store.commit()
@@ -307,8 +309,9 @@ test('invalid Space heads, oversized chunks and corrupt snapshots fail before wr
       if (op === 'getSpace')
         return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
       assert.equal(op, 'getRecord')
+      if (args.rkey === 'generation') return marker(did, kid)
       return { value: String(args.rkey).startsWith('head-') ? value : { content: chunk } }
     }
-    await assert.rejects(open(call, did, kid), { status: 503 })
+    await assert.rejects(open(call, did, kid, marker(did, kid).value.digest), { status: 503 })
   }
 })

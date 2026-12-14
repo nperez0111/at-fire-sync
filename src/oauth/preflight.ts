@@ -1,4 +1,5 @@
 import { Failure } from '../core/validation.ts'
+import { hash } from '../core/crypto.ts'
 import { lookupHandle } from '../account/handle.ts'
 import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../space/remote.ts'
@@ -30,6 +31,7 @@ export async function preflight(
   session: Session,
   flow: 'mobile' | 'pair' | 'signin',
 ) {
+  const started = Date.now()
   try {
     await requireSpaceGrant(session)
     if (flow !== 'pair' || db.get('link:' + session.did))
@@ -53,7 +55,8 @@ export async function preflight(
           excludeValues: true,
         })
         if (!Array.isArray(page?.records)) throw new ProviderFailure('unavailable')
-        db.set('existing:' + session.did, !!(page.records.length || page.cursor), 600)
+        if (started > (db.get('deleted-at:' + hash(session.did)) ?? -1))
+          db.set('existing:' + session.did, !!(page.records.length || page.cursor), 600)
       }
       return
     }

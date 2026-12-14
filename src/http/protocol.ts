@@ -29,12 +29,20 @@ export class ProtocolReply implements Reply {
 
 export async function readBody(request: Request, storage = false) {
   if (!request.body) return ''
-  const chunks: Buffer[] = []
+  const limit = storage ? 2700000 : 65536
+  // Keep memory proportional to bytes, even for one-byte upload chunks.
+  let bytes = Buffer.alloc(0)
   let size = 0
   for await (const chunk of request.body) {
-    size += chunk.byteLength
-    check(size <= (storage ? 2700000 : 65536), 413)
-    chunks.push(Buffer.from(chunk))
+    const end = size + chunk.byteLength
+    check(end <= limit, 413)
+    if (end > bytes.length) {
+      const next = Buffer.alloc(Math.min(limit, Math.max(end, bytes.length * 2)))
+      bytes.copy(next)
+      bytes = next
+    }
+    bytes.set(chunk, size)
+    size = end
   }
-  return Buffer.concat(chunks).toString()
+  return bytes.toString('utf8', 0, size)
 }

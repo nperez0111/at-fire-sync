@@ -12,9 +12,11 @@ const icons = [
 
 function FAQ() {
   return (
-    <section class="questions wrap" id="faq">
+    <section class="questions wrap" id="faq" aria-labelledby="faq-title" tabIndex={-1}>
       <div>
-        <div class="eyebrow">FAQ</div>
+        <div class="eyebrow" id="faq-title">
+          FAQ
+        </div>
         <h2>Good to know.</h2>
       </div>
       <div>
@@ -91,15 +93,15 @@ function HowItWorks() {
     <section class="guide wrap" id="how">
       <div class="eyebrow">How it works</div>
       <h2>One handle. Your devices.</h2>
-      <div class="steps">
+      <ol class="steps">
         {steps.map(([h, p], i) => (
-          <article>
-            <b>0{i + 1}</b>
+          <li>
+            <b aria-hidden="true">0{i + 1}</b>
             <h3>{h}</h3>
             <p>{p}</p>
-          </article>
+          </li>
         ))}
-      </div>
+      </ol>
       <a class="pill primary" href="/setup">
         Open setup guide <Arrow />
       </a>
@@ -118,7 +120,7 @@ export function Home() {
             In <em>your</em> orbit.
           </h1>
           <p>Pick up where you left off on any device. Sync to your own AT Protocol Space.</p>
-          <nav class="platforms" aria-label="Choose your device">
+          <nav class="platforms" aria-label="Setup guides by device">
             {[
               ['configure', 'Desktop', 'M4 17V5h16v12M1 18h22l-2 2H3Z'],
               ['ios', 'iOS', 'M9 1.5h6q3 0 3 3v15q0 3-3 3H9q-3 0-3-3v-15q0-3 3-3M11 19.5h2'],

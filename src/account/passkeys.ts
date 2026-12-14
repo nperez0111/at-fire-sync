@@ -6,10 +6,11 @@ import { verifyGeneration } from '../space/generation.ts'
 import { encoded, label, envelope, openPasskeys } from '../space/passkeys.ts'
 import { object } from '../space/snapshot.ts'
 import { isPersonal, ref } from '../space/personal.ts'
+import { checkPage } from './page-binding.ts'
 
 export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' | 'rename') {
-  const { db, did, browser, req, origin } = ctx
-  check(did && browser && req.headers.origin === origin, 403)
+  const { did, browser } = checkPage(ctx)
+  const { db, req, origin } = ctx
   check(req.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json')
   const data = JSON.parse(ctx.body)
   if (action === 'load') check(object(data, []))

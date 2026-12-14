@@ -4,13 +4,15 @@ import { syncUsername } from './handle.ts'
 import { check } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
-import { type Context } from '../http/context.ts'
+import { type Context, type RequestContext } from '../http/context.ts'
 import { nativeRequest } from '../firefox/native.ts'
 import { profile } from '../firefox/identity.ts'
 import { nativeCode } from '../firefox/codes.ts'
 import { login } from '../ui/site.tsx'
 import { screen, setupFirst } from '../ui/pair.tsx'
+import { requireGeneration } from '../space/generation.ts'
 import { sessionKey } from './session-key.ts'
+import { checkPage, pageBinding } from './page-binding.ts'
 
 const qrLifetime = 120
 const newKey = () => Buffer.from(random(), 'hex').toString('base64url')
@@ -21,10 +23,17 @@ function sessionEnd({ db }: Context, browser: string) {
   return end
 }
 
-export function startPairing(context: Context) {
-  const { did, browser, db } = context
+async function checkGeneration(context: RequestContext, did: string, generation: string) {
+  check(typeof generation === 'string' && !context.db.get('reset-pending:' + did), 409)
+  const call = await context.getRemote(context.oauth, did)
+  await requireGeneration(call, did, generation)
+  check(!context.db.get('reset-pending:' + did), 409)
+}
+
+export async function startPairing(context: RequestContext) {
+  const { did, browser } = checkPage(context)
+  const { db } = context
   const data = pairingData(context)
-  check(did && browser, 403)
   const link = db.get('link:' + did)
   check(
     link &&
@@ -33,6 +42,9 @@ export function startPairing(context: Context) {
       hash(data.proof) === link.proof,
     409,
   )
+  await checkGeneration(context, did, link.generation)
+  checkPage(context)
+  check(db.get('link:' + did)?.secret === link.secret, 409)
   const id = random().slice(0, 32)
   const key = newKey()
   const wrappingKey = sessionKey(context, !data.cached)
@@ -82,7 +94,7 @@ function loadChannel(context: Context) {
   const link = db.get('link:' + channel.did)
   check(link && channel.binding === hash(link.secret), 410)
   const save = () => db.set(name, channel, channel.expires - now())
-  return { channel, data, name, save }
+  return { channel, data, name, save, link }
 }
 
 function ownedChannel(context: Context) {
@@ -96,7 +108,7 @@ export async function pairingPage(context: Context) {
   const { db, did } = context
   if (!did) return render(login('/pair'), 'picker')
   if (!db.get('link:' + did)) return render(setupFirst)
-  return render(screen(false, await syncUsername(context, did)), 'key')
+  return render(screen(false, await syncUsername(context, did), pageBinding(context)), 'key')
 }
 
 export function joinPairing(context: Context) {
@@ -152,11 +164,15 @@ export function pairingStatus(context: Context) {
   return { key, remaining: channel.expires - time }
 }
 
-export function approvePairing(context: Context) {
+export async function approvePairing(context: RequestContext) {
   const { db } = context
-  const { channel, data, save } = ownedChannel(context)
-  check(channel.ios && data.challenge === channel.ios.code_challenge)
+  const { channel: pending, data, link } = ownedChannel(context)
+  check(pending.ios && data.challenge === pending.ios.code_challenge)
   check(typeof data.jwe === 'string' && data.jwe.length > 0 && data.jwe.length < 4096)
+  await checkGeneration(context, pending.did, link.generation)
+  // Recheck ownership and single use after remote I/O.
+  const { channel, save } = ownedChannel(context)
+  check(channel.ios && channel.binding === pending.binding, 410)
   const result = nativeCode(db, {
     did: channel.did,
     binding: channel.binding,

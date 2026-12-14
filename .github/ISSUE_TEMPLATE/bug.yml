@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a problem with setup, Sync, recovery or self-hosting.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** For suspected vulnerabilities, [follow the security policy](https://github.com/nperez0111/at-fire-sync/security/policy).
+
+        Omit handles, DIDs, device names, private hosts and browsing data. Never include keys, cookies, tokens, authorization headers, OAuth URLs, pairing codes or QR images. Summarize errors instead of attaching screenshots, raw logs, network captures, profiles or databases.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Firefox and OS versions, hosted or self-hosted, server revision if known. Omit server URLs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional examples. Mention manual sign-in or QR pairing and any restart. Don’t reset your data to reproduce a bug.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: What was the last successful step? For transfers, what appeared on the receiving device?
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Privacy check
+      options:
+        - label: I checked the title and report for secrets and personal data and omitted attachments.
+          required: true

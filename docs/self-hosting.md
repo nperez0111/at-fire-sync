@@ -21,6 +21,24 @@ target. Allow requests up to 2,700,000 bytes. Disable caching, redact credential
 query strings and bodies from logs, rate-limit requests and restrict outbound
 access to private networks. Run one process per database.
 
+The service limits requests and concurrent work per connection address and
+across the process, separately for login, account traffic and SyncStorage.
+Behind a reverse proxy, set `TRUST_REAL_IP=1` **only** if the proxy overwrites
+`X-Real-IP` with a single verified client IP and clients cannot reach the
+service directly. Otherwise requests through the proxy share its budget
+(including 10 login starts per minute). Set proxy body and idle timeouts
+so slow uploads cannot hold admission slots indefinitely.
+
+| Traffic                    | Requests per address / process | Concurrent per address / process |
+| -------------------------- | ------------------------------ | -------------------------------- |
+| Login starts               | 10 / 60 per minute             | 3 / 12                           |
+| Account and browser routes | 100 / 1,000 per 10 seconds     | 12 / 48                          |
+| SyncStorage                | 150 / 600 per 10 seconds       | 12 / 24                          |
+
+`/health` is exempt. After authentication and per-account serialization,
+at most three SyncStorage requests can work on snapshots at once. Respect
+`Retry-After` on 429 and 503 responses.
+
 Check `/health` for an HTTP and SQLite read check. Verify that
 `/.well-known/fxa-client-configuration` points at your origin and that the AT
 provider can fetch `/client-metadata.json` and `/jwks.json` without signing in.

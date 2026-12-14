@@ -25,7 +25,23 @@ Restrict `v*` tag creation and changes to release maintainers.
 Only the publish job gets package write access. Record the pushed digest, project name, origin,
 `SPACE_TYPE`, proxy configuration and release commit outside the volumes.
 Pin the digest in your deployment override and use `--no-build` when consuming
-a published image. Release does not deploy.
+a published image. The hosted service deploys from `main` after publication
+through its configured Portainer webhook. Release tags don't deploy.
+
+## Scheduled Backrest backups
+
+For Backrest, use a dedicated plan per encrypted repository. Include the key
+volume (`db.key`, `oauth.jwk`) and a staged `service.sqlite` in the same
+snapshot. A snapshot-start hook should take an online SQLite `.backup`
+to a private temporary file, require `PRAGMA integrity_check` to return `ok`,
+check the `kv` table, then atomically move the file into place. Abort the
+snapshot on hook failure. Never copy a live SQLite file without its WAL.
+
+The hosted service schedules a primary snapshot every eight hours and a daily
+copy to a second provider. For a recovery drill, restore one snapshot into
+isolated memory-backed storage, verify all three files and run the database
+checks below. Never point a drill at production volumes. These snapshots
+contain server state, **not** the Firefox data stored in users' personal Spaces.
 
 ## Encrypted live and offline backups
 

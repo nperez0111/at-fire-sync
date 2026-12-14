@@ -1,8 +1,8 @@
 import { asset } from './assets.ts'
 
-export function verification(checksum: string) {
+export function verification(checksum: string, binding: string) {
   return String(
-    <section class="sheet security">
+    <section class="sheet security" data-account-binding={binding}>
       <link rel="stylesheet" href={asset('dashboard.css')} />
       <a href="/settings">← Account overview</a>
       <h1>Passkeys &amp; recovery</h1>

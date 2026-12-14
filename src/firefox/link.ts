@@ -1,6 +1,7 @@
 import { check, https } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { type Store } from '../core/store.ts'
+import { generationDigest } from '../space/generation.ts'
 import { validKey } from './identity.ts'
 
 function verifier(kid: string, proof: string) {
@@ -16,7 +17,14 @@ export function checkLink(db: Store, did: string, origin: string, kid: string, p
 }
 
 export function createLink(db: Store, did: string, origin: string, kid: string, proof: string) {
-  const link = { did, origin: https(origin), kid, secret: random(), proof: verifier(kid, proof) }
+  const link = {
+    did,
+    origin: https(origin),
+    kid,
+    secret: random(),
+    proof: verifier(kid, proof),
+    generation: generationDigest(did, kid, proof),
+  }
   db.set('link:' + did, link)
   return link
 }

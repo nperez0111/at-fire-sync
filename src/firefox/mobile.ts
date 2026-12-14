@@ -31,12 +31,12 @@ export function mobileRefresh(context: Context) {
 }
 
 // application-services discards the initial broad access token immediately.
-export function destroyToken({ db, body }: Context, includeDesktop: boolean) {
+export async function destroyToken({ db, body }: Context, includeDesktop: boolean) {
   const { token, refresh_token } = JSON.parse(body)
   if (typeof refresh_token === 'string') {
     const id = hash(refresh_token)
     const grant = db.get(nativeKey(id))
-    if (grant) revokeSession(db, grant.did, id, true)
+    if (grant) await revokeSession(db, grant.did, id, true)
   } else if (typeof token === 'string') {
     const id = hash(token)
     const key = 'ios-access:' + id

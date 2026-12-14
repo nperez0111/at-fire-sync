@@ -2,6 +2,7 @@
 import subprocess as sp
 import tempfile
 import json
+import os
 import time
 from pathlib import Path
 from marionette_driver.marionette import Marionette
@@ -135,7 +136,8 @@ def check_passkeys(m,original):
     wait("document.querySelector('#passkey-result').textContent.includes('correct Sync key')")
     print("PASS: session recovery, two passkeys added in Settings without retyping the key")
 
-def run_profile(recovery=None):
+def run_profile(recovery=None, space=None):
+    target="https://127.0.0.2:8443" if space else origin
     with tempfile.TemporaryDirectory() as profile:
         db="sql:"+profile
         sp.run(["certutil","-N","-d",db,"--empty-password"],check=True)
@@ -182,10 +184,10 @@ def run_profile(recovery=None):
                   parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/local-only-before-sync",
                   title:"Existing local bookmark"});""")
                 assert_local_bookmark(m, "before configuration")
-            m.set_pref("identity.fxaccounts.autoconfig.uri",origin)
+            m.set_pref("identity.fxaccounts.autoconfig.uri",target)
             url=chrome(m,'return await FxAccountsConfig.promiseConnectAccountURI("sync","preferences");')
             m.navigate(url)
-            assert m.execute_script("return location.origin")==origin
+            assert m.execute_script("return location.origin")==target
             if not recovery:
                 original=m.execute_script("return document.querySelector('[autocomplete=new-password]').value")
                 assert len(original)==100
@@ -194,9 +196,30 @@ def run_profile(recovery=None):
                 assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
                 m.find_element("id","key-saved").click()
                 m.find_element("id","key-submit").click()
+            elif space:
+                assert m.execute_script("return !document.querySelector('#key-saved') && !localStorage.getItem('at-fire-sync:recovery')")
+                field=m.find_element("id","recovery")
+                for _ in range(50):
+                    if field.is_displayed():break
+                    time.sleep(.1)
+                assert m.execute_script("return document.querySelector('#unlock-passkey').hidden && document.querySelector('#manual-key').open")
+                assert not m.find_element("id","unlock-passkey").is_displayed()
+                before=space.read_bytes()
+                wrong=recovery[:14]+("A" if recovery[14]!="A" else "B")+recovery[15:]
+                field.send_keys(wrong)
+                m.find_element("id","key-submit").click()
+                for _ in range(100):
+                    if m.execute_script("return document.querySelector('output').textContent.startsWith('Recovery key does not match')"):break
+                    time.sleep(.1)
+                else:raise RuntimeError("Expected wrong-key rejection on the new host")
+                assert space.read_bytes()==before
+                print("PASS: new host rejected a well-formed wrong key without changing the Space")
+                field.clear()
+                field.send_keys(recovery)
+                m.find_element("id","key-submit").click()
             else:
                 for _ in range(50):
-                    if m.find_element("id","unlock-passkey").is_displayed():break
+                    if m.execute_script("return !document.querySelector('#unlock-passkey').hidden"):break
                     time.sleep(.1)
                 assert not m.find_element("id","recovery").is_displayed()
                 m.find_element("id","unlock-passkey").click()
@@ -276,7 +299,26 @@ def run_profile(recovery=None):
                           const done=arguments[arguments.length-1];
                           fetch('/test-encryption').then(r=>r.json()).then(done);
                         """,script_timeout=5000)
-                    if not (result["remoteTab"] if recovery else result["encrypted"]):continue
+                    if space:
+                        # The new installation has no device registrations from
+                        # the old host. Read the record with Firefox's own Hawk
+                        # client and collection key before UI device filtering.
+                        assert chrome(m,"""
+                          const {CryptoWrapper}=ChromeUtils.importESModule("resource://services-sync/record.sys.mjs");
+                          const url=Service.storageURL+"tabs?full=1";
+                          if(new URL(url).origin!=="https://127.0.0.2:8443")return false;
+                          const response=await Service.resource(url).get();
+                          if(!response.success)throw Error("Tabs read failed: "+response.status);
+                          for(const row of response.obj){
+                            const record=new CryptoWrapper("tabs",row.id);
+                            record.deserialize(row);
+                            const client=await record.decrypt(Service.collectionKeys.keyForCollection("tabs"));
+                            if(client.tabs?.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-firefox-tab"))return true;
+                          }
+                          return false;
+                        """),"Original encrypted tab missing on new host"
+                        print("Decrypted original tab; listed in Synced Tabs:",result["remoteTab"])
+                    elif not (result["remoteTab"] if recovery else result["encrypted"]):continue
                     if recovery:
                         assert_local_bookmark(m, "after sync")
                         print("PASS: existing local bookmark preserved alongside incoming data")
@@ -287,7 +329,7 @@ def run_profile(recovery=None):
                             time.sleep(.2)
                         else:raise RuntimeError("Account dashboard did not open after confirmed sync")
                         print("PASS: first transfer opened the account dashboard")
-                    return
+                    return None if recovery else original
             phase="restore" if recovery else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
         finally:
@@ -303,16 +345,27 @@ sp.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
         "-subj","/CN=Test CA","-addext","basicConstraints=critical,CA:TRUE",
         "-keyout","/tmp/ca.key","-out","/tmp/ca.pem"],check=True,stderr=sp.DEVNULL)
 sp.run(["openssl","req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=localhost",
-        "-addext","subjectAltName=IP:127.0.0.1","-keyout","/tmp/key.pem","-out","/tmp/test.csr"],
+        "-addext","subjectAltName=IP:127.0.0.1,IP:127.0.0.2","-keyout","/tmp/key.pem","-out","/tmp/test.csr"],
        check=True,stderr=sp.DEVNULL)
 sp.run(["openssl","x509","-req","-in","/tmp/test.csr","-CA","/tmp/ca.pem","-CAkey","/tmp/ca.key",
         "-copy_extensions","copy","-days","1","-out","/tmp/cert.pem"],check=True)
-server=sp.Popen(["node","--import","tsx","test/desktop.ts"],stdout=sp.PIPE,text=True)
-try:
-    assert server.stdout.readline().strip()=="ready"
-    run_profile()
-    run_profile(True)
-    print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
-finally:
-    server.terminate()
-    server.wait()
+with tempfile.TemporaryDirectory() as provider:
+    space=Path(provider,"records.json")
+    space.write_text("[]")
+    for host in ["127.0.0.1","127.0.0.2"]:
+        db_key=Path(provider,"db.key")
+        db_key.write_text(os.urandom(32).hex())
+        server=sp.Popen(["node","--import","tsx","test/desktop.ts",host,str(space)],
+                        env={**os.environ,"NODE_ENV":"test","DB_KEY_FILE":str(db_key)},stdout=sp.PIPE,text=True)
+        try:
+            assert server.stdout.readline().strip()=="ready"
+            if host=="127.0.0.1":
+                key=run_profile()
+                run_profile(True)
+                print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
+            else:
+                run_profile(key,space)
+                print("PASS: new installation restored bookmark, history, login and decrypted tab record with only AT identity, recovery key and Space")
+        finally:
+            server.terminate()
+            server.wait()

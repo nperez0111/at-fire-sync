@@ -25,8 +25,8 @@ strict expected failures. See [the roadmap](../ROADMAP.md) for compatibility gap
 
 To run the build locally, set `ORIGIN` to your public HTTPS origin and run
 `HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default
-`unified.sqlite` path. Without `DB_KEY_FILE` (a file containing 64 hex digits), local
-database values are plaintext. Without `OAUTH_KEY_FILE` (a private P-256 JWK),
+`unified.sqlite` path. Set `DB_KEY_FILE` to a file containing 64 hex digits,
+or use `DB=:memory:` for a disposable database. Without `OAUTH_KEY_FILE` (a private P-256 JWK),
 the AT client uses public OAuth.
 
 See [System architecture](architecture.md) for workflow ownership, credential lifetimes and storage guarantees.

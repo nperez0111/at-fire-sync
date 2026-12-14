@@ -1,0 +1,15 @@
+name: Request a private contact
+description: Use only if private vulnerability reporting is unavailable. No details here.
+title: Request for a private security contact
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** First check the [security policy](https://github.com/nperez0111/at-fire-sync/security/policy).
+        Keep the default title. Don’t add details, contact information, links or attachments here or in comments.
+  - type: checkboxes
+    attributes:
+      label: Private contact request
+      options:
+        - label: Please tell me how to reach a maintainer privately about a security concern.
+          required: true

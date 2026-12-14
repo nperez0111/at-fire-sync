@@ -45,6 +45,7 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       did,
       change,
       linked: !!binding,
+      reconnect: !!binding && !link.generation,
       status,
       clientsFirst: path === '/settings/clients',
     }),
@@ -104,10 +105,10 @@ export function renameDevice(context: Context) {
   return clientsRedirect()
 }
 
-export function disconnectDevice(context: Context) {
+export async function disconnectDevice(context: Context) {
   const { db } = context
   const { did, id, notice } = selectedDevice(context, true)
-  revokeDevice(db, did, id)
+  await revokeDevice(db, did, id)
   notice(true)
   return clientsRedirect()
 }

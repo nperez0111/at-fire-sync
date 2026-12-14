@@ -30,6 +30,7 @@ export async function planReset(call: Call, did: string) {
           !records.has(row.rkey),
         503,
       )
+      check(records.size < 100_000 && row.cid.length <= 256, 503)
       records.set(row.rkey, row.cid)
     }
     cursor = page.cursor

@@ -73,6 +73,7 @@ export function setupPasskeys(validate, field) {
           ? await sessionValue()
           : await unlock(entry ? { did: account.did, envelope: entry.envelope } : account)
       await validate(value)
+      await post('/passkey/check', {})
       if (generation !== current) return
       status.textContent = entry ? `“${entry.name}” unlocks the correct Sync key.` : ''
       if (!entry && !document.hidden) {

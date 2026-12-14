@@ -5,6 +5,7 @@ import { scope } from '../src/space/personal.ts'
 import type { Service } from '../src/app/service.ts'
 import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
+import { pageBinding } from '../src/account/page-binding.ts'
 import { type Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
@@ -57,6 +58,11 @@ export function testApp(
 export function browserCookie(db: Store, did: string, session = 'fixture') {
   db.set('browser:' + hash(session), did)
   return `__Host-session=${session}`
+}
+
+export function pageHeaders(origin: string, did: string, cookie: string) {
+  const browser = hash(cookie.slice('__Host-session='.length))
+  return { origin, cookie, 'x-account-binding': pageBinding({ origin, did, browser }) }
 }
 
 export function testDevice(db: Store, origin: string, did: string, kid: string) {

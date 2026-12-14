@@ -6,11 +6,12 @@ import { checkLink, createLink } from '../firefox/link.ts'
 import { profile } from '../firefox/identity.ts'
 import { desktopCode, nativeCode } from '../firefox/codes.ts'
 import { sessionKey } from './session-key.ts'
+import { checkPage, pageBinding } from './page-binding.ts'
 import { render } from '../http/render.ts'
 import { login } from '../ui/site.tsx'
 import { connectAccount } from '../ui/connect.tsx'
 import { syncUsername } from './handle.ts'
-import { verifyGeneration } from '../space/generation.ts'
+import { generationDigest, verifyGeneration } from '../space/generation.ts'
 
 function authenticated({ did, req, origin }: Context) {
   check(did && req.headers.origin === origin, 403)
@@ -18,8 +19,8 @@ function authenticated({ did, req, origin }: Context) {
 }
 
 export function beginLogin(context: Context) {
-  const did = authenticated(context)
-  const { db, browser } = context
+  const { did, browser } = checkPage(context)
+  const { db } = context
   check(!db.get('reset-pending:' + did), 409)
   const transaction = random()
   const ios = db.get('ios-browser:' + browser)
@@ -42,11 +43,14 @@ export function finishLogin(context: RequestContext) {
     const old = checkLink(db, did, origin, kid, proof)
     return locked('sync:' + did, async () => {
       const call = await context.getRemote(context.oauth, did)
-      await verifyGeneration(call, did, kid, proof, 'initialize')
+      await verifyGeneration(call, did, kid, proof, old ? 'existing' : 'initialize')
       // Logout or grant removal may have happened during remote verification.
       // Keep local issuance synchronous from this check through browser unlock.
       check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
       const active = old ?? createLink(db, did, origin, kid, proof)
+      // Legacy links retain only hash(proof). Upgrade after proof verification without rotating grants.
+      if (old && !old.generation)
+        db.set('link:' + did, { ...old, generation: generationDigest(did, kid, proof) })
       const authorization = { did, binding: hash(active.secret), challenge, jwe }
       const result = flow.ios
         ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })
@@ -69,6 +73,7 @@ export async function connectPage(context: Context) {
       await syncUsername(context, did),
       linked,
       !linked && !!db.get('reset-complete:' + browser),
+      pageBinding(context),
     ),
     'key',
   )

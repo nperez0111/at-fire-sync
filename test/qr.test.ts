@@ -1,6 +1,7 @@
+import { marker } from './generation.ts'
 import { test, expect } from 'vitest'
 import { generateKeyPair, exportJWK } from 'jose'
-import { browserCookie, result, testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { androidClient } from '../src/firefox/identity.ts'
 import { iosClient, sessionScope } from '../src/firefox/native.ts'
@@ -17,14 +18,20 @@ test.each([iosClient, androidClient])(
     const kid = '1700000000000-abcdefghijklmnopqrstuv',
       proof = hash('test')
     const cookie = browserCookie(db, did, browser)
-    const app = testApp(db, origin)
-    createLink(db, did, origin, kid, proof)
+    let generation = marker(did, kid, hash('other'))
+    const app = testApp(db, origin, {
+      getRemote: async () => async (op, args) =>
+        op === 'getSpace'
+          ? { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+          : generation,
+    })
+    const link = createLink(db, did, origin, kid, proof)
     const call = async (path: string, data: object, desktop = false): Promise<any> =>
       result(
         await app.request(path, {
           method: 'POST',
           body: JSON.stringify(data),
-          headers: { origin, ...(desktop && { cookie }) },
+          headers: desktop ? pageHeaders(origin, did, cookie) : { origin },
         }),
       )
     const verifier = random()
@@ -42,6 +49,11 @@ test.each([iosClient, androidClient])(
     await expect(call('/pair/start', { kid, proof: random() }, true)).rejects.toMatchObject({
       status: 409,
     })
+    await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
+    generation = marker(did, kid, proof)
+    db.set('link:' + did, { ...link, generation: undefined })
+    await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
+    db.set('link:' + did, link)
     const { id, key, remaining } = await call('/pair/start', { kid, proof }, true)
     expect(remaining).toBe(120)
     const channel = db.get('qr:' + id)
@@ -63,6 +75,9 @@ test.each([iosClient, androidClient])(
     expect(usedPrevious).toBe(overlap)
     const approve = { id, challenge: ios.code_challenge, jwe: 'encrypted' }
     await expect(call('/pair/approve', approve)).rejects.toMatchObject({ status: 403 })
+    generation = marker(did, kid, hash('other'))
+    await expect(call('/pair/approve', approve, true)).rejects.toMatchObject({ status: 409 })
+    generation = marker(did, kid, proof)
     const { receipt } = await call('/pair/approve', approve, true)
     const progress = () => call('/pair/transfer', { receipt })
     expect(await progress()).toEqual({ synced: false })

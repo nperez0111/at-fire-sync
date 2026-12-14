@@ -1,8 +1,9 @@
+import { marker } from './generation.ts'
 import { test } from 'vitest'
 import { recentlyChecked } from '../src/oauth/checks.ts'
 import { gunzipSync } from 'node:zlib'
 import assert from 'node:assert/strict'
-import { browserCookie, result as responseBody, testApp, testDevice } from './app.ts'
+import { browserCookie, pageHeaders, result as responseBody, testApp, testDevice } from './app.ts'
 import { open } from '../src/space/publish.ts'
 import { personal } from '../src/space/personal.ts'
 import { createLink } from '../src/firefox/link.ts'
@@ -18,6 +19,7 @@ const origin = 'https://storage.example.org'
 function fixture() {
   const db = new Store(':memory:')
   const records = new Map()
+  records.set('generation', marker(did, kid))
   let outage = false
   const call = async (op: string, args: any) => {
     if (op === 'getSpace')
@@ -55,7 +57,7 @@ function fixture() {
         },
       }
     }
-  return { db, call, app, signed, fail: () => (outage = true) }
+  return { db, call, app, signed, records, fail: () => (outage = true) }
 }
 test('browser renewal and page capabilities are independent', async () => {
   const { app, db } = fixture()
@@ -168,7 +170,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
       await app.request(path, {
         method: 'POST',
         body: JSON.stringify(data),
-        headers: { origin, cookie, authorization },
+        headers: { ...pageHeaders(origin, did, cookie), authorization },
       }),
     )
   const get = async (path: string, authorization: string, kid?: string) =>
@@ -192,7 +194,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const sessionKey = (cookie: string, from = origin) =>
     app.request('/session-key', {
       method: 'POST',
-      headers: { cookie, origin: from },
+      headers: { ...pageHeaders(origin, did, cookie), origin: from },
       body: '{}',
     })
   assert.equal((await sessionKey(other)).status, 403)
@@ -295,7 +297,22 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   assert.ok(!JSON.stringify(status).includes('opaque'))
   assert.deepEqual(await request(path).run(), ['a'])
 })
-test('policy and head reads overlap, but invalid policy blocks all dependent reads', async () => {
+test('Sync rejects unverified links and missing or changed markers before writing', async () => {
+  const { signed, db, records } = fixture()
+  const request = signed(testDevice(db, origin, did, kid)())
+  const write = () => request('/storage/tabs/a', 'PUT', '{"payload":"x"}').run()
+  const link = db.get('link:' + did)
+  db.set('link:' + did, { ...link, generation: undefined })
+  await assert.rejects(write(), { status: 401 })
+  db.set('link:' + did, link)
+  records.delete('generation')
+  await assert.rejects(write(), { status: 409 })
+  records.set('generation', marker(did, kid, hash('other')))
+  await assert.rejects(write(), { status: 409 })
+  assert.deepEqual([...records.keys()], ['generation'])
+})
+
+test('policy, generation and head reads overlap, but invalid policy blocks all dependent reads', async () => {
   const calls: string[] = []
   let deny!: () => void
   const policy = new Promise<null>((resolve) => {
@@ -304,22 +321,24 @@ test('policy and head reads overlap, but invalid policy blocks all dependent rea
   const pending = open(
     async (op, args) => {
       calls.push(op === 'getSpace' ? op : String(args.rkey))
-      return op === 'getSpace' ? policy : null
+      return op === 'getSpace' ? policy : args.rkey === 'generation' ? marker(did, kid) : null
     },
     did,
     kid,
+    marker(did, kid).value.digest,
   )
   const initial = [...calls]
   deny()
   await assert.rejects(pending, { status: 403 })
-  assert.deepEqual(initial, ['getSpace', 'head-' + hash(kid)])
+  assert.deepEqual(initial, ['getSpace', 'generation', 'head-' + hash(kid)])
   assert.deepEqual(calls, initial)
 })
 
 test('Space reload, large snapshots, competing commits, generation isolation and policy', async () => {
   const { call } = fixture()
-  const a = await open(call, did, kid),
-    b = await open(call, did, kid)
+  const digest = marker(did, kid).value.digest
+  const a = await open(call, did, kid, digest),
+    b = await open(call, did, kid, digest)
   a.state.modified = 1
   const payload = 'x'.repeat(200000)
   const items = Object.fromEntries(
@@ -328,8 +347,8 @@ test('Space reload, large snapshots, competing commits, generation isolation and
   a.state.collections[':tabs'] = { modified: 1, items }
   await a.commit()
   await assert.rejects(b.commit(), { status: 503 })
-  assert.deepEqual((await open(call, did, kid)).state, a.state)
-  assert.equal((await open(call, did, 'different')).state.modified, 0)
+  assert.deepEqual((await open(call, did, kid, digest)).state, a.state)
+  assert.equal((await open(call, did, 'different', digest)).state.modified, 0)
   await assert.rejects(
     personal(async (_, args) => ({ ...args, policy: { $type: 'members' } }), did),
     { status: 403 },

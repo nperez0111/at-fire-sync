@@ -1,6 +1,7 @@
 export const select = (id) => document.querySelector(id)
 export const status = select('.af-setup output')
 export const recovery = select('#recovery')
+const binding = select('[data-account-binding]')?.dataset.accountBinding
 
 export function saveKey(value = recovery.value) {
   const download = document.createElement('a')
@@ -29,7 +30,10 @@ export async function lastSync() {
 export async function post(path, data) {
   const r = await fetch(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(binding && { 'x-account-binding': binding }),
+    },
     body: JSON.stringify(data),
   })
   if (path.startsWith('/pair/') && !r.ok && r.status !== 409)

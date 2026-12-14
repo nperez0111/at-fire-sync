@@ -1,4 +1,4 @@
-export function screen(phone: boolean, username?: string) {
+export function screen(phone: boolean, username?: string, binding?: string) {
   return String(
     <div class="af-setup">
       <p class="af-kicker">AT Fire Sync / Pairing</p>
@@ -8,6 +8,7 @@ export function screen(phone: boolean, username?: string) {
         id="qr-screen"
         data-mode={phone ? 'phone' : 'desktop'}
         data-username={username}
+        data-account-binding={binding}
       >
         <div id="qr-controls">
           <noscript>Turn on JavaScript to pair your devices.</noscript>

@@ -1,5 +1,6 @@
 import type { Context } from '../http/context.ts'
 import { perAccount } from './pending.ts'
+import { hash } from '../core/crypto.ts'
 
 type Resolver = Pick<Context, 'db' | 'oauth'>
 const resolveOnce = perAccount<string>()
@@ -11,19 +12,21 @@ export function lookupHandle({ db, oauth }: Resolver, did: string) {
     const cached = db.get(key)
     if (cached) return cached
     if (db.get('display-miss:' + did)) return fallback
+    const started = Date.now()
+    const current = () => started > (db.get('deleted-at:' + hash(did)) ?? -1)
     try {
       const identity = await oauth.identityResolver.resolve(did, {
         signal: AbortSignal.timeout(3500),
       })
       if (identity.did === did && identity.handle && identity.handle !== 'handle.invalid') {
         const name = '@' + identity.handle
-        db.set(key, name, 3600)
+        if (current()) db.set(key, name, 3600)
         return name
       }
     } catch {
       // Briefly suppress retries during provider outages.
     }
-    db.set('display-miss:' + did, true, 30)
+    if (current()) db.set('display-miss:' + did, true, 30)
     return fallback
   })
 }

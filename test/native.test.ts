@@ -1,6 +1,6 @@
 import { compactDecrypt, exportJWK, generateKeyPair } from 'jose'
 import { expect, test, vi } from 'vitest'
-import { browserCookie, result, testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 import { iosClient, nativeRequest } from '../src/firefox/native.ts'
 import { hash, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
@@ -52,7 +52,13 @@ for (const client_id of [iosClient, androidClient])
         },
       })
       const post = async (path: string, body: string) =>
-        result(await app.request(path, { method: 'POST', body, headers: { origin, cookie } }))
+        result(
+          await app.request(path, {
+            method: 'POST',
+            body,
+            headers: pageHeaders(origin, did, cookie),
+          }),
+        )
       const fields: Record<string, any> = {}
       const querySelector = (id: string) =>
         (fields[id] ??= { value: '', addEventListener() {}, removeAttribute() {}, dataset: {} })

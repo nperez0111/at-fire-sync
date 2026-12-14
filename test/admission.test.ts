@@ -1,0 +1,166 @@
+import { expect, test } from 'vitest'
+import type { H3Event } from 'h3'
+import type { Service } from '../src/app/service.ts'
+import { mac, random } from '../src/core/crypto.ts'
+import { Store } from '../src/core/store.ts'
+import { now } from '../src/core/time.ts'
+import { gate, source } from '../src/http/admission.ts'
+import { readBody } from '../src/http/protocol.ts'
+import { browserCookie, testApp, testDevice } from './app.ts'
+
+const origin = 'https://sync.example.org'
+
+test('only an explicitly trusted single real IP overrides the connection address', () => {
+  const headers = new Headers({ 'x-real-ip': '192.0.2.1', 'x-forwarded-for': '192.0.2.2' })
+  const event = { req: { headers, ip: '127.0.0.1' } } as H3Event
+  expect(source(event, false)).toBe('127.0.0.1')
+  expect(source(event, true)).toBe('192.0.2.1')
+  headers.set('x-real-ip', '2001:db8::1')
+  expect(source(event, true)).toBe('2001:db8::1')
+  for (const invalid of ['192.0.2.1, 192.0.2.2', 'unknown', '::1%spoof']) {
+    headers.set('x-real-ip', invalid)
+    expect(source(event, true)).toBe('127.0.0.1')
+  }
+})
+
+test('a busy source cannot consume other slots and a new window does not drop active work', () => {
+  const enter = gate({ seconds: 1, requests: 3, perSource: 2, active: 2, parallel: 1 })
+  const first = enter('a', 0)
+  expect(() => enter('a', 1)).toThrow('429')
+  const second = enter('b', 1)
+  expect(() => enter('c', 1)).toThrow('503')
+  first()
+  enter('a', 2)()
+  expect(() => enter('a', 3)).toThrow('429')
+  expect(() => enter('c', 3)).toThrow('503')
+  expect(() => enter('b', 1000)).toThrow('429')
+  second()
+  enter('b', 1001)()
+  enter('a', 1001)()
+})
+
+test('slow OAuth starts reject excess work before body parsing and leave other routes available', async () => {
+  const db = new Store(':memory:')
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const oauth = {
+    async authorize() {
+      calls++
+      await wait
+      throw new Error('offline')
+    },
+  } as unknown as Service['oauth']
+  const app = testApp(db, origin, { oauth })
+  const login = (body = 'handle=a.example') =>
+    app.request('/login', { method: 'POST', headers: { origin }, body })
+  const pending = [login(), login(), login()]
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(calls).toBe(3)
+    const excess = await login('a'.repeat(65537))
+    expect(excess.status).toBe(429)
+    expect(excess.headers.get('retry-after')).toBe('60')
+    expect(excess.headers.get('cache-control')).toBe('no-store')
+    expect((await app.request('/health')).status).toBe(200)
+    expect((await app.request('/signin')).status).toBe(200)
+    expect((await app.request('/1.5/1/info/collections')).status).toBe(401)
+    release()
+    await Promise.all(pending)
+    expect((await login('a'.repeat(65537))).status).toBe(413)
+  } finally {
+    release()
+    await Promise.allSettled(pending)
+    db.db.close()
+  }
+})
+
+test('background checks retain slots without delaying pages or renewing rejected sessions', async () => {
+  const db = new Store(':memory:')
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const oauth = { restore: () => wait } as unknown as Service['oauth']
+  try {
+    db.set('at:' + did, {})
+    const app = testApp(db, origin, { oauth })
+    const headers = { cookie: browserCookie(db, did) }
+    for (let i = 0; i < 12; i++) expect((await app.request('/', { headers })).status).toBe(200)
+    const rejected = await app.request('/settings', { headers })
+    expect(rejected.status).toBe(429)
+    expect(rejected.headers.has('set-cookie')).toBe(false)
+    expect((await app.request('/health', { headers })).status).toBe(200)
+    release()
+    await new Promise((resolve) => setImmediate(resolve))
+    const accepted = await app.request('/settings', { headers })
+    expect(accepted.headers.get('set-cookie')).toContain('__Host-session=')
+  } finally {
+    release()
+    db.db.close()
+  }
+})
+
+test('fragmented bodies preserve UTF-8 bytes and enforce limits across chunks', async () => {
+  const request = (size: number) =>
+    ({
+      body: (async function* () {
+        yield Buffer.alloc(size, 97)
+        for (const byte of Buffer.from('☃')) yield Uint8Array.of(byte)
+      })(),
+    }) as unknown as Request
+  expect(await readBody(request(65533))).toBe('a'.repeat(65533) + '☃')
+  await expect(readBody(request(65534))).rejects.toMatchObject({ status: 413 })
+  await expect(readBody(request(2699998), true)).rejects.toMatchObject({ status: 413 })
+})
+
+test('signed Sync requests back off before opening excess snapshots and recover after errors', async () => {
+  const db = new Store(':memory:')
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0
+  const app = testApp(db, origin, {
+    async getRemote() {
+      calls++
+      if (calls <= 3) await wait
+      throw new Error('offline')
+    },
+  })
+  function read(suffix: string) {
+    const did = 'did:plc:abcdefghijklmnopqrstuvw' + suffix
+    const auth = testDevice(db, origin, did, '1700000000000-abcdefghijklmnopqrstuv')()
+    const path = `/1.5/${auth.uid}/info/collections`
+    const nonce = random()
+    const ts = now()
+    const signature = mac(
+      auth.key,
+      `hawk.1.header\n${ts}\n${nonce}\nGET\n${path}\nsync.example.org\n443\n\n\n`,
+    )
+    const authorization = `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    return app.request(path, { headers: { authorization } })
+  }
+  const pending = ['a', 'b', 'c'].map(read)
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(calls).toBe(3)
+    const busy = await read('d')
+    expect(busy.status).toBe(503)
+    expect(busy.headers.get('retry-after')).toBe('10')
+    expect(busy.headers.get('x-weave-backoff')).toBe('10')
+    expect(await busy.text()).toBe('0')
+    expect(calls).toBe(3)
+    release()
+    await Promise.all(pending)
+    await read('e')
+    expect(calls).toBe(4)
+  } finally {
+    release()
+    await Promise.allSettled(pending)
+    db.db.close()
+  }
+})

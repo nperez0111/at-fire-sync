@@ -9,12 +9,17 @@ import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse } from './errors.tsx'
 import { log } from '../core/log.ts'
 import { checkBrowser, renewBrowser } from '../account/browser.ts'
+import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
-type Policy = { browser?: 'renew' | 'background'; storage?: boolean }
+type Policy = {
+  browser?: 'renew' | 'background'
+  lane?: 'account' | 'storage' | 'login' | 'health'
+}
 
-export function handler(run: Endpoint, { browser: sessionPolicy, storage = false }: Policy = {}) {
+export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account' }: Policy = {}) {
+  const storage = lane === 'storage'
   return defineHandler(async (event) => {
     const started = performance.now()
     const timings: NonNullable<Context['timings']> = {}
@@ -31,18 +36,22 @@ export function handler(run: Endpoint, { browser: sessionPolicy, storage = false
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
+    let release: (() => void) | undefined
+    let background: Promise<unknown> | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
       const { db } = config
+      if (lane === 'login') check(req.headers.get('origin') === config.origin, 403)
+      if (lane !== 'health') release = admit(config, lane, event)
       advance('session')
       if (storage && req.method !== 'GET' && req.method !== 'HEAD')
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
-      const sid = getCookie(event, '__Host-session')
+      const sid = lane === 'health' ? undefined : getCookie(event, '__Host-session')
       const browser = hash(sid || '')
       if (sid && req.method === 'GET') {
         if (sessionPolicy === 'renew') await renewBrowser(event, config, sid, timings)
         else if (sessionPolicy === 'background')
-          void checkBrowser(config, sid, url.pathname).catch(() => {})
+          background = checkBrowser(config, sid, url.pathname).catch(() => {})
       }
       const did = sid ? db.get('browser:' + browser) : undefined
       advance('body')
@@ -70,6 +79,13 @@ export function handler(run: Endpoint, { browser: sessionPolicy, storage = false
     } catch (error) {
       advance('error')
       response = failureResponse(error, event)
+      if (response.status === 429 || ((!release || storage) && response.status === 503)) {
+        response.headers.set('retry-after', lane === 'login' ? '60' : '10')
+        if (storage) response.headers.set('x-weave-backoff', '10')
+      }
+    } finally {
+      if (background && release) void background.then(release)
+      else release?.()
     }
     advance('done')
     const total = previous - started
@@ -98,7 +114,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, storage = false
     headers.set('x-content-type-options', 'nosniff')
     headers.set('x-frame-options', 'DENY')
     headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()')
-    if (url.pathname !== '/health')
+    if (lane !== 'health')
       log({
         event: 'request',
         area: storage ? 'storage' : 'account',
@@ -109,4 +125,4 @@ export function handler(run: Endpoint, { browser: sessionPolicy, storage = false
   })
 }
 
-export const storageHandler = (run: Endpoint) => handler(run, { storage: true })
+export const storageHandler = (run: Endpoint) => handler(run, { lane: 'storage' })

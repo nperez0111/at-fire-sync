@@ -1,0 +1,40 @@
+name: Compatibility report
+description: Share a device test, including successful transfers or partial results.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** Test with disposable accounts and fictional data. For suspected vulnerabilities, [follow the security policy](https://github.com/nperez0111/at-fire-sync/security/policy).
+
+        Omit identifiers, private hosts, browsing data, keys, cookies, tokens, headers, OAuth URLs, pairing numbers and QR images. Don’t attach screenshots, logs, network captures, profiles or databases.
+  - type: textarea
+    id: clients
+    attributes:
+      label: Test environment
+      description: Give Firefox and OS versions for each client, hardware or emulator, and hosted or self-hosted. Omit device names and account details.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: How did you connect?
+      description: Describe the settings path, manual sign-in or QR pairing, and any restart needed. Leave out actual URLs and codes.
+    validations:
+      required: true
+  - type: textarea
+    id: transfer
+    attributes:
+      label: What appeared on the other device?
+      description: Report each direction separately. Include edits, deletions, restart and token renewal if tested. Mark untested steps explicitly.
+      placeholder: |
+        Desktop to phone — test bookmark appeared after Sync Now.
+        Phone to desktop — rename appeared after restart.
+        Deletion and token renewal — not tested.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Privacy check
+      options:
+        - label: I checked the title and report for secrets and personal data and omitted attachments.
+          required: true

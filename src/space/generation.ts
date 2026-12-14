@@ -6,6 +6,38 @@ import { collection, personal, ref, isPersonal } from './personal.ts'
 
 const rkey = 'generation'
 
+// Neither the browser's proof nor an instance's session secret belongs in the Space.
+export function generationDigest(did: string, kid: string, proof: string) {
+  return hash(JSON.stringify(['AT Firefox generation v1', did, kid, proof]))
+}
+
+async function get(call: Call, did: string, rkey: string) {
+  const repo = { space: ref(did), repo: did }
+  const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
+  if (record === null) return null
+  check(object(record?.value), 503)
+  return record.value
+}
+
+async function matchesMarker(call: Call, did: string, digest: string) {
+  const value = await get(call, did, rkey)
+  if (value === null) return false
+  check(
+    value.$type === collection &&
+      value.version === 1 &&
+      typeof value.digest === 'string' &&
+      /^[\w-]{43}$/.test(value.digest),
+    503,
+  )
+  check(value.digest === digest, 409)
+  return true
+}
+
+export async function requireGeneration(call: Call, did: string, digest: string) {
+  const [, matches] = await Promise.all([personal(call, did), matchesMarker(call, did, digest)])
+  check(matches, 409)
+}
+
 export async function verifyGeneration(
   call: Call,
   did: string,
@@ -22,27 +54,11 @@ export async function verifyGeneration(
   }
 
   const repo = { space: ref(did), repo: did }
-  // Neither the browser's proof nor an instance's session secret belongs in the Space.
-  const digest = hash(JSON.stringify(['AT Firefox generation v1', did, kid, proof]))
-  async function get(rkey: string) {
-    const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
-    if (record === null) return null
-    check(object(record?.value), 503)
-    return record.value
-  }
+  const digest = generationDigest(did, kid, proof)
   async function matches() {
-    const value = await get(rkey)
-    if (value === null) return false
-    check(
-      value.$type === collection &&
-        value.version === 1 &&
-        typeof value.digest === 'string' &&
-        /^[\w-]{43}$/.test(value.digest),
-      503,
-    )
-    check(value.digest === digest, 409)
+    if (!(await matchesMarker(call, did, digest))) return false
     const key = 'head-' + hash(kid)
-    if (!(await get(key))) check(!(await get(`${key}-1`)), 503)
+    if (!(await get(call, did, key))) check(!(await get(call, did, `${key}-1`)), 503)
     return true
   }
 

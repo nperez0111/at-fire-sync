@@ -4,10 +4,10 @@ import { requireDevice } from '../../../../firefox/auth.ts'
 import { deviceId } from '../../../../firefox/grants.ts'
 import { revokeSession } from '../../../../firefox/registry.ts'
 
-export default handler((ctx) => {
+export default handler(async (ctx) => {
   const { id, grant } = requireDevice(ctx)
   check(grant, 404)
   check(JSON.parse(ctx.body)?.id === deviceId(id), 403)
-  revokeSession(ctx.db, grant.did, id, true)
+  await revokeSession(ctx.db, grant.did, id, true)
   return {}
 })

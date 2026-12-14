@@ -25,7 +25,10 @@ test('verify saved backup offline against the linked account without revealing t
   const input = {
     value: '',
     textContent: '',
-    dataset: { checksum: page.match(/data-checksum="([^"]+)"/)?.[1] },
+    dataset: {
+      checksum: page.match(/data-checksum="([^"]+)"/)?.[1],
+      accountBinding: page.match(/data-account-binding="([^"]+)"/)![1],
+    },
     addEventListener: (type: string, fn: () => Promise<void>) => (listeners[type] = fn),
   }
   vi.stubGlobal('document', { querySelector: () => input })
@@ -38,7 +41,11 @@ test('verify saved backup offline against the linked account without revealing t
     // The passkey panel probes for a wrapped key before any user input.
     expect(request).toHaveBeenCalledExactlyOnceWith(
       '/passkey/load',
-      expect.objectContaining({ method: 'POST', body: '{}' }),
+      expect.objectContaining({
+        method: 'POST',
+        body: '{}',
+        headers: expect.objectContaining({ 'x-account-binding': input.dataset.accountBinding }),
+      }),
     )
     request.mockClear()
     input.value = prefix + secret

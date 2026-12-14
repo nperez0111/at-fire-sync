@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { hash } from '../core/crypto.ts'
+import { check } from '../core/validation.ts'
 import { JoseKey } from '@atproto/jwk-jose'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
 import { secureFetch } from '../core/transport.ts'
@@ -6,10 +9,33 @@ import { locked } from '../core/lock.ts'
 import { type Store } from '../core/store.ts'
 import { forgetCheck } from './checks.ts'
 
+// The SDK persists tokens before returning the authenticated DID to our callback.
+// Check the flow there too, so an outstanding login cannot restore a deleted grant.
+export const authorization = new AsyncLocalStorage<
+  { started: number } | { did: string; browser: string }
+>()
+
+export function currentLogin(db: Store, did: string, started: number) {
+  check(started > (db.get('reset-at:' + did) ?? -1), 403)
+  check(started > (db.get('deleted-at:' + hash(did)) ?? -1), 403)
+}
+
 export function grantStore(db: Store) {
   const store = db.adapter('at:')
   return {
-    ...store,
+    get: store.get,
+    async set(did: string, value: unknown) {
+      const flow = authorization.getStore()
+      if (flow) {
+        if ('did' in flow) {
+          check(flow.did === did && db.get('browser:' + flow.browser) === did, 403)
+        } else currentLogin(db, did, flow.started)
+      } else {
+        // A refresh in flight at deletion must not recreate its missing root.
+        check(!db.get('deleted-at:' + hash(did)) || db.get('at:' + did), 403)
+      }
+      await store.set(did, value)
+    },
     async del(did: string) {
       // When OAuth refresh detects a revoked grant, end every web session
       // for that DID. A later sign-in must not revive an old cookie.

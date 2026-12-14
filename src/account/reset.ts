@@ -5,10 +5,15 @@ import { locked } from '../core/lock.ts'
 import type { RequestContext } from '../http/context.ts'
 import { render } from '../http/render.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
+import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
 import { planReset } from '../space/reset.ts'
 import { resetPage } from '../ui/reset.tsx'
-import { revokeAccount } from './revoke.ts'
+import { deletePage, deletedPage } from '../ui/delete.tsx'
+import { clearBrowser, revokeAccount } from './revoke.ts'
+
+type Action = 'reset' | 'delete'
+const paths = { reset: '/reset', delete: '/settings/delete' }
 
 function account({ did, db, browser, origin }: RequestContext) {
   check(did && browser && db.get('browser:' + browser) === did, 403)
@@ -29,27 +34,37 @@ function form(ctx: RequestContext, expected?: string) {
   return data
 }
 
-export function showReset(ctx: RequestContext) {
+function show(ctx: RequestContext, action: Action) {
   if (!ctx.did)
     return render(
-      '<section class="sheet"><a href="/signin">Sign in to Firefox first</a></section>',
+      '<section class="sheet"><a href="/settings">Sign in to manage your account</a></section>',
       'standard',
       403,
     )
   const { did, browser } = account(ctx)
-  const auth = ctx.db.get('reset-auth:' + browser)
+  const ticket = ctx.db.get('reset-auth:' + browser)
+  const auth = ticket?.action === action ? ticket : undefined
   const csrf = auth?.csrf ?? random()
-  if (!auth) ctx.db.set('reset-start:' + browser, csrf, 600)
-  return render(resetPage(did, csrf, !!auth, !!ctx.db.get('reset-pending:' + did)))
+  if (!auth) ctx.db.set(action + '-start:' + browser, csrf, 600)
+  const pending = !!ctx.db.get('reset-pending:' + did)
+  return render(
+    action === 'delete'
+      ? deletePage(did, csrf, pending, auth?.erase)
+      : resetPage(did, csrf, !!auth, pending),
+  )
 }
 
-export async function startReset(ctx: RequestContext, event: H3Event) {
+async function start(ctx: RequestContext, event: H3Event, action: Action) {
   const owner = account(ctx)
-  const key = 'reset-start:' + owner.browser
-  form(ctx, ctx.db.get(key))
+  const key = action + '-start:' + owner.browser
+  const data = form(ctx, ctx.db.get(key))
+  const option = data.getAll('space')
+  check(!option.length || (action === 'delete' && option.length === 1 && option[0] === 'erase'))
+  const erase = action === 'reset' || option.length === 1
+  check(erase || !ctx.db.get('reset-pending:' + owner.did), 409)
   ctx.db.del(key)
   const state = 'reset-' + random()
-  ctx.db.set('reset-flow:' + hash(state), owner, 600)
+  ctx.db.set('reset-flow:' + hash(state), { ...owner, action, erase }, 600)
   const url = await ctx.oauth.authorize(owner.did, { scope: ctx.scope, state, prompt: 'login' })
   return redirectWithCookie(event, '__Host-flow', state, url.href)
 }
@@ -58,12 +73,12 @@ function revision(records: Map<string, string>) {
   return hash(JSON.stringify([...records].sort()))
 }
 
-function retry(changed = false) {
+function retry(action: Action, changed = false) {
   return render(
-    `<section class="sheet"><h1>Reset could not be verified</h1>
+    `<section class="sheet"><h1>Could not verify your Firefox Space</h1>
     <p>${changed ? 'Your Sync data changed while you were confirming.' : 'Check that your provider allows access to your personal Firefox Space.'}
     No data was deleted by this attempt. Pause Sync on other devices and sign in again to retry.</p>
-    <a href="/reset">Retry reset</a></section>`,
+    <a href="${paths[action]}">Try again</a></section>`,
     'standard',
     changed ? 409 : 503,
   )
@@ -75,61 +90,100 @@ export async function resetCallback(ctx: RequestContext, event: H3Event, state: 
   const key = 'reset-flow:' + hash(state)
   const flow = db.get(key)
   check(flow?.did === did && flow.browser === browser && flow.binding === binding, 403)
+  const { action, erase }: { action: Action; erase: boolean } = flow
+  check(
+    (action === 'reset' && erase === true) || (action === 'delete' && typeof erase === 'boolean'),
+    403,
+  )
   db.del(key)
-  const result = await oauth.callback(ctx.url.searchParams)
+  const result = await authorization.run({ did, browser }, () =>
+    oauth.callback(ctx.url.searchParams),
+  )
   check(result.session.did === did, 403)
   let plan
-  try {
-    await requireSpaceGrant(result.session)
-    plan = await planReset(await ctx.getRemote(oauth, did), did)
-  } catch {
-    return retry()
+  if (erase) {
+    try {
+      await requireSpaceGrant(result.session)
+      plan = await planReset(await ctx.getRemote(oauth, did), did)
+    } catch {
+      return retry(action)
+    }
   }
   check(account(ctx).binding === binding, 409)
   const ios = db.get('ios-browser:' + browser)
-  db.del('browser:' + browser)
-  db.del('ios-browser:' + browser)
-  const fresh = session(ctx, event, did, ios, '/reset')
+  clearBrowser(db, browser)
+  const fresh = session(ctx, event, did, ios, paths[action])
   db.set(
     'reset-auth:' + fresh.browser,
-    { did, binding, csrf: random(), revision: revision(plan.records) },
+    { did, binding, csrf: random(), action, erase, revision: plan && revision(plan.records) },
     300,
   )
   return fresh.response
 }
 
-export function confirmReset(ctx: RequestContext, event: H3Event) {
+function confirm(ctx: RequestContext, event: H3Event, action: Action) {
   const { db, oauth } = ctx
   const { did, browser, binding } = account(ctx)
   const key = 'reset-auth:' + browser
   const ticket = db.get(key)
   const data = form(ctx, ticket?.csrf)
-  check(ticket.did === did && ticket.binding === binding, 403)
+  check(ticket.action === action && ticket.did === did && ticket.binding === binding, 403)
+  if (action === 'delete' && data.has('cancel')) {
+    db.del(key)
+    return new Response(null, { status: 303, headers: { location: '/settings' } })
+  }
+  check(!data.has('space'))
   check(data.getAll('confirm').length === 1 && data.get('confirm') === 'DELETE')
   return locked('link:' + did, () =>
     locked('sync:' + did, async () => {
       check(account(ctx).binding === binding && db.get(key)?.csrf === ticket.csrf, 403)
       db.del(key)
+      if (!ticket.erase) {
+        check(action === 'delete' && ticket.erase === false && !db.get('reset-pending:' + did), 409)
+        revokeAccount(db, did, 'delete')
+        return deleted(false)
+      }
       let plan
       try {
         plan = await planReset(await ctx.getRemote(oauth, did), did)
       } catch {
-        return retry()
+        return retry(action)
       }
-      if (revision(plan.records) !== ticket.revision) return retry(true)
+      if (revision(plan.records) !== ticket.revision) return retry(action, true)
       check(account(ctx).binding === binding, 403)
       const ios = db.get('ios-browser:' + browser)
       // Persist the fence before the first potentially ambiguous remote mutation.
-      revokeAccount(db, did, true)
+      revokeAccount(db, did, 'pending')
       try {
         await plan.erase()
-        revokeAccount(db, did, false)
+        revokeAccount(db, did, action)
       } catch {
-        return session(ctx, event, did, ios, '/reset').response
+        return session(ctx, event, did, ios, paths[action]).response
       }
+      if (action === 'delete') return deleted(true)
       const fresh = session(ctx, event, did, ios, '/connect')
       db.set('reset-complete:' + fresh.browser, true, 600)
       return fresh.response
     }),
   )
 }
+
+function deleted(erased: boolean) {
+  const response = render(deletedPage(erased))
+  response.headers.set(
+    'Set-Cookie',
+    '__Host-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+  )
+  response.headers.append(
+    'Set-Cookie',
+    '__Host-flow=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',
+  )
+  return response
+}
+
+export const showReset = (ctx: RequestContext) => show(ctx, 'reset')
+export const showDelete = (ctx: RequestContext) => show(ctx, 'delete')
+export const startReset = (ctx: RequestContext, event: H3Event) => start(ctx, event, 'reset')
+export const startDelete = (ctx: RequestContext, event: H3Event) => start(ctx, event, 'delete')
+export const confirmReset = (ctx: RequestContext, event: H3Event) => confirm(ctx, event, 'reset')
+export const confirmDelete = (ctx: RequestContext, event: H3Event) => confirm(ctx, event, 'delete')

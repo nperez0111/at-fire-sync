@@ -58,6 +58,8 @@ Your AT account gets you into your Space, but it can’t decrypt your Firefox da
 
 ---
 
-[Setup & troubleshooting](docs/guide.md) · [Privacy](https://at-fire-sync.nickthesick.com/privacy) · [Self-hosting](docs/self-hosting.md) · [Contributing](docs/development.md) · [Roadmap](ROADMAP.md)
+[Setup & troubleshooting](docs/guide.md) · [Compatibility](docs/guide.md#compatibility-and-limits) · [Trust model](docs/guide.md#trust-model) · [Privacy](https://at-fire-sync.nickthesick.com/privacy) · [Self-hosting](docs/self-hosting.md)
+
+[Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 AT Fire Sync is licensed under the [Mozilla Public License 2.0](LICENSE). The bundled Allo font uses the [SIL Open Font License 1.1](public/allo-OFL.txt).

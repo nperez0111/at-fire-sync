@@ -1,3 +1,4 @@
+import { marker } from './generation.ts'
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
@@ -18,6 +19,7 @@ function fixture() {
       return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
     if (op === 'getRecord') {
       reads.push(args.rkey)
+      if (args.rkey === 'generation') return marker(did, kid)
       return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
     }
     assert.equal(op, 'applyWrites')
@@ -32,7 +34,7 @@ function fixture() {
     }
   }
   const cold = async () => (await readSnapshot(async (k) => records.get(k), key)).state
-  const load = (request = call) => open(request, did, kid)
+  const load = (request = call) => open(request, did, kid, marker(did, kid).value.digest)
   return { key, records, reads, writes, call, cold, load }
 }
 
@@ -52,7 +54,7 @@ function profile(count: number): Snapshot {
   }
 }
 
-test('large profiles: warm reads fetch just the head; edits reuse immutable chunks', async () => {
+test('large profiles: warm reads fetch only the marker and head; edits reuse immutable chunks', async () => {
   const { load, cold, reads, writes, records, key } = fixture()
   const first = await load()
   Object.assign(first.state, profile(26))
@@ -60,7 +62,7 @@ test('large profiles: warm reads fetch just the head; edits reuse immutable chun
   assert.deepEqual(await cold(), first.state)
   reads.length = writes.length = 0
   const edit = await load()
-  assert.deepEqual(reads, [key])
+  assert.deepEqual(reads, ['generation', key])
   edit.state.collections[':tabs'].items[':a'].payload = 'new'
   assert.deepEqual((await load()).state, first.state)
   await edit.commit()
@@ -87,7 +89,7 @@ test('unsupported heads fail before fetching chunks or writing', async () => {
   records.set(key, { prefix, count: 1, version: 4, digest: hash(content) })
   records.set(prefix + '-0', { content })
   await assert.rejects(load(), { status: 503 })
-  assert.deepEqual(reads, [key])
+  assert.deepEqual(reads, ['generation', key])
   assert.deepEqual(writes, [])
 })
 

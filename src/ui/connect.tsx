@@ -1,8 +1,13 @@
 import { Copy, newTab } from './controls.tsx'
 
-export function connectAccount(username: string, linked: boolean, reset: boolean): string {
+export function connectAccount(
+  username: string,
+  linked: boolean,
+  reset: boolean,
+  binding: string,
+): string {
   const form = (
-    <form id="key-form" method="post">
+    <form id="key-form" method="post" data-account-binding={binding}>
       {!linked && (
         <p>
           This key unlocks your synced data on other devices. Save it as the password for AT Fire

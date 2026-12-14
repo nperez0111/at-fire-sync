@@ -1,22 +1,29 @@
 // This isolated fixture substitutes AT sign-in, the PDS and the authenticator. It never
 // starts in the deployed service. The listener is loopback-only.
 import { createServer } from 'node:https'
-import { readFileSync } from 'node:fs'
-import { browserCookie, testApp } from './app.ts'
-import { Failure } from '../src/core/validation.ts'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { did, installation } from './desktop-space.ts'
+import { remote } from '../src/space/remote.ts'
 import { hash } from '../src/core/crypto.ts'
 import { html } from '../src/http/render.ts'
-import { Store } from '../src/core/store.ts'
 import { login } from '../src/ui/site.tsx'
 import { open } from '../src/space/publish.ts'
 import type { Link } from '../src/firefox/link.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const tls = { key: readFileSync('/tmp/key.pem'), cert: readFileSync('/tmp/cert.pem') }
-const records = new Map()
-async function encryptedCollections(kid: string) {
+const host = process.argv[2]
+if (host !== '127.0.0.1' && host !== '127.0.0.2') throw new Error('Expected a loopback host')
+const port = 8443
+const origin = `https://${host}:${port}`
+const file = process.argv[3]
+const { app, db, cookie, records, oauth } = await installation(
+  origin,
+  readFileSync(file, 'utf8'),
+  (data) => writeFileSync(file, data),
+)
+async function encryptedCollections(link: Link) {
   if (!records.has('generation')) return false
-  const { state } = await open(await repository(), did, kid)
+  const { state } = await open(await remote(oauth, did), did, link.kid, link.generation)
   const data = JSON.stringify(state)
   for (const marker of [
     'AT Firefox integration bookmark',
@@ -39,30 +46,15 @@ async function encryptedCollections(kid: string) {
     )
   })
 }
-const repository = async () => async (op: string, args: any) => {
-  if (op === 'getSpace')
-    return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-  if (op === 'getRecord') return records.get(args.rkey) ?? null
-  if (op === 'listRecords') return { records: [...records.keys()].slice(0, args.limit) }
-  if (op !== 'applyWrites') throw new Error(op)
-  for (const w of args.writes)
-    if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
-  for (const w of args.writes)
-    if (w.value) records.set(w.rkey, { value: w.value })
-    else records.delete(w.rkey)
-}
-{
-  const port = 8443
-  const db = new Store(':memory:')
-  const cookie = browserCookie(db, did)
+if (host === '127.0.0.1') {
   const phone = hash('test-grant').slice(0, 32)
   db.set('display:' + did, '@' + 'alice'.repeat(10) + '.example.org')
   db.set('devices:' + did, {
     [phone]: { name: 'iPhone'.repeat(10), type: 'mobile', lastAccessTime: Date.now() },
   })
   db.set('ios-refresh:test-grant', { did })
-  const origin = `https://127.0.0.1:${port}`
-  const app = testApp(db, origin, { getRemote: repository })
+}
+{
   let expiredRename = true
   createServer(tls, async (req, res) => {
     const url = new URL(req.url!, origin)
@@ -72,7 +64,7 @@ const repository = async () => async (op: string, args: any) => {
     if (route === 'GET /test-encryption') {
       const link: Link = db.get('link:' + did)
       res.setHeader('content-type', 'application/json')
-      return res.end(JSON.stringify(await encryptedCollections(link.kid)))
+      return res.end(JSON.stringify(await encryptedCollections(link)))
     }
     if (route === 'GET /narrow') {
       res.setHeader('content-type', 'text/html')
@@ -129,7 +121,10 @@ const repository = async () => async (op: string, args: any) => {
               ? 'image/svg+xml'
               : 'font/woff2',
       )
-      if (url.pathname === '/signin.js' || url.pathname === '/verify.js') {
+      if (
+        host === '127.0.0.1' &&
+        (url.pathname === '/signin.js' || url.pathname === '/verify.js')
+      ) {
         // Simulate two PRF credentials. Prefer the newest one on the second profile.
         res.write(`
           PublicKeyCredential.getClientCapabilities = async () => ({'extension:prf':true});
@@ -170,5 +165,5 @@ const repository = async () => async (op: string, args: any) => {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))
     if (res.statusCode >= 400) console.error(route, res.statusCode)
-  }).listen(port, '127.0.0.1', () => console.log('ready'))
+  }).listen(port, host, () => console.log('ready'))
 }

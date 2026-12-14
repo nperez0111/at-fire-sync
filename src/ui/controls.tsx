@@ -1,8 +1,22 @@
 export const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const
 
-export function Copy({ id, label = 'Copy' }: { id: string; label?: string }) {
+export function Copy({
+  id,
+  label = 'Copy',
+  describedBy,
+}: {
+  id: string
+  label?: string
+  describedBy?: string
+}) {
   return (
-    <button type="button" class="af-small" data-copy={id} aria-live="polite">
+    <button
+      type="button"
+      class="af-small"
+      data-copy={id}
+      aria-describedby={describedBy}
+      aria-live="polite"
+    >
       {label}
     </button>
   )
@@ -12,7 +26,7 @@ export function Value({ id, text }: { id: string; text: string }) {
   return (
     <div class="af-value">
       <code id={id}>{text}</code>
-      <Copy id={id} />
+      <Copy id={id} describedBy={id} />
     </div>
   )
 }

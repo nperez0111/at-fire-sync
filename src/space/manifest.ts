@@ -125,7 +125,14 @@ export async function restore(
   }
 
   // Share one queue across collections. Fetch once, charge every occurrence.
-  const queue = counts.entries()
+  // Consume resident chunks before any miss can evict another account's hits.
+  const hits: [string, number][] = []
+  const misses: [string, number][] = []
+  for (const entry of counts) {
+    const resident = namespace && cache.has(namespace + entry[0])
+    ;(resident ? hits : misses).push(entry)
+  }
+  const queue = hits.concat(misses).values()
   const chunks = new Map<string, Buffer>()
   let bytes = 0
   let failed = false

@@ -87,7 +87,24 @@ blocks further authenticated Sync requests immediately, even with an existing to
 Disconnecting doesn’t erase a device’s local data. To return to Firefox defaults,
 sign out in Firefox and reset the custom account setting.
 
-## Where your data goes
+## Trust model
+
+**Choose the server as carefully as you choose software that handles your
+passwords.** The operator supplies the page that creates or unlocks your
+recovery key. A compromised server could change that page to capture the key,
+even though Firefox encrypts sensitive records before uploading them.
+Check the origin before entering a key or approving a pairing request.
+
+Your AT account authorizes access to stored records. It doesn’t supply the
+key to read encrypted content. Someone with access to your AT account could
+still authorize a destructive reset. Protect the account and keep a separate
+backup of your Firefox data. A recovery key can’t restore deleted records.
+
+Anyone with access to an unlocked Firefox profile may be able to read local
+data. Disconnect a lost device from [Devices](https://at-fire-sync.nickthesick.com/settings/clients)
+on your server to block future Sync requests. This can’t erase earlier downloads.
+
+### Where your data goes
 
 - **Identity:** AT OAuth verifies your account. The server links your stable
   account identifier (DID) to a key fingerprint, so changing your handle doesn’t
@@ -95,10 +112,11 @@ sign out in Firefox and reset the custom account setting.
   [WAOW](https://typeahead.waow.tech/llms.txt) and load avatars from `cdn.bsky.app`.
   You can submit a full handle even when suggestions are unavailable.
 - **Keys:** The sign-in page generates or reads the recovery key in your browser
-  and encrypts the Sync key for Firefox’s temporary public key. You must trust
-  the operator serving that JavaScript. Firefox encrypts most record payloads;
-  the personal Space policy controls access but doesn’t itself encrypt data.
-  Record IDs, timestamps and some Sync metadata remain visible to the PDS.
+  and encrypts the Sync key for Firefox’s temporary public key. The personal
+  Space policy controls access but doesn’t itself encrypt data. The Sync server
+  and your personal data server (PDS) can see collection names, record IDs
+  and timestamps. If you add a passkey, its name and credential ID are stored
+  alongside the encrypted backup. Choose a name you’re comfortable sharing.
 - **Storage:** Each request checks the Space policy and current revision. A bounded
   48 MiB memory cache reuses verified immutable chunks. The server still assembles
   the whole profile, but only uploads changed chunks and publishes a new manifest
@@ -117,11 +135,21 @@ sign out in Firefox and reset the custom account setting.
 
 ## Compatibility and limits
 
-| Firefox client                                                    | What we’ve verified                                                                                                                                                        |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Firefox ESR synced existing bookmarks, history, a saved login and an open tab between two profiles in a test Space. An earlier live PDS trial verified a bookmark.         |
-| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | Two-way sync between iPhone and desktop confirmed. QR scanning and iPad use still need device confirmation.                                                                |
-| [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space. Physical devices and cross-device bookmark transfer remain unverified. |
+These are observed results, not minimum versions. To verify a transfer, look
+for the item on the receiving device. A successful sign-in or dashboard
+timestamp alone doesn’t show that Firefox decrypted it.
+
+| Client or feature                                             | Evidence                                                                                                                                                                                        | Still to verify                                                        |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Desktop](https://at-fire-sync.nickthesick.com/setup)         | The Firefox ESR test transfers bookmarks, history, a saved login and an open tab between two profiles using an in-memory Space. An earlier prototype transferred a bookmark through a live PDS. | Repeat the desktop transfer on the current deployment with a live PDS. |
+| [iPhone](https://at-fire-sync.nickthesick.com/setup#ios)      | A user confirmed two-way sync with desktop.                                                                                                                                                     | Edits and deletions after restart and token renewal.                   |
+| [iPad](https://at-fire-sync.nickthesick.com/setup#ios)        | The guide uses the iPhone setup steps.                                                                                                                                                          | Confirm settings and transfer on an iPad.                              |
+| [Android](https://at-fire-sync.nickthesick.com/setup#android) | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space.                                                                                             | Physical device sign-in and two-way bookmark transfer.                 |
+| QR pairing                                                    | Automated tests simulate mobile pairing.                                                                                                                                                        | Scan, approve and sync on physical iOS and Android devices.            |
+| Send Tab                                                      | The server queues commands for polling.                                                                                                                                                         | Delivery between physical devices, including after time offline.       |
+
+See the [verification plan](../ROADMAP.md#next-verify-mobile-sync) to help
+test a client. Use a disposable account and fresh profiles.
 
 Keep a separate backup of your data. Each key generation supports
 up to **32 MiB of serialized collection data** and a **64,000-byte manifest**.

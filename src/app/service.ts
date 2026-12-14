@@ -29,6 +29,8 @@ export async function createService() {
     throw new Error('Split deployments are no longer supported. Use one ORIGIN and database.')
   const origin = https(process.env.ORIGIN!)
   const path = process.env.DB || 'unified.sqlite'
+  if (path !== ':memory:' && !process.env.DB_KEY_FILE)
+    throw new Error('Persistent storage requires DB_KEY_FILE. Run init-keys.sh before startup.')
   const db = new Store(path)
   const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
   warmDashboard()

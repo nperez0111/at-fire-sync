@@ -15,7 +15,7 @@ export function issueForDevice(
   link: Link,
   grant: string,
 ) {
-  check(link.origin === origin, 401)
+  check(link.origin === origin && typeof link.generation === 'string', 401)
   const { did, kid, secret } = link
   const uid = numericId(did, kid)
   const duration = 3600
@@ -70,5 +70,12 @@ export function credential(db: Store, origin: string, uid: string, id: string) {
   const key = db.get('hawk-grant:' + hash(id))
   const grant = key && db.get(key)
   check(grant?.did === did && grant.binding === hash(link.secret), 401)
-  return { did, kid, grant: key, key: mac(link.secret, `${origin}/${uid}/${id}`) }
+  check(typeof link.generation === 'string', 401)
+  return {
+    did,
+    kid,
+    generation: link.generation,
+    grant: key,
+    key: mac(link.secret, `${origin}/${uid}/${id}`),
+  }
 }

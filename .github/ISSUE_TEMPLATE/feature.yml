@@ -1,0 +1,29 @@
+name: Feature or documentation request
+description: Suggest an improvement to AT Fire Sync or its guides.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This request is public.** For suspected vulnerabilities, [follow the security policy](https://github.com/nperez0111/at-fire-sync/security/policy).
+
+        Use fictional examples. Omit account and device identifiers, browsing data, private hosts, keys, cookies, tokens, headers, OAuth URLs, pairing codes and QR images. Don’t attach screenshots, logs, network captures, profiles or databases.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow or name the guide and section where you got stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would help?
+      description: Describe the outcome you want and any workaround you’ve tried.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Privacy check
+      options:
+        - label: I checked the title and request for secrets and personal data and omitted attachments.
+          required: true

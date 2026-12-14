@@ -6,7 +6,7 @@ import { verifyGeneration } from '../src/space/generation.ts'
 import type { Call } from '../src/space/remote.ts'
 import { planReset } from '../src/space/reset.ts'
 import { collection, ref } from '../src/space/personal.ts'
-import { browserCookie, testApp } from './app.ts'
+import { browserCookie, pageHeaders, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
@@ -61,12 +61,79 @@ async function fixture() {
     return (action: string, body: unknown = {}, headers = {}) =>
       app.request('/passkey/' + action, {
         method: 'POST',
-        headers: { origin: site, cookie, 'content-type': 'application/json', ...headers },
+        headers: {
+          ...pageHeaders(site, did, cookie),
+          'content-type': 'application/json',
+          ...headers,
+        },
         body: JSON.stringify(body),
       })
   }
   return { db, records, provider, call, client, post: client(origin) }
 }
+
+test('stale account pages cannot start flows, unlock keys or access passkeys', async () => {
+  const { db, call } = await fixture()
+  let remoteCalls = 0
+  const app = testApp(db, origin, {
+    getRemote: async () => {
+      remoteCalls++
+      return call
+    },
+  })
+  const cookie = browserCookie(db, did)
+  async function rendered(path: string) {
+    const page = await (await app.request(path, { headers: { cookie } })).text()
+    expect(page).not.toContain(hash('fixture'))
+    return page.match(/data-account-binding="([\w-]+)"/)![1]
+  }
+  const connect = await rendered('/connect')
+  const pair = await rendered('/pair')
+  const recovery = await rendered('/settings/recovery')
+  const post = (path: string, body: object, session: string, binding?: string) =>
+    app.request(path, {
+      method: 'POST',
+      headers: {
+        origin,
+        cookie: session,
+        'content-type': 'application/json',
+        ...(binding && { 'x-account-binding': binding }),
+      },
+      body: JSON.stringify(body),
+    })
+  expect((await post('/passkey/check', {}, cookie, recovery)).status).toBe(200)
+  const actions = [
+    ['/begin', {}, connect],
+    ['/pair/start', { kid, proof }, pair],
+    ['/session-key', {}, pair],
+    ['/passkey/load', {}, connect],
+    ['/passkey/load', {}, pair],
+    ['/passkey/load', {}, recovery],
+    ['/passkey/check', {}, recovery],
+    ['/passkey/save', save, recovery],
+    ['/passkey/rename', rename, recovery],
+    ['/passkey/remove', remove, recovery],
+  ] as const
+  for (const [path, body] of actions) {
+    expect((await post(path, body, cookie)).status, path).toBe(403)
+  }
+  const other = 'did:plc:other'
+  createLink(db, other, origin, kid, proof)
+  // Even identical recovery keys must not allow a tab to follow the cookie.
+  for (const [account, sid] of [
+    [did, 'new-session'],
+    [other, 'fixture'],
+  ]) {
+    const changed = browserCookie(db, account, sid)
+    db.set('unlock:' + hash(sid), 'unlocked', 900)
+    for (const [path, body, binding] of actions) {
+      expect((await post(path, body, changed, binding)).status, path).toBe(403)
+    }
+    expect(db.get('unlock:' + hash(sid))).toBe('unlocked')
+  }
+  expect(remoteCalls).toBe(0)
+  expect(db.liveKeys(['login', 'qr'])).toEqual([])
+})
 
 test('first login creates only the generation, without enrolling a passkey', async () => {
   const { db, records, call } = await fixture()
@@ -82,7 +149,7 @@ test('first login creates only the generation, without enrolling a passkey', asy
   const post = (path: string, data: object) =>
     app.request(path, {
       method: 'POST',
-      headers: { origin, cookie, 'content-type': 'application/json' },
+      headers: { ...pageHeaders(origin, did, cookie), 'content-type': 'application/json' },
       body: JSON.stringify(data),
     })
   const { transaction } = await (await post('/begin', {})).json()

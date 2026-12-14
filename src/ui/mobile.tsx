@@ -4,7 +4,7 @@ export function IOSSetup({ origin }: SetupProps) {
   return (
     <ol>
       <li>
-        In Firefox, open <strong>☰ → Settings</strong>. Scroll down and tap the{' '}
+        In Firefox, open <strong>Menu → Settings</strong>. Scroll down and tap the{' '}
         <strong>Firefox version</strong> row five times.
       </li>
       <li>
@@ -27,7 +27,7 @@ export function AndroidSetup({ origin }: SetupProps) {
   return (
     <ol>
       <li>
-        Open <strong>☰ → Settings → About Firefox</strong>. Tap the Firefox logo repeatedly to
+        Open <strong>Menu → Settings → About Firefox</strong>. Tap the Firefox logo repeatedly to
         reveal more settings.
       </li>
       <li>

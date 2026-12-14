@@ -3,7 +3,8 @@ import { hash, random } from '../core/crypto.ts'
 import { object, type Snapshot } from './snapshot.ts'
 import { encode, remember, restore, profileBytes, manifestBytes } from './manifest.ts'
 import type { Call } from './remote.ts'
-import { collection, personal, ref } from './personal.ts'
+import { requireGeneration } from './generation.ts'
+import { collection, ref } from './personal.ts'
 
 function write(op: string, rkey: string, value?: object) {
   return {
@@ -45,7 +46,7 @@ export async function readSnapshot(
 
 // Large snapshots stage unreferenced chunks before atomically replacing the
 // head. A create-only revision guard fences competing writers.
-export async function open(call: Call, did: string, kid: string) {
+export async function open(call: Call, did: string, kid: string, generation: string) {
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
   const get = async (rkey: string) => {
@@ -55,13 +56,12 @@ export async function open(call: Call, did: string, kid: string) {
     return record.value
   }
   const namespace = `${repo.space}/${key}/`
-  // Both reads target the same authenticated Space. Do not follow references,
-  // populate the chunk cache or allow writes until policy validation succeeds.
+  // Overlap policy, marker and head reads. Validate all three before following references.
   const { head, state, version, prefix, refs, bytes } = await readSnapshot(
     get,
     key,
     namespace,
-    personal(call, did),
+    requireGeneration(call, did, generation),
   )
   const usage = {
     bytes,

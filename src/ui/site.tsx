@@ -17,7 +17,9 @@ const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
 const description =
   'Sign in once with your AT Protocol handle to sync Firefox bookmarks, tabs and history through your personal Space.'
 
-function Head({ account, path, dashboard }: { account: string; path: string; dashboard: boolean }) {
+type PageProps = { account: string; path: string; dashboard: boolean }
+
+function Head({ account, path, dashboard }: PageProps) {
   const home = path === '/'
   const image = account + '/night-flight.png'
   const imageAlt =
@@ -80,16 +82,22 @@ function Head({ account, path, dashboard }: { account: string; path: string; das
   )
 }
 
-function Header({ account }: { account: string }) {
+function Header({ account, path, dashboard }: PageProps) {
   return (
     <header class="mast wrap">
-      <a class="brand" href={account + '/'}>
+      <a class="brand" href={account + '/'} aria-current={path === '/' ? 'page' : undefined}>
         <Brand />
       </a>
       <nav aria-label="Main">
-        <a href={account + '/setup'}>Setup</a>
-        <a href={account + '/privacy'}>Privacy</a>
-        <a href={account + '/settings'}>Account ↗</a>
+        <a href={account + '/setup'} aria-current={path === '/setup' ? 'page' : undefined}>
+          Setup
+        </a>
+        <a href={account + '/privacy'} aria-current={path === '/privacy' ? 'page' : undefined}>
+          Privacy
+        </a>
+        <a href={account + '/settings'} aria-current={dashboard ? 'true' : undefined}>
+          Account<span aria-hidden="true"> ↗</span>
+        </a>
       </nav>
     </header>
   )
@@ -102,10 +110,12 @@ function Footer({ account }: { account: string }) {
         <Brand />
       </a>
       <small>Independent project. Not affiliated with Mozilla.</small>
-      <a href={account + '/setup'}>Setup</a>
-      <a href={account + '/settings'}>Account & devices</a>
-      <a href={account + '/privacy'}>Privacy</a>
-      <a href={account + '/#faq'}>Help</a>
+      <nav aria-label="Footer">
+        <a href={account + '/setup'}>Setup</a>
+        <a href={account + '/settings'}>Account & devices</a>
+        <a href={account + '/privacy'}>Privacy</a>
+        <a href={account + '/#faq'}>FAQ</a>
+      </nav>
       <label class="theme" hidden>
         Theme{' '}
         <select id="theme" autocomplete="off">
@@ -130,8 +140,10 @@ export function page(content: string, path = '', dashboard = false) {
           <a class="skip" href="#main">
             Skip to content
           </a>
-          <Header account={account} />
-          <main id="main">{raw(content)}</main>
+          <Header account={account} path={path} dashboard={dashboard} />
+          <main id="main" tabIndex={-1}>
+            {raw(content)}
+          </main>
           <Footer account={account} />
         </body>
       </html>,
@@ -235,7 +247,19 @@ export const privacy = String(
     <p>
       Sign out in Firefox and revoke AT Fire Sync at your AT provider. This stops future access once
       tokens expire; it does not erase existing snapshots, local profiles or service databases.
-      Contact your server operator for deletion. No third-party analytics or remote fonts are used.
     </p>
+    <h2>Deleting your account</h2>
+    <p>
+      In <a href="/settings">Account &amp; devices</a>, choose “Delete AT Fire Sync account”. Sign
+      in again and type DELETE to remove your settings, device sessions, access grants and Sync
+      diagnostics from this server. A hashed identifier is kept for 20 minutes to block old sign-in
+      attempts.
+    </p>
+    <p>
+      You can also erase Firefox Sync snapshots and passkey backups from your personal Space.
+      They’re kept by default. Your AT account and local Firefox data aren’t deleted. Contact your
+      server operator about backups or if you can’t sign in.
+    </p>
+    <p>No third-party analytics or remote fonts are used.</p>
   </section>,
 )

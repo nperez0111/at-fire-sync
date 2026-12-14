@@ -17,6 +17,7 @@ type Account = {
   did: string
   change?: { name: string; disconnected: boolean }
   linked: boolean
+  reconnect?: boolean
   clientsFirst: boolean
   status: SyncStatus
 }
@@ -177,6 +178,7 @@ function Connection({ linked, status }: Pick<Account, 'linked' | 'status'>) {
 
 export function dashboard({
   welcome,
+  reconnect,
   name,
   did,
   change,
@@ -188,6 +190,16 @@ export function dashboard({
   const clients = <Devices devices={devices} linked={linked} />
   return String(
     <div class="af-setup af-account dashboard">
+      {reconnect && (
+        <section class="sheet" role="status">
+          <h2>Sign in once to resume Sync</h2>
+          <p>
+            We added a check to make sure your Space still matches your recovery key. Sign in from
+            Firefox on one device with your existing key. You don’t need to reset Sync.
+          </p>
+          <a href="/settings/recovery">Check your saved key</a>
+        </section>
+      )}
       {welcome && (
         <section class="orbit-welcome orbit-arrival" role="status">
           <div>
@@ -248,6 +260,9 @@ export function dashboard({
               <button class="af-small">Sign out of this browser</button>
             </form>
             <p>Signing out here keeps Firefox devices connected.</p>
+            <p>
+              <a href="/settings/delete">Delete AT Fire Sync account</a>
+            </p>
           </section>
         </div>
       </div>
