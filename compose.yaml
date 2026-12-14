@@ -1,7 +1,7 @@
+name: at-fire-sync
 services:
   sync:
-    image: at-fire-sync:local
-    build: .
+    image: ${AT_FIRE_SYNC_IMAGE:-ghcr.io/nperez0111/at-fire-sync:main}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -15,7 +15,7 @@ services:
       TRUST_REAL_IP: ${TRUST_REAL_IP:-0}
       DB_KEY_FILE: /keys/db.key
       OAUTH_KEY_FILE: /keys/oauth.jwk
-      ORIGIN: ${ORIGIN:-https://at-fire-sync.nickthesick.com}
+      ORIGIN: ${ORIGIN:?Set ORIGIN to your public HTTPS origin}
       SPACE_TYPE: ${SPACE_TYPE:-com.nickthesick.at-fire-sync.space}
     ports: ['127.0.0.1:8000:8000']
     volumes: ['sync:/data', 'sync-key:/keys:ro']
@@ -23,4 +23,4 @@ volumes:
   sync:
   sync-key:
     external: true
-    name: ${COMPOSE_PROJECT_NAME:-at-firefox}_sync-key
+    name: ${COMPOSE_PROJECT_NAME}_sync-key

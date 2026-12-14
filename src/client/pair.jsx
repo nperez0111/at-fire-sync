@@ -100,12 +100,12 @@ function Pairing({ phone, fragment, username }) {
     const id = fragment.get('channel_id')
     const key = fragment.get('channel_key')
     if (!id || !key) throw Error('In Firefox Settings, tap “Ready to Scan” and scan a new QR code.')
-    const { ticket, name, account, ios } = await post('/pair/join', {
+    const { ticket, name, account, mobile } = await post('/pair/join', {
       id,
       key,
       query: location.search,
     })
-    const number = await comparisonNumber(key, ios)
+    const number = await comparisonNumber(key, mobile)
     if (!polling.active) return
     setScreen({
       number,
@@ -118,10 +118,17 @@ function Pairing({ phone, fragment, username }) {
       message: `Sync approved for ${name}. Continue only if the numbers matched on your own devices.`,
       label: 'Finish signing in',
       async confirm() {
-        if (!(await firefox('can_link_account', account, ios.platform))?.ok)
+        if (!(await firefox('can_link_account', account, mobile.platform))?.ok)
           throw Error('Firefox cancelled sign-in.')
         if (!polling.active) return
-        await deliver(account, result.sessionToken, result.code, ios.state, ios.platform, 'pairing')
+        await deliver(
+          account,
+          result.sessionToken,
+          result.code,
+          mobile.state,
+          mobile.platform,
+          'pairing',
+        )
         await waitForSync(result.receipt)
       },
     })
@@ -155,19 +162,23 @@ function Pairing({ phone, fragment, username }) {
       })
     }
     update(channel)
-    const result = await polling.poll('/pair/status', { id }, 'ios', update)
+    const result = await polling.poll('/pair/status', { id }, 'mobile', update)
     if (!polling.active) return
-    const { ios } = result
-    const number = await comparisonNumber(result.usedPrevious ? previous : key, ios)
+    const { mobile } = result
+    const number = await comparisonNumber(result.usedPrevious ? previous : key, mobile)
     if (!polling.active) return
     setScreen({
       number,
       message: 'Approve only if this number matches the one on your phone or tablet.',
       label: 'Numbers match — approve',
       async confirm() {
-        const jwe = await encrypt(ios, kid, k)
+        const jwe = await encrypt(mobile, kid, k)
         if (!polling.active) return
-        const { receipt } = await post('/pair/approve', { id, challenge: ios.code_challenge, jwe })
+        const { receipt } = await post('/pair/approve', {
+          id,
+          challenge: mobile.code_challenge,
+          jwe,
+        })
         await waitForSync(receipt)
       },
     })

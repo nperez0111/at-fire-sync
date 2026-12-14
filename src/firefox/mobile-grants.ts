@@ -1,61 +1,65 @@
+import * as v from 'valibot'
 import { renewGrant, deviceLifetime, trackGrant } from './registry.ts'
-import { check } from '../core/validation.ts'
+import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
+import { keys } from '../core/keys.ts'
 import { type Store } from '../core/store.ts'
-import { profile, iosClient, isNativeClient } from './identity.ts'
-import { sessionScope } from './native.ts'
+import { profile, isNativeClient } from './identity.ts'
+import type { NativeCode } from './codes.ts'
+import { issueAccess, linked, type NativeGrant } from './grants.ts'
 
-import { linked, nativeKey, type NativeGrant } from './grants.ts'
-export const lifetime = deviceLifetime
-
-function access(db: Store, id: string, scope: string, ttl = 3600) {
-  check(Number.isSafeInteger(ttl) && ttl > 0)
-  const expires_in = Math.min(ttl, 3600)
-  const access_token = random()
-  db.set('ios-access:' + hash(access_token), { id, scope: scope.split(' ') }, expires_in)
-  return { access_token, token_type: 'bearer', expires_in, scope }
-}
+const verifier = v.pipe(v.string(), v.regex(/^[\w.~-]{43,128}$/))
+const refresh = v.object({
+  grant_type: v.literal('refresh_token'),
+  refresh_token: v.string(),
+  ttl: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+})
 
 function exchange(db: Store, data: Record<string, unknown>) {
-  check(typeof data.code === 'string')
-  const key = 'ios-code:' + hash(data.code)
-  const code = db.get(key)
+  const key = keys.mobileCode(hash(parse(v.string(), data.code)))
+  const code: NativeCode | undefined = db.get(key)
   check(
-    linked(db, code) &&
-      (code.clientId ?? iosClient) === data.client_id &&
-      typeof data.code_verifier === 'string' &&
-      /^[\w.~-]{43,128}$/.test(data.code_verifier) &&
+    code &&
+      code.clientId === data.client_id &&
+      code.sessionToken &&
+      linked(db, code) &&
+      v.is(verifier, data.code_verifier) &&
       code.challenge === hash(data.code_verifier),
     401,
   )
   db.del(key)
-  const { did, binding, scope, jwe } = code
+  const { did, binding, scope, jwe, clientId, sessionToken } = code
   const refresh_token = random()
   const id = hash(refresh_token)
-  // application-services invalidates persisted accounts without a session
-  // token, even after successful Sync. Keep it separate from desktop grants.
-  const session_token =
-    code.sessionToken ?? (scope.split(' ').includes(sessionScope) ? random() : undefined)
-  const sessionId = session_token && hash(sessionKeys(session_token).id)
-  if (sessionId) db.set('ios-session:' + sessionId, id, lifetime)
-  db.set(nativeKey(id), { did, binding, scope, sessionId, clientId: data.client_id }, lifetime)
+  const sessionId = hash(sessionKeys(sessionToken).id)
+  const grant: NativeGrant = { did, binding, scope, sessionId, clientId }
+  db.set(keys.mobileSession(sessionId), id, deviceLifetime)
+  db.set(keys.mobileRefresh(id), grant, deviceLifetime)
   trackGrant(db, did, id, true)
-  db.set('uid:' + profile(did).uid, true)
-  return { ...access(db, id, scope), refresh_token, session_token, keys_jwe: jwe }
+  db.set(keys.uid(profile(did).uid), true)
+  return {
+    ...issueAccess(db, id, scope, true),
+    refresh_token,
+    session_token: sessionToken,
+    keys_jwe: jwe,
+  }
 }
 
 export function mobileToken(db: Store, body: string) {
-  const data = JSON.parse(body)
-  if (!isNativeClient(data?.client_id)) return
+  const data = parse(v.pipe(json, jsonObject), body)
+  if (!isNativeClient(data.client_id)) return
   if (data.grant_type === 'authorization_code') return exchange(db, data)
-  check(data.grant_type === 'refresh_token' && typeof data.refresh_token === 'string')
-  const id = hash(data.refresh_token)
-  const grant: NativeGrant | undefined = db.get(nativeKey(id))
-  check(grant && (grant.clientId ?? iosClient) === data.client_id && linked(db, grant), 401)
-  const scope = data.scope === undefined ? grant.scope : data.scope
+  const { refresh_token, ttl } = parse(refresh, data)
+  const id = hash(refresh_token)
+  const grant: NativeGrant | undefined = db.get(keys.mobileRefresh(id))
+  check(grant && grant.clientId === data.client_id && grant.sessionId && linked(db, grant), 401)
+  const scope = parse(v.optional(v.string(), grant.scope), data.scope, 403)
   const allowed = grant.scope.split(' ')
-  check(typeof scope === 'string' && scope.split(' ').every((s) => s && allowed.includes(s)), 403)
-  const token = access(db, id, scope, data.ttl)
-  renewGrant(db, grant.did, id, true, grant.sessionId)
+  check(
+    scope.split(' ').every((s) => s && allowed.includes(s)),
+    403,
+  )
+  const token = issueAccess(db, id, scope, true, ttl)
+  renewGrant(db, id, grant)
   return token
 }

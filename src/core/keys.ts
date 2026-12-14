@@ -1,0 +1,55 @@
+// IDs are already hashed where required. Scans use the same names as writes.
+function family(kind: string) {
+  const prefix = kind + ':'
+  return Object.assign((id: string) => prefix + id, { kind, prefix, end: kind + ';' })
+}
+
+const batch = family('batch')
+
+export const keys = {
+  at: family('at'),
+  state: family('state'),
+  loginStart: family('login-start'),
+  returnTo: family('return'),
+  mobileFlow: family('mobile-flow'),
+  browser: family('browser'),
+  mobileBrowser: family('mobile-browser'),
+  login: family('login'),
+  onboarding: family('onboarding'),
+  unlock: family('unlock'),
+  settingsNotice: family('settings-notice'),
+  display: family('display'),
+  displayMiss: family('display-miss'),
+  qr: family('qr'),
+  pairTransfer: family('pair-transfer'),
+
+  resetStart: family('reset-start'),
+  deleteStart: family('delete-start'),
+  resetAuth: family('reset-auth'),
+  resetFlow: family('reset-flow'),
+  resetComplete: family('reset-complete'),
+  resetPending: family('reset-pending'),
+  resetAt: family('reset-at'),
+  deletedAt: family('deleted-at'),
+
+  link: family('link'),
+  uid: family('uid'),
+  session: family('session'),
+  access: family('access'),
+  code: family('code'),
+  mobileSession: family('mobile-session'),
+  mobileRefresh: family('mobile-refresh'),
+  mobileCode: family('mobile-code'),
+  mobileAccess: family('mobile-access'),
+  hawkGrant: family('hawk-grant'),
+  activity: family('activity'),
+  nonce: family('nonce'),
+  devices: family('devices'),
+  deviceGrant: (did: string, id: string) => `device-grant:${did}:${id}`,
+  commands: (did: string, id?: string, index = '') =>
+    id === undefined ? `commands:${did}:` : `commands:${did}:${id}:${index}`,
+  syncStatus: family('sync-status'),
+  existing: family('existing'),
+  batch: (owner: string, id: string) => batch(`${owner}:${id}`),
+  batchPrefix: batch.prefix,
+}

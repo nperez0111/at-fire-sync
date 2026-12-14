@@ -1,3 +1,4 @@
+import { keys } from '../core/keys.ts'
 import type { Context } from '../http/context.ts'
 import { perAccount } from './pending.ts'
 import { hash } from '../core/crypto.ts'
@@ -8,12 +9,12 @@ const fallback = 'AT Fire Sync'
 
 export function lookupHandle({ db, oauth }: Resolver, did: string) {
   return resolveOnce(db, did, async () => {
-    const key = 'display:' + did
+    const key = keys.display(did)
     const cached = db.get(key)
     if (cached) return cached
-    if (db.get('display-miss:' + did)) return fallback
+    if (db.get(keys.displayMiss(did))) return fallback
     const started = Date.now()
-    const current = () => started > (db.get('deleted-at:' + hash(did)) ?? -1)
+    const current = () => started > (db.get(keys.deletedAt(hash(did))) ?? -1)
     try {
       const identity = await oauth.identityResolver.resolve(did, {
         signal: AbortSignal.timeout(3500),
@@ -26,7 +27,7 @@ export function lookupHandle({ db, oauth }: Resolver, did: string) {
     } catch {
       // Briefly suppress retries during provider outages.
     }
-    if (current()) db.set('display-miss:' + did, true, 30)
+    if (current()) db.set(keys.displayMiss(did), true, 30)
     return fallback
   })
 }

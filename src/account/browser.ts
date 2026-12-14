@@ -1,3 +1,4 @@
+import { keys } from '../core/keys.ts'
 import { setCookie, type H3Event } from 'h3'
 import { hash, random } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
@@ -25,17 +26,17 @@ export async function checkBrowser(
   path: string,
   timings?: Context['timings'],
 ) {
-  const key = 'browser:' + hash(sid)
+  const key = keys.browser(hash(sid))
   const did = db.get(key)
   if (did) {
     // Join an outstanding check even if a concurrent Sync request just succeeded.
     const start = performance.now()
     const restored = await restoreOnce(db, did, async () => {
-      if (recentlyChecked(db, did) || !db.get('at:' + did)) return false
-      if (path === '/connect' || (path === '/pair' && db.get('link:' + did)))
+      if (recentlyChecked(db, did) || !db.get(keys.at(did))) return false
+      if (path === '/connect' || (path === '/pair' && db.get(keys.link(did))))
         void lookupHandle({ db, oauth }, did).catch(() => {})
       await oauth.restore(did).catch(() => {})
-      if (db.get('at:' + did)) markChecked(db, did)
+      if (db.get(keys.at(did))) markChecked(db, did)
       return true
     })
     if (restored && timings) timings.restore = performance.now() - start
@@ -56,14 +57,14 @@ export async function renewBrowser(
   }
 }
 
-export function session(ctx: Context, event: H3Event, did: string, ios: unknown, path: string) {
+export function session(ctx: Context, event: H3Event, did: string, mobile: unknown, path: string) {
   const sid = random()
   const browser = hash(sid)
-  if (ctx.browser) ctx.db.del('browser:' + ctx.browser)
-  if (ios) ctx.db.set('ios-browser:' + browser, ios, 600)
+  if (ctx.browser) ctx.db.del(keys.browser(ctx.browser))
+  if (mobile) ctx.db.set(keys.mobileBrowser(browser), mobile, 600)
   // The provider just authenticated this grant. Don't restore it again on redirect.
   if (ctx.url.pathname === '/callback') markChecked(ctx.db, did)
-  ctx.db.set('browser:' + browser, did, browserLifetime)
+  ctx.db.set(keys.browser(browser), did, browserLifetime)
   return { browser, response: redirectWithCookie(event, '__Host-session', sid, path) }
 }
 

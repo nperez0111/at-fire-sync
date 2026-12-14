@@ -100,10 +100,10 @@ function setupLogin() {
     try {
       const key = accountBackup ? /^(\d{13})-([\w-]{86})$/.exec(await unlock(accountBackup)) : match
       const { proof, kid, k } = await derive(key)
-      const { transaction, ios, ...account } = await post('/begin', {})
-      if (!(await firefox('can_link_account', account, ios?.platform))?.ok)
+      const { transaction, mobile, ...account } = await post('/begin', {})
+      if (!(await firefox('can_link_account', account, mobile?.platform))?.ok)
         throw Error('Firefox cancelled sign-in.')
-      const flow = ios || (await firefox('oauth_flow_begin', { scopes: [scope, 'profile'] }))
+      const flow = mobile || (await firefox('oauth_flow_begin', { scopes: [scope, 'profile'] }))
       const jwe = await encrypt(flow, kid, k)
       const { sessionToken, code, wrappingKey } = await post('/finish', {
         transaction,
@@ -113,7 +113,7 @@ function setupLogin() {
         jwe,
       })
       await remember(key[0], wrappingKey)
-      await deliver(account, sessionToken, code, flow.state, ios?.platform)
+      await deliver(account, sessionToken, code, flow.state, mobile?.platform)
       if (saved) {
         form.hidden = true
         select('.af-setup h1').textContent = 'Connecting Firefox'
@@ -123,7 +123,7 @@ function setupLogin() {
       if (passkey) passkey.hidden = true
       connect.textContent = 'Connecting to your Space…'
       status.dataset.pending = 'true'
-      status.textContent = ios
+      status.textContent = mobile
         ? 'Your account will open when Firefox starts syncing.'
         : 'Firefox accepted your sign-in. Your account will open when syncing starts.'
       select('#view-account').hidden = false

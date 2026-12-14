@@ -1,3 +1,4 @@
+import { keys } from '../src/core/keys.ts'
 import { marker } from './generation.ts'
 import { test, expect } from 'vitest'
 import { generateKeyPair, exportJWK } from 'jose'
@@ -51,14 +52,14 @@ test.each([iosClient, androidClient])(
     })
     await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
     generation = marker(did, kid, proof)
-    db.set('link:' + did, { ...link, generation: undefined })
+    db.set(keys.link(did), { ...link, generation: undefined })
     await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
-    db.set('link:' + did, link)
+    db.set(keys.link(did), link)
     const { id, key, remaining } = await call('/pair/start', { kid, proof }, true)
     expect(remaining).toBe(120)
-    const channel = db.get('qr:' + id)
+    const channel = db.get(keys.qr(id))
     expect(await call('/pair/status', { id }, true)).not.toHaveProperty('key')
-    db.set('qr:' + id, { ...channel, expires: channel.expires - 100 }, 20)
+    db.set(keys.qr(id), { ...channel, expires: channel.expires - 100 }, 20)
     const renewed = await call('/pair/status', { id }, true)
     expect(renewed.remaining).toBe(120)
     expect(renewed.key).not.toBe(key)
@@ -71,9 +72,9 @@ test.each([iosClient, androidClient])(
       call('/pair/join', { id, key: overlap ? renewed.key : key, query }),
     ).rejects.toMatchObject({ status: 403 })
     expect(await call('/pair/receive', { id, ticket })).toEqual({})
-    const { ios, usedPrevious } = await call('/pair/status', { id }, true)
+    const { mobile, usedPrevious } = await call('/pair/status', { id }, true)
     expect(usedPrevious).toBe(overlap)
-    const approve = { id, challenge: ios.code_challenge, jwe: 'encrypted' }
+    const approve = { id, challenge: mobile.code_challenge, jwe: 'encrypted' }
     await expect(call('/pair/approve', approve)).rejects.toMatchObject({ status: 403 })
     generation = marker(did, kid, hash('other'))
     await expect(call('/pair/approve', approve, true)).rejects.toMatchObject({ status: 409 })
@@ -101,9 +102,9 @@ test.each([iosClient, androidClient])(
       keys_jwe: 'encrypted',
       session_token: sessionToken,
     })
-    db.set('activity:ios-refresh:another-device', 100)
+    db.set(keys.activity(keys.mobileRefresh('another-device')), 100)
     expect(await progress()).toEqual({ synced: false })
-    db.set('activity:ios-refresh:' + hash(tokens.refresh_token), 101)
+    db.set(keys.activity(keys.mobileRefresh(hash(tokens.refresh_token))), 101)
     expect(await progress()).toEqual({ synced: true })
     db.db.close()
   },

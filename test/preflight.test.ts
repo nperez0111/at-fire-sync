@@ -32,14 +32,14 @@ async function callback(respond: (space: string) => Response, grant = scope, flo
   } as unknown as Service['oauth']
   try {
     db.set('state:fixture', { appState: 'flow' })
-    if (flow === 'mobile') db.set('ios-flow:' + hash('flow'), mobile)
+    if (flow === 'mobile') db.set('mobile-flow:' + hash('flow'), mobile)
     if (flow === 'pair') db.set('return:' + hash('flow'), '/pair')
     const app = testApp(db, origin, { oauth })
     const response = await app.request('/callback?state=fixture', {
       headers: { cookie: '__Host-flow=flow', accept: 'text/html' },
     })
     const sid = response.headers.get('set-cookie')?.match(/__Host-session=([^;]+)/)?.[1]
-    const native = sid && db.get('ios-browser:' + hash(sid))
+    const native = sid && db.get('mobile-browser:' + hash(sid))
     return { response, calls, native, existing: db.get('existing:' + did) }
   } finally {
     db.db.close()

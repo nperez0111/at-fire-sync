@@ -1,16 +1,58 @@
+import * as v from 'valibot'
 import { deviceGrant } from './registry.ts'
-import { check } from '../core/validation.ts'
+import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { requireDevice } from './auth.ts'
-import { commandPrefix } from './command-keys.ts'
+import { keys } from '../core/keys.ts'
 import { deviceId, linked } from './grants.ts'
+import { deviceIdSchema as device } from './identity.ts'
 
 // FxA pushbox caps TTLs at 28 days. Keep a bounded replay window as well:
 // polls aren't acknowledgments, so successful delivery doesn't remove a message.
 const maxTTL = 28 * 86400
 const windowSize = 256
-const isDevice = (id: unknown) => typeof id === 'string' && /^[\w-]{32}$/.test(id)
-const isObject = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+const unsigned = v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+const cursor = v.strictTuple([v.pipe(v.string(), v.regex(/^\d+$/), v.transform(Number), unsigned)])
+const invocation = v.pipe(
+  json,
+  v.object({
+    target: device,
+    command: v.pipe(v.string(), v.nonEmpty(), v.maxLength(255)),
+    payload: jsonObject,
+    ttl: v.optional(v.pipe(unsigned, v.maxValue(10000000)), maxTTL),
+  }),
+)
+const engine = v.picklist([
+  'addons',
+  'bookmarks',
+  'history',
+  'forms',
+  'prefs',
+  'tabs',
+  'passwords',
+  'clients',
+])
+const notification = v.pipe(
+  json,
+  v.object({
+    to: v.union([v.literal('all'), v.array(device)]),
+    excluded: v.optional(v.array(device)),
+    TTL: v.optional(unsigned),
+    payload: v.object({
+      command: v.literal('sync:collection_changed'),
+      version: v.pipe(v.number(), v.safeInteger()),
+      data: v.object({
+        collections: v.pipe(
+          v.array(engine),
+          v.nonEmpty(),
+          v.check((names) => new Set(names).size === names.length),
+        ),
+        reason: v.optional(v.picklist(['sendtab', 'firstsync'])),
+      }),
+    }),
+  }),
+  v.check(({ to, excluded }) => to === 'all' || excluded === undefined),
+)
 
 function deviceError(errno: 123 | 157) {
   const message = errno === 123 ? 'Unknown device' : 'Unavailable device command.'
@@ -23,14 +65,8 @@ const suffix = (index: number) => String(index).padStart(16, '0')
 export function invokeCommand(ctx: Context) {
   const { did, id } = requireDevice(ctx)
   const { db } = ctx
-  const body = JSON.parse(ctx.body)
-  check(isObject(body))
-  const { target, command, payload, ttl = maxTTL } = body
-  check(
-    isDevice(target) && typeof command === 'string' && command.length > 0 && command.length <= 255,
-  )
-  check(isObject(payload) && Number.isSafeInteger(ttl) && ttl >= 0 && ttl <= 10000000)
-  const devices = db.get('devices:' + did)
+  const { target, command, payload, ttl } = parse(invocation, ctx.body)
+  const devices = db.get(keys.devices(did))
   const recipient = devices?.[target]
   if (!recipient) return deviceError(123)
   const grantKey = deviceGrant(db, did, target)
@@ -40,7 +76,7 @@ export function invokeCommand(ctx: Context) {
 
   const sender = deviceId(id)
   const data = { command, payload, sender: devices[sender] ? sender : undefined }
-  const key = commandPrefix(did, target)
+  const key = keys.commands(did, target)
   db.transaction(() => {
     // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
     const index = (db.get(key) ?? 0) + 1
@@ -55,17 +91,16 @@ export function pollCommands(ctx: Context) {
   const { did, id } = requireDevice(ctx)
   const current = deviceId(id)
   const { db, url } = ctx
-  if (!db.get('devices:' + did)?.[current]) return deviceError(123)
+  if (!db.get(keys.devices(did))?.[current]) return deviceError(123)
   function parameter(name: string, fallback: number) {
     const values = url.searchParams.getAll(name)
     if (!values.length) return fallback
-    check(values.length === 1 && /^\d+$/.test(values[0]) && Number.isSafeInteger(Number(values[0])))
-    return Number(values[0])
+    return parse(cursor, values)[0]
   }
   const start = parameter('index', 0)
   const limit = parameter('limit', 100)
   check(limit <= 100)
-  const key = commandPrefix(did, current)
+  const key = keys.commands(did, current)
   // FxAccountsCommands requests lastCommandIndex + 1, so index is inclusive.
   const { values: messages, last } = db.page(key + suffix(start), key + ':', limit)
   return { index: messages.at(-1)?.index ?? 0, messages, last }
@@ -73,31 +108,7 @@ export function pollCommands(ctx: Context) {
 
 export function notifyDevices(ctx: Context) {
   requireDevice(ctx)
-  const body = JSON.parse(ctx.body)
-  check(isObject(body))
-  const { to, excluded, payload, TTL = 0 } = body
-  const ids = (value: unknown) => Array.isArray(value) && value.every(isDevice)
-  check(to === 'all' ? excluded === undefined || ids(excluded) : ids(to) && excluded === undefined)
-  check(Number.isSafeInteger(TTL) && TTL >= 0)
-  check(payload?.command === 'sync:collection_changed' && Number.isSafeInteger(payload.version))
-  const { collections, reason } = payload.data ?? {}
-  const allowed = [
-    'addons',
-    'bookmarks',
-    'history',
-    'forms',
-    'prefs',
-    'tabs',
-    'passwords',
-    'clients',
-  ]
-  check(
-    Array.isArray(collections) &&
-      collections.length &&
-      collections.every((c) => allowed.includes(c)),
-  )
-  check(new Set(collections).size === collections.length)
-  check(reason === undefined || reason === 'sendtab' || reason === 'firstsync')
+  parse(notification, ctx.body)
   // These are best-effort Sync wakeups, not commands. Never fetch client-supplied callbacks.
   return {}
 }

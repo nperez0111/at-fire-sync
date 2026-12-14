@@ -1,3 +1,4 @@
+import { keys } from '../core/keys.ts'
 import { render } from '../http/render.ts'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
@@ -10,14 +11,14 @@ import { onboarding } from './onboarding.ts'
 
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
-  if (!did) return render(login(path), 'picker')
+  if (!did || !browser) return render(login(path), 'picker')
   const start = performance.now()
-  const noticeKey = 'settings-notice:' + browser
-  const name = db.get('display:' + did) || 'Your Firefox Sync'
-  const link = db.get('link:' + did)
+  const noticeKey = keys.settingsNotice(browser)
+  const name = db.get(keys.display(did)) || 'Your Firefox Sync'
+  const link = db.get(keys.link(did))
   const binding = link?.secret && link.origin === origin ? hash(link.secret) : undefined
   const welcome = path === '/settings' && !!binding && !!onboarding(context)?.lastSuccess
-  if (welcome) db.del('onboarding:' + browser)
+  if (welcome) db.del(keys.onboarding(browser))
   const change = db.get(noticeKey)
   if (change) db.del(noticeKey)
   const devices = Object.entries<Pick<Device, 'name' | 'type' | 'pending'>>(managedDevices(db, did))
@@ -30,12 +31,12 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
         name,
         type,
         pending,
-        activity: owned ? db.get('activity:' + key) : undefined,
+        activity: key && owned ? db.get(keys.activity(key)) : undefined,
         authorized: key ? !!binding && owned && grant.binding === binding : undefined,
       }
     })
     .sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
-  const status = db.get('sync-status:' + did) || {}
+  const status = db.get(keys.syncStatus(did)) || {}
   const loaded = performance.now()
   const response = render(
     dashboard({
@@ -67,12 +68,12 @@ function selectedDevice(context: Context, includePending = false) {
   const { db, body } = context
   const form = new URLSearchParams(body)
   const id = form.get('id') || ''
-  const devices = includePending ? managedDevices(db, did) : db.get('devices:' + did)
+  const devices = includePending ? managedDevices(db, did) : db.get(keys.devices(did))
   check(/^[\w-]{32}$/.test(id) && devices?.[id], 404)
   const device = devices[id]
   function notice(disconnected: boolean) {
     const name = typeof device.name === 'string' && device.name.trim() ? device.name : 'Firefox'
-    db.set('settings-notice:' + browser, { name, disconnected }, 60)
+    db.set(keys.settingsNotice(browser), { name, disconnected }, 60)
   }
   return { did, id, devices, form, notice }
 }
@@ -83,8 +84,8 @@ function clientsRedirect() {
 
 export function logout(context: Context) {
   const { browser } = authenticated(context)
-  context.db.del('browser:' + browser)
-  context.db.del('unlock:' + browser)
+  context.db.del(keys.browser(browser))
+  context.db.del(keys.unlock(browser))
   const response = clientsRedirect()
   response.headers.set(
     'Set-Cookie',
@@ -98,7 +99,7 @@ export function renameDevice(context: Context) {
   const name = form.get('name')?.trim()
   check(name && name.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(name))
   devices[id].name = name
-  context.db.set('devices:' + did, devices)
+  context.db.set(keys.devices(did), devices)
   notice(false)
   if (context.req.headers.accept === 'application/json') return { saved: true }
   return clientsRedirect()

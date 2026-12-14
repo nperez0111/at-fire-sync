@@ -20,7 +20,7 @@ AGE_RECIPIENT=$(age-keygen -y "$AGE_IDENTITY")
 export AGE_RECIPIENT
 archive=$tmp/state.age
 tool=(bash scripts/backup.sh)
-docker compose config --quiet
+ORIGIN=https://sync.example.org docker compose config --quiet
 sh init-keys.sh
 docker volume create "${source_project}_sync" >/dev/null
 helper=(docker run --network none --rm)

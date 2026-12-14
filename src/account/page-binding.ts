@@ -1,3 +1,4 @@
+import { keys } from '../core/keys.ts'
 import { hash } from '../core/crypto.ts'
 import { check } from '../core/validation.ts'
 import type { Context } from '../http/context.ts'
@@ -13,6 +14,6 @@ export function checkPage(context: Context) {
   const { db, did, browser, req, origin } = context
   check(did && browser && req.headers.origin === origin, 403)
   check(req.headers['x-account-binding'] === pageBinding(context), 403)
-  check(db.get('browser:' + browser) === did, 403)
+  check(db.get(keys.browser(browser)) === did, 403)
   return { did, browser }
 }

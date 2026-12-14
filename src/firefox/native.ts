@@ -1,9 +1,23 @@
 import { createPublicKey } from 'node:crypto'
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, json, parse } from '../core/validation.ts'
 
-import { androidClient, isNativeClient, syncScope as sync } from './identity.ts'
+import { androidClient, base64url32, isNativeClient, syncScope as sync } from './identity.ts'
 export { iosClient } from './identity.ts'
 export const sessionScope = 'https://identity.mozilla.com/tokens/session'
+
+const publicKey = v.object({
+  kty: v.literal('EC'),
+  crv: v.literal('P-256'),
+  d: v.optional(v.never()),
+  x: base64url32,
+  y: base64url32,
+})
+const authorization = v.object({
+  code_challenge: base64url32,
+  state: v.pipe(v.string(), v.regex(/^[\w-]{16,128}$/)),
+  keys_jwk: v.pipe(v.string(), v.regex(/^[\w-]{1,1024}$/)),
+})
 
 // Firefox mobile generates its own PKCE verifier and key pair before opening
 // the web view. There is deliberately no HTTP redirect target for the code.
@@ -17,19 +31,17 @@ export function nativeRequest(params: URLSearchParams) {
   check(isNativeClient(clientId) && field('context') === 'oauth_webchannel_v1')
   check(!params.has('redirect_uri') && field('response_type') === 'code')
   check(field('code_challenge_method') === 'S256' && field('access_type') === 'offline')
-  const code_challenge = field('code_challenge')
-  const state = field('state')
-  const keys_jwk = field('keys_jwk')
+  const { code_challenge, state, keys_jwk } = parse(authorization, {
+    code_challenge: field('code_challenge'),
+    state: field('state'),
+    keys_jwk: field('keys_jwk'),
+  })
   const scope =
     clientId === androidClient && !params.has('scope') ? `profile ${sync}` : field('scope')
   const scopes = scope.split(' ')
   check(scopes.includes(sync) && scopes.includes('profile'))
   check(scopes.length <= 3 && scopes.every((s) => [sync, sessionScope, 'profile'].includes(s)))
-  check(/^[\w-]{43}$/.test(code_challenge) && /^[\w-]{16,128}$/.test(state))
-  check(/^[\w-]{1,1024}$/.test(keys_jwk))
-  const key = JSON.parse(Buffer.from(keys_jwk, 'base64url').toString())
-  check(key?.kty === 'EC' && key.crv === 'P-256' && !('d' in key))
-  check(/^[\w-]{43}$/.test(key.x) && /^[\w-]{43}$/.test(key.y))
+  const key = parse(v.pipe(json, publicKey), Buffer.from(keys_jwk, 'base64url').toString())
   try {
     createPublicKey({ key, format: 'jwk' })
   } catch {

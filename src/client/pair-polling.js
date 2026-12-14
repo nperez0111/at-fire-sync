@@ -21,13 +21,13 @@ export function pairingPolling(phone) {
     wake?.()
   }
 
-  function resetCountdown({ remaining, ios }, setSeconds, expire) {
+  function resetCountdown({ remaining, mobile }, setSeconds, expire) {
     clearTimeout(countdown)
     const deadline = Date.now() + remaining * 1000
     function tick() {
       const left = Math.ceil((deadline - Date.now()) / 1000)
       if (left <= 0) return expire()
-      if (!ios) setSeconds(left)
+      if (!mobile) setSeconds(left)
       countdown = setTimeout(tick, 1000)
     }
     tick()

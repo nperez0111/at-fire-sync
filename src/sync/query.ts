@@ -1,22 +1,34 @@
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { output, size } from './records.ts'
 import type { Collection, Item, Snapshot } from '../space/snapshot.ts'
 
+const time = v.pipe(
+  v.number(),
+  v.minValue(Number.MIN_SAFE_INTEGER),
+  v.maxValue(Number.MAX_SAFE_INTEGER),
+)
+const condition = v.optional(
+  v.pipe(v.string(), v.regex(/^\d+(\.\d+)?$/), v.transform(Number), time),
+)
+const filters = v.object({
+  offset: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  limit: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  min: time,
+  max: v.optional(time),
+  sort: v.picklist(['index', 'oldest', 'newest']),
+})
+
 export function preconditions({ res, req }: Context, ts: number) {
-  const since = req.headers['x-if-modified-since'],
-    until = req.headers['x-if-unmodified-since']
+  const since = parse(condition, req.headers['x-if-modified-since'])
+  const until = parse(condition, req.headers['x-if-unmodified-since'])
   check(since === undefined || until === undefined)
-  for (const s of [since, until])
-    if (s !== undefined)
-      check(
-        typeof s === 'string' && /^\d+(\.\d+)?$/.test(s) && Number(s) <= Number.MAX_SAFE_INTEGER,
-      )
-  if (since !== undefined && ts <= Number(since)) {
+  if (since !== undefined && ts <= since) {
     res.statusCode = 304
     return false
   }
-  if (until !== undefined) check(ts <= Number(until), 412)
+  if (until !== undefined) check(ts <= until, 412)
   return true
 }
 
@@ -43,20 +55,19 @@ export function listRecords(
   visible: (item: Item) => boolean,
 ) {
   const q = url.searchParams
-  const min = Number(q.get('newer') ?? -1),
-    max = Number(q.get('older') ?? Infinity)
-  const offset = Number(q.get('offset') ?? 0),
-    limit = Number(q.get('limit') ?? Number.MAX_SAFE_INTEGER)
-  const sort = q.get('sort') || 'newest'
-  check(
-    Number.isSafeInteger(offset) &&
-      offset >= 0 &&
-      Number.isSafeInteger(limit) &&
-      limit > 0 &&
-      Math.abs(min) <= Number.MAX_SAFE_INTEGER &&
-      (!q.has('older') || Math.abs(max) <= Number.MAX_SAFE_INTEGER) &&
-      ['index', 'oldest', 'newest'].includes(sort),
-  )
+  const {
+    min,
+    max = Infinity,
+    offset,
+    limit,
+    sort,
+  } = parse(filters, {
+    min: Number(q.get('newer') ?? -1),
+    max: q.has('older') ? Number(q.get('older')) : undefined,
+    offset: Number(q.get('offset') ?? 0),
+    limit: Number(q.get('limit') ?? Number.MAX_SAFE_INTEGER),
+    sort: q.get('sort') || 'newest',
+  })
   const list = Object.values(col.items).filter(
     (i) => visible(i) && i.modified > min && i.modified < max && (!ids || ids.includes(i.id)),
   )

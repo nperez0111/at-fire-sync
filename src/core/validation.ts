@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 export class Failure extends Error {
   status: number
   constructor(status: number) {
@@ -11,4 +13,21 @@ export function check(value: unknown, status = 400): asserts value {
 export function https(s: string) {
   check(/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(s) && new URL(s).origin === s)
   return s
+}
+
+export const json = v.pipe(v.string(), v.parseJson())
+
+// Valibot object schemas also accept arrays. JSON maps and opaque payloads must not.
+export const jsonObject = v.custom<Record<string, unknown>>(
+  (value) => value !== null && typeof value === 'object' && !Array.isArray(value),
+)
+
+export function parse<T extends v.GenericSchema>(
+  schema: T,
+  value: unknown,
+  status = 400,
+): v.InferOutput<T> {
+  const result = v.safeParse(schema, value, { abortEarly: true })
+  check(result.success, status)
+  return result.output
 }

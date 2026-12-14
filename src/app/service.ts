@@ -25,9 +25,8 @@ function warmDashboard() {
 
 export async function createService() {
   process.umask(0o077)
-  if (process.env.SERVICE && process.env.SERVICE !== 'unified')
-    throw new Error('Split deployments are no longer supported. Use one ORIGIN and database.')
-  const origin = https(process.env.ORIGIN!)
+  if (!process.env.ORIGIN) throw new Error('Set ORIGIN to the public HTTPS origin of AT Fire Sync.')
+  const origin = https(process.env.ORIGIN)
   const path = process.env.DB || 'unified.sqlite'
   if (path !== ':memory:' && !process.env.DB_KEY_FILE)
     throw new Error('Persistent storage requires DB_KEY_FILE. Run init-keys.sh before startup.')

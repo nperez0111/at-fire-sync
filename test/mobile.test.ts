@@ -2,7 +2,9 @@ import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { browserCookie, result, testApp } from './app.ts'
 import { createLink } from '../src/firefox/link.ts'
-import { profile } from '../src/firefox/identity.ts'
+import { nativeCode } from '../src/firefox/codes.ts'
+import { androidClient, iosClient, profile } from '../src/firefox/identity.ts'
+import { keys } from '../src/core/keys.ts'
 import { credential } from '../src/firefox/tokens.ts'
 import { hash, random, sessionKeys } from '../src/core/crypto.ts'
 import { now } from '../src/core/time.ts'
@@ -14,9 +16,8 @@ const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://sync.example.org'
 const sync = 'https://identity.mozilla.com/apps/oldsync'
 const scope = `profile ${sync} https://identity.mozilla.com/tokens/session`
-const client_id = '1b1a3e44c54fbb58'
 
-function fixture() {
+function fixture(client_id = iosClient) {
   const db = new Store(':memory:')
   const relink = () => createLink(db, did, origin, kid, hash('proof'))
   relink()
@@ -40,19 +41,15 @@ function fixture() {
     return result(response)
   }
   function authorize() {
-    const code = random()
     const code_verifier = random()
-    db.set(
-      'ios-code:' + hash(code),
-      {
-        did,
-        binding: hash(db.get('link:' + did).secret),
-        scope,
-        challenge: hash(code_verifier),
-        jwe: 'encrypted',
-      },
-      120,
-    )
+    const { code } = nativeCode(db, {
+      did,
+      clientId: client_id,
+      binding: hash(db.get(keys.link(did)).secret),
+      scope,
+      challenge: hash(code_verifier),
+      jwe: 'encrypted',
+    })
     return (extra = {}) =>
       call('POST /v1/oauth/token', {
         grant_type: 'authorization_code',
@@ -78,8 +75,8 @@ function fixture() {
 test('only a successful refresh extends a live grant and the linked session', async () => {
   const { db, authorize, refresh } = fixture()
   const login = await authorize()()
-  const key = 'ios-refresh:' + hash(login.refresh_token)
-  const session = 'ios-session:' + db.get(key).sessionId
+  const key = keys.mobileRefresh(hash(login.refresh_token))
+  const session = keys.mobileSession(hash(sessionKeys(login.session_token).id))
   db.set(key, db.get(key), 120)
   db.set(session, db.get(session), 120)
   const expires = (k: string) =>
@@ -93,7 +90,7 @@ test('only a successful refresh extends a live grant and the linked session', as
   db.db.close()
 })
 
-test('iOS exchanges a single-use PKCE code, discards broad access and refreshes by scope', async () => {
+test('mobile exchanges a single-use PKCE code, discards broad access and refreshes by scope', async () => {
   const { call, authorize, refresh, status, headers, db } = fixture()
   const exchange = authorize()
   await assert.rejects(exchange({ client_id: '5882386c6d801776' }), { status: 401 })
@@ -106,6 +103,7 @@ test('iOS exchanges a single-use PKCE code, discards broad access and refreshes 
   await assert.rejects(call('GET /v1/profile', undefined, login.access_token), { status: 401 })
   const token = login.refresh_token
   assert.deepEqual(await status(token), { active: true })
+  await assert.rejects(refresh(token, 'profile', { client_id: androidClient }), { status: 401 })
   await assert.rejects(refresh(token, 'profile bogus'), { status: 403 })
   const p = await refresh(token, 'profile', { ttl: 300 })
   assert.equal(p.expires_in, 300)
@@ -132,26 +130,28 @@ test('iOS exchanges a single-use PKCE code, discards broad access and refreshes 
   await assert.rejects(refresh(token, sync), { status: 401 })
 })
 
-test('iOS preserves its session after dropping the first access token and revokes both ways', async () => {
-  const { call, authorize, status, refresh } = fixture()
-  const login = await authorize()()
-  assert.match(login.session_token, /^[a-f0-9]{64}$/)
-  const bearer = 'fxs_' + sessionKeys(login.session_token).id
-  await call('POST /v1/destroy', { token: login.access_token })
-  const phone = await call('POST /v1/account/device', { type: 'mobile' }, login.refresh_token)
-  const attached = 'GET /v1/account/attached_clients'
-  const [device] = await call(attached, undefined, bearer)
-  assert.equal(device.deviceId, phone.id)
-  assert.equal(device.deviceType, 'mobile')
-  assert.equal(device.isCurrentSession, true)
-  assert.equal(typeof device.userAgent, 'string')
-  assert.equal((await refresh(login.refresh_token, 'profile')).session_token, undefined)
-  await call('POST /v1/destroy', { refresh_token: login.refresh_token })
-  await assert.rejects(call(attached, undefined, bearer), { status: 401 })
-  const next = await authorize()()
-  await call('POST /v1/session/destroy', {}, 'fxs_' + sessionKeys(next.session_token).id)
-  assert.deepEqual(await status(next.refresh_token), { active: false })
-})
+for (const clientId of [iosClient, androidClient])
+  test(`${clientId} preserves its session after dropping the first access token and revokes both ways`, async () => {
+    const { call, authorize, status, refresh } = fixture(clientId)
+    const login = await authorize()()
+    assert.match(login.session_token, /^[a-f0-9]{64}$/)
+    const bearer = 'fxs_' + sessionKeys(login.session_token).id
+    await call('POST /v1/destroy', { token: login.access_token })
+    const phone = await call('POST /v1/account/device', { type: 'mobile' }, login.refresh_token)
+    const attached = 'GET /v1/account/attached_clients'
+    const [device] = await call(attached, undefined, bearer)
+    assert.equal(device.deviceId, phone.id)
+    assert.equal(device.deviceType, 'mobile')
+    assert.equal(device.isCurrentSession, true)
+    assert.equal(device.clientId, clientId)
+    assert.equal(device.userAgent, clientId === iosClient ? 'Firefox iOS' : 'Firefox Android')
+    assert.equal((await refresh(login.refresh_token, 'profile')).session_token, undefined)
+    await call('POST /v1/destroy', { refresh_token: login.refresh_token })
+    await assert.rejects(call(attached, undefined, bearer), { status: 401 })
+    const next = await authorize()()
+    await call('POST /v1/session/destroy', {}, 'fxs_' + sessionKeys(next.session_token).id)
+    assert.deepEqual(await status(next.refresh_token), { active: false })
+  })
 
 test('settings isolates accounts, escapes names and disconnects only the selected grant', async () => {
   const { db, authorize, call, status } = fixture()
@@ -195,7 +195,7 @@ test('settings isolates accounts, escapes names and disconnects only the selecte
   db.db.close()
 })
 
-test('device registration and sign-out are isolated to the current iOS refresh token', async () => {
+test('device registration and sign-out are isolated to the current mobile refresh token', async () => {
   const { call, authorize, status } = fixture()
   const a = await authorize()()
   const b = await authorize()()
@@ -226,7 +226,7 @@ test('device registration and sign-out are isolated to the current iOS refresh t
   assert.equal((await call(list, undefined, b.refresh_token)).length, 1)
 })
 
-test('replacing a link invalidates pending iOS codes, refresh, device and access credentials', async () => {
+test('replacing a link invalidates pending mobile codes, refresh, device and access credentials', async () => {
   const { call, authorize, status, refresh, relink, db } = fixture()
   const pending = authorize()
   const { access_token, refresh_token } = await authorize()()

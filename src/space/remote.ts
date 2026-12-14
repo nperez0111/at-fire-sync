@@ -1,4 +1,5 @@
-import { check, Failure } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, Failure, json, jsonObject, parse } from '../core/validation.ts'
 import type { NodeOAuthClient } from '@atproto/oauth-client-node'
 
 export type Call = (op: string, data: Record<string, unknown>, missing?: string) => Promise<any>
@@ -71,16 +72,10 @@ export async function remote(oauth: Pick<NodeOAuthClient, 'restore'>, did: strin
         }
         chunks.push(value)
       }
-      let result
-      try {
-        result = JSON.parse(Buffer.concat(chunks).toString())
-      } catch {
-        check(false, 503)
-      }
-      check(result && typeof result === 'object' && !Array.isArray(result), 503)
+      const result = parse(v.pipe(json, jsonObject), Buffer.concat(chunks).toString(), 503)
       if (!response.ok) {
         if (missing && result.error === missing) return null
-        if (['QuotaExceeded', 'RateLimitExceeded', 'RepoTooLarge'].includes(result.error))
+        if (v.is(v.picklist(['QuotaExceeded', 'RateLimitExceeded', 'RepoTooLarge']), result.error))
           throw new ProviderFailure('quota')
         throw new ProviderFailure('unavailable')
       }

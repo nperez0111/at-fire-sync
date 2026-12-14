@@ -13,7 +13,7 @@ corepack pnpm exec tsx test/benchmark.ts
 
 `check` runs TypeScript, lint and formatting checks. Vitest exercises the HTTP
 handlers, simulated mobile clients, device revocation and storage failure cases.
-The desktop test runs Firefox ESR in an offline container with two populated profiles,
+The desktop test runs Firefox ESR in the offline `at-fire-sync-desktop` image with two populated profiles,
 local TLS, a fixed DID and an in-memory Space. It seeds data before changing the
 account server, checks encrypted storage and verifies that the receiving profile
 keeps its existing bookmark alongside incoming bookmarks, history, logins and tabs.
@@ -23,7 +23,8 @@ suite and exercise the route handlers with local credentials. This bypasses the
 production Nitro build. The current baseline is 59 passes, three skips and five
 strict expected failures. See [the roadmap](../ROADMAP.md) for compatibility gaps.
 
-To run the build locally, set `ORIGIN` to your public HTTPS origin and run
+For a [local Docker build](self-hosting.md#build-from-source), use `at-fire-sync:local`.
+To run the Node build directly, export `ORIGIN` with your public HTTPS origin and run
 `HOST=127.0.0.1 PORT=8000 corepack pnpm start`. Set `DB` to override the default
 `unified.sqlite` path. Set `DB_KEY_FILE` to a file containing 64 hex digits,
 or use `DB=:memory:` for a disposable database. Without `OAUTH_KEY_FILE` (a private P-256 JWK),

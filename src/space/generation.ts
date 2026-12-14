@@ -1,10 +1,15 @@
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, jsonObject } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
-import { object } from './snapshot.ts'
 import { collection, personal, ref, isPersonal } from './personal.ts'
 
 const rkey = 'generation'
+const marker = v.object({
+  $type: v.literal(collection),
+  version: v.literal(1),
+  digest: v.pipe(v.string(), v.regex(/^[\w-]{43}$/)),
+})
 
 // Neither the browser's proof nor an instance's session secret belongs in the Space.
 export function generationDigest(did: string, kid: string, proof: string) {
@@ -15,20 +20,14 @@ async function get(call: Call, did: string, rkey: string) {
   const repo = { space: ref(did), repo: did }
   const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
   if (record === null) return null
-  check(object(record?.value), 503)
+  check(v.is(jsonObject, record?.value), 503)
   return record.value
 }
 
 async function matchesMarker(call: Call, did: string, digest: string) {
   const value = await get(call, did, rkey)
   if (value === null) return false
-  check(
-    value.$type === collection &&
-      value.version === 1 &&
-      typeof value.digest === 'string' &&
-      /^[\w-]{43}$/.test(value.digest),
-    503,
-  )
+  check(v.is(marker, value), 503)
   check(value.digest === digest, 409)
   return true
 }

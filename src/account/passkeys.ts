@@ -1,43 +1,42 @@
-import { check } from '../core/validation.ts'
+import { keys } from '../core/keys.ts'
+import * as v from 'valibot'
+import { check, jsonObject, parse } from '../core/validation.ts'
 import { locked } from '../core/lock.ts'
 import { checkLink } from '../firefox/link.ts'
 import type { RequestContext } from '../http/context.ts'
 import { verifyGeneration } from '../space/generation.ts'
-import { encoded, label, envelope, openPasskeys } from '../space/passkeys.ts'
-import { object } from '../space/snapshot.ts'
+import { credentialId, label, envelope, openPasskeys } from '../space/passkeys.ts'
 import { isPersonal, ref } from '../space/personal.ts'
 import { checkPage } from './page-binding.ts'
 
-export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' | 'rename') {
+const link = { did: v.string(), kid: v.string(), proof: v.string() }
+const request = v.variant('action', [
+  v.object({ action: v.literal('load'), data: v.pipe(jsonObject, v.strictObject({})) }),
+  v.object({ action: v.literal('save'), data: v.strictObject({ ...link, name: label, envelope }) }),
+  v.object({
+    action: v.literal('rename'),
+    data: v.strictObject({ ...link, id: credentialId, name: label }),
+  }),
+  v.object({
+    action: v.literal('remove'),
+    data: v.strictObject({ ...link, id: credentialId, confirmLast: v.boolean() }),
+  }),
+])
+
+export function passkey(ctx: RequestContext, operation: v.InferInput<typeof request>['action']) {
   const { did, browser } = checkPage(ctx)
   const { db, req, origin } = ctx
   check(req.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json')
-  const data = JSON.parse(ctx.body)
-  if (action === 'load') check(object(data, []))
-  else {
-    check(
-      object(data, [
-        'did',
-        'kid',
-        'proof',
-        action === 'save' ? 'envelope' : 'id',
-        action === 'remove' ? 'confirmLast' : 'name',
-      ]),
-    )
-    check(data.did === did, 403)
-    if (action !== 'remove') data.name = label(data.name, 400)
-    else check(typeof data.confirmLast === 'boolean')
-    if (action === 'save') envelope(data.envelope, 400)
-    else check(encoded(data.id, 1, 1023))
-  }
+  const { action, data } = parse(request, { action: operation, data: JSON.parse(ctx.body) })
+  if (action !== 'load') check(data.did === did, 403)
 
   const current = () => {
-    check(db.get('browser:' + browser) === did, 403)
-    check(!db.get('reset-pending:' + did), 409)
+    check(db.get(keys.browser(browser)) === did, 403)
+    check(!db.get(keys.resetPending(did)), 409)
     if (action !== 'load') check(checkLink(db, did, origin, data.kid, data.proof)?.did === did, 409)
   }
 
-  return locked('link:' + did, () =>
+  return locked(keys.link(did), () =>
     locked('sync:' + did, async () => {
       current()
       const call = await ctx.getRemote(ctx.oauth, did)

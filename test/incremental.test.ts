@@ -93,6 +93,34 @@ test('unsupported heads fail before fetching chunks or writing', async () => {
   assert.deepEqual(writes, [])
 })
 
+test('invalid manifest maps and timestamps fail before any chunk read', async () => {
+  const chunks = [hash('e30=') + '-' + random().slice(0, 22)]
+  for (const collections of [
+    [],
+    { ['__proto__']: { modified: 1, chunks } },
+    { ':tabs': { modified: 2, chunks } },
+    { ':tabs': { modified: 1, chunks: [] } },
+  ]) {
+    const data = JSON.stringify({ modified: 1, collections })
+    await assert.rejects(
+      restore(data, hash(data), async () => assert.fail('chunk read')),
+      {
+        status: 503,
+      },
+    )
+  }
+})
+
+test('validation preserves serialized item order for unchanged chunk reuse', async () => {
+  const { data, added } = encode(profile(0), new Map())
+  const { state, refs } = await restore(data, hash(data), async (ref) => ({
+    content: added.get(ref),
+  }))
+  const next = encode(state, refs)
+  assert.equal(next.data, data)
+  assert.equal(next.added.size, 0)
+})
+
 test('manifest publication is atomic and a lost publish response is reconciled', async () => {
   const { load, call, key, records, cold } = fixture()
   const first = await load()

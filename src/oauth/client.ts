@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { hash } from '../core/crypto.ts'
+import { keys } from '../core/keys.ts'
 import { check } from '../core/validation.ts'
 import { JoseKey } from '@atproto/jwk-jose'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
@@ -16,33 +17,33 @@ export const authorization = new AsyncLocalStorage<
 >()
 
 export function currentLogin(db: Store, did: string, started: number) {
-  check(started > (db.get('reset-at:' + did) ?? -1), 403)
-  check(started > (db.get('deleted-at:' + hash(did)) ?? -1), 403)
+  check(started > (db.get(keys.resetAt(did)) ?? -1), 403)
+  check(started > (db.get(keys.deletedAt(hash(did))) ?? -1), 403)
 }
 
 export function grantStore(db: Store) {
-  const store = db.adapter('at:')
+  const store = db.adapter(keys.at.prefix)
   return {
     get: store.get,
     async set(did: string, value: unknown) {
       const flow = authorization.getStore()
       if (flow) {
         if ('did' in flow) {
-          check(flow.did === did && db.get('browser:' + flow.browser) === did, 403)
+          check(flow.did === did && db.get(keys.browser(flow.browser)) === did, 403)
         } else currentLogin(db, did, flow.started)
       } else {
         // A refresh in flight at deletion must not recreate its missing root.
-        check(!db.get('deleted-at:' + hash(did)) || db.get('at:' + did), 403)
+        check(!db.get(keys.deletedAt(hash(did))) || db.get(keys.at(did)), 403)
       }
       await store.set(did, value)
     },
     async del(did: string) {
       // When OAuth refresh detects a revoked grant, end every web session
       // for that DID. A later sign-in must not revive an old cookie.
-      for (const key of db.keys('browser:', 'browser;')) {
+      for (const key of db.keys(keys.browser.prefix, keys.browser.end)) {
         if (db.get(key) === did) {
           db.del(key)
-          db.del('unlock:' + key.slice(8))
+          db.del(keys.unlock(key.slice(keys.browser.prefix.length)))
         }
       }
       forgetCheck(db, did)
@@ -76,7 +77,7 @@ export async function oauthClient(db: Store, origin: string, scope: string, keyF
       dpop_bound_access_tokens: true,
       ...auth,
     },
-    stateStore: db.adapter('state:', 600),
+    stateStore: db.adapter(keys.state.prefix, 600),
     sessionStore: grantStore(db),
   })
 }

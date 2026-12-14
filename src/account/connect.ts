@@ -1,9 +1,11 @@
-import { check } from '../core/validation.ts'
+import { keys } from '../core/keys.ts'
+import * as v from 'valibot'
+import { check, parse } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
 import { type Context, type RequestContext } from '../http/context.ts'
 import { checkLink, createLink } from '../firefox/link.ts'
-import { profile } from '../firefox/identity.ts'
+import { base64url32, keyId, profile } from '../firefox/identity.ts'
 import { desktopCode, nativeCode } from '../firefox/codes.ts'
 import { sessionKey } from './session-key.ts'
 import { checkPage, pageBinding } from './page-binding.ts'
@@ -21,39 +23,50 @@ function authenticated({ did, req, origin }: Context) {
 export function beginLogin(context: Context) {
   const { did, browser } = checkPage(context)
   const { db } = context
-  check(!db.get('reset-pending:' + did), 409)
+  check(!db.get(keys.resetPending(did)), 409)
   const transaction = random()
-  const ios = db.get('ios-browser:' + browser)
-  db.set('login:' + hash(transaction), { did, browser, ios }, 120)
-  return { ...profile(did), transaction, ios }
+  const mobile = db.get(keys.mobileBrowser(browser))
+  db.set(keys.login(hash(transaction)), { did, browser, mobile }, 120)
+  return { ...profile(did), transaction, mobile }
 }
+
+const loginData = v.object({
+  kid: keyId,
+  proof: base64url32,
+  challenge: base64url32,
+  jwe: v.pipe(v.string(), v.maxLength(4095)),
+})
 
 export function finishLogin(context: RequestContext) {
   const did = authenticated(context)
   const { db, browser, body, origin } = context
-  const { kid, challenge, jwe, transaction, proof } = JSON.parse(body)
-  check(typeof transaction === 'string', 403)
-  const flow = db.get('login:' + hash(transaction))
-  check(flow?.did === did && flow.browser === browser, 403)
-  db.del('login:' + hash(transaction))
-  if (flow.ios) check(challenge === flow.ios.code_challenge, 403)
-  check(/^[A-Za-z0-9_-]{43}$/.test(challenge) && typeof jwe === 'string' && jwe.length < 4096)
-  return locked('link:' + did, async () => {
-    check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
+  const data = JSON.parse(body)
+  const transaction = parse(v.string(), data?.transaction, 403)
+  const flow = db.get(keys.login(hash(transaction)))
+  check(browser && flow?.did === did && flow.browser === browser, 403)
+  db.del(keys.login(hash(transaction)))
+  if (flow.mobile) check(data.challenge === flow.mobile.code_challenge, 403)
+  const { kid, challenge, jwe, proof } = parse(loginData, data)
+  return locked(keys.link(did), async () => {
+    check(db.get(keys.browser(browser)) === did && !db.get(keys.resetPending(did)), 403)
     const old = checkLink(db, did, origin, kid, proof)
     return locked('sync:' + did, async () => {
       const call = await context.getRemote(context.oauth, did)
       await verifyGeneration(call, did, kid, proof, old ? 'existing' : 'initialize')
       // Logout or grant removal may have happened during remote verification.
       // Keep local issuance synchronous from this check through browser unlock.
-      check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
+      check(db.get(keys.browser(browser)) === did && !db.get(keys.resetPending(did)), 403)
       const active = old ?? createLink(db, did, origin, kid, proof)
       const authorization = { did, binding: hash(active.secret), challenge, jwe }
-      const result = flow.ios
-        ? nativeCode(db, { ...authorization, scope: flow.ios.scope, clientId: flow.ios.clientId })
+      const result = flow.mobile
+        ? nativeCode(db, {
+            ...authorization,
+            scope: flow.mobile.scope,
+            clientId: flow.mobile.clientId,
+          })
         : desktopCode(db, authorization)
       const session = hash(sessionKeys(result.sessionToken).id)
-      db.set('onboarding:' + browser, { did, session }, 600)
+      db.set(keys.onboarding(browser), { did, session }, 600)
       return { ...result, wrappingKey: sessionKey(context, true) }
     })
   })
@@ -61,15 +74,15 @@ export function finishLogin(context: RequestContext) {
 
 export async function connectPage(context: Context) {
   const { db, did, browser } = context
-  if (!did) return render(login(), 'picker')
-  if (db.get('reset-pending:' + did))
+  if (!did || !browser) return render(login(), 'picker')
+  if (db.get(keys.resetPending(did)))
     return new Response(null, { status: 303, headers: { location: '/reset' } })
-  const linked = !!db.get('link:' + did) || !!db.get('existing:' + did)
+  const linked = !!db.get(keys.link(did)) || !!db.get(keys.existing(did))
   return render(
     connectAccount(
       await syncUsername(context, did),
       linked,
-      !linked && !!db.get('reset-complete:' + browser),
+      !linked && !!db.get(keys.resetComplete(browser)),
       pageBinding(context),
     ),
     'key',

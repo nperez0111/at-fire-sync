@@ -1,9 +1,6 @@
 import { raw } from 'hono/html'
 import { Home, Arrow, repository } from './home.tsx'
 import { asset } from './assets.ts'
-const accountDefault = 'https://at-fire-sync.nickthesick.com'
-
-export const accountOrigin = () => process.env.ORIGIN || accountDefault
 
 function Brand() {
   return (
@@ -17,11 +14,11 @@ const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
 const description =
   'Sync Firefox bookmarks, tabs, history and passwords through your own AT Protocol Space. AT Fire Sync is open source and you can host it yourself.'
 
-type PageProps = { account: string; path: string; dashboard: boolean }
+type PageProps = { origin: string; path: string; dashboard: boolean }
 
-function Head({ account, path, dashboard }: PageProps) {
+function Head({ origin, path, dashboard }: PageProps) {
   const home = path === '/'
-  const image = account + '/night-flight.png'
+  const image = origin + '/night-flight.png'
   const imageAlt =
     'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
   const label = home
@@ -58,8 +55,8 @@ function Head({ account, path, dashboard }: PageProps) {
       <meta name="description" content={description} />
       {path ? (
         <>
-          <link rel="canonical" href={account + path} />
-          <meta property="og:url" content={account + path} />
+          <link rel="canonical" href={origin + path} />
+          <meta property="og:url" content={origin + path} />
         </>
       ) : (
         <meta name="robots" content="noindex,nofollow" />
@@ -82,20 +79,20 @@ function Head({ account, path, dashboard }: PageProps) {
   )
 }
 
-function Header({ account, path, dashboard }: PageProps) {
+function Header({ path, dashboard }: Pick<PageProps, 'path' | 'dashboard'>) {
   return (
     <header class="mast wrap">
-      <a class="brand" href={account + '/'} aria-current={path === '/' ? 'page' : undefined}>
+      <a class="brand" href="/" aria-current={path === '/' ? 'page' : undefined}>
         <Brand />
       </a>
       <nav aria-label="Main">
-        <a href={account + '/setup'} aria-current={path === '/setup' ? 'page' : undefined}>
+        <a href="/setup" aria-current={path === '/setup' ? 'page' : undefined}>
           Setup
         </a>
-        <a href={account + '/privacy'} aria-current={path === '/privacy' ? 'page' : undefined}>
+        <a href="/privacy" aria-current={path === '/privacy' ? 'page' : undefined}>
           Privacy
         </a>
-        <a href={account + '/settings'} aria-current={dashboard ? 'true' : undefined}>
+        <a href="/settings" aria-current={dashboard ? 'true' : undefined}>
           Account<span aria-hidden="true"> ↗</span>
         </a>
       </nav>
@@ -103,18 +100,18 @@ function Header({ account, path, dashboard }: PageProps) {
   )
 }
 
-function Footer({ account }: { account: string }) {
+function Footer() {
   return (
     <footer class="foot wrap">
-      <a class="brand" href={account + '/'}>
+      <a class="brand" href="/">
         <Brand />
       </a>
       <small>Independent project. Not affiliated with Mozilla.</small>
       <nav aria-label="Footer">
-        <a href={account + '/setup'}>Setup</a>
-        <a href={account + '/settings'}>Account & devices</a>
-        <a href={account + '/privacy'}>Privacy</a>
-        <a href={account + '/#faq'}>FAQ</a>
+        <a href="/setup">Setup</a>
+        <a href="/settings">Account & devices</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/#faq">FAQ</a>
         <a href={repository} rel="noreferrer">
           GitHub
         </a>
@@ -132,22 +129,24 @@ function Footer({ account }: { account: string }) {
 }
 // Callers supply rendered fragments; only this boundary accepts trusted markup.
 
-export function page(content: string, path = '', dashboard = false) {
-  const account = accountOrigin()
+export function page(
+  content: string,
+  { origin = '', path = '', dashboard = false }: Partial<PageProps> = {},
+) {
   return (
     '<!doctype html>' +
     String(
       <html lang="en">
-        <Head account={account} path={path} dashboard={dashboard} />
+        <Head origin={origin} path={path} dashboard={dashboard} />
         <body>
           <a class="skip" href="#main">
             Skip to content
           </a>
-          <Header account={account} path={path} dashboard={dashboard} />
+          <Header path={path} dashboard={dashboard} />
           <main id="main" tabIndex={-1}>
             {raw(content)}
           </main>
-          <Footer account={account} />
+          <Footer />
         </body>
       </html>,
     )
@@ -158,7 +157,7 @@ export function home() {
   return String(<Home />)
 }
 
-export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?: string) {
+export function login(target?: '/pair' | '/settings' | '/settings/clients', mobile?: string) {
   const qr = target === '/pair'
   return String(
     <section class="sheet">
@@ -188,14 +187,14 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?
           />
         </actor-typeahead>
         <p id="search-status" role="status" hidden></p>
-        {ios !== undefined && <input type="hidden" name="ios" value={ios} />}
+        {mobile !== undefined && <input type="hidden" name="mobile" value={mobile} />}
         {target ? <input type="hidden" name="return" value={target} /> : null}
         <button class="pill primary" data-continue="">
           Continue <Arrow />
         </button>
       </form>
       <p>You’ll enter your password only on your provider’s site.</p>
-      <a href={accountOrigin() + '/setup'}>View setup instructions</a>
+      <a href="/setup">View setup instructions</a>
     </section>,
   )
 }

@@ -3,9 +3,10 @@ import { expect, test, vi } from 'vitest'
 import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 import { iosClient, nativeRequest } from '../src/firefox/native.ts'
 import { hash, random } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
-
 import { androidClient } from '../src/firefox/identity.ts'
+
 for (const client_id of [iosClient, androidClient])
   test(
     client_id +
@@ -28,7 +29,7 @@ for (const client_id of [iosClient, androidClient])
         scope: `profile ${sync}`,
       })
       const db = new Store(':memory:')
-      db.set('ios-browser:' + hash(browser), nativeRequest(params))
+      db.set(keys.mobileBrowser(hash(browser)), nativeRequest(params))
       params.set('redirect_uri', 'https://other.invalid/')
       expect(() => nativeRequest(params)).toThrow()
       const origin = 'https://accounts.example',
@@ -100,7 +101,7 @@ for (const client_id of [iosClient, androidClient])
         fields['#key-saved'].checked = true
         await fields['#key-form'].onsubmit({ preventDefault() {} })
         expect(created).toBe(true)
-        expect(db.get('link:' + did).origin).toBe(origin)
+        expect(db.get(keys.link(did)).origin).toBe(origin)
         expect(commands).toEqual([
           'fxaccounts:can_link_account',
           'fxaccounts:login',

@@ -1,4 +1,4 @@
-# Unified Sync operations
+# AT Fire Sync operations
 
 ## Checks and releases
 
@@ -24,8 +24,9 @@ cannot publish. Main pushes, weekly rebuilds and manual runs on main update
 Restrict `v*` tag creation and changes to release maintainers.
 Only the publish job gets package write access. Record the pushed digest, project name, origin,
 `SPACE_TYPE`, proxy configuration and release commit outside the volumes.
-Pin the digest in your deployment override and use `--no-build` when consuming
-a published image. The hosted service deploys from `main` after publication
+To pin a deployment, set `AT_FIRE_SYNC_IMAGE` in `.env` to
+`ghcr.io/nperez0111/at-fire-sync@sha256:<digest>`. Keep `ORIGIN` set for all
+Compose commands. The hosted service deploys from `main` after publication
 through its configured Portainer webhook. Release tags don't deploy.
 
 ## Scheduled Backrest backups
@@ -46,7 +47,8 @@ contain server state, **not** the Firefox data stored in users' personal Spaces.
 ## Encrypted live and offline backups
 
 Use Linux, Bash, GNU tar/coreutils, Node 24, Docker Compose and `age`. Run from
-the release checkout. Generate an identity **on a separate recovery machine**
+the matching source checkout with the same project name and `ORIGIN` as your
+deployment. Generate an identity **on a separate recovery machine**
 with `age-keygen -o recovery.key`; store it securely offline. Copy only the
 public recipient from `age-keygen -y recovery.key` to the server. Test recovery
 before relying on this key.

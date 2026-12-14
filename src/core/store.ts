@@ -1,5 +1,6 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { Vault } from './vault.ts'
+import { keys } from './keys.ts'
 import { now } from './time.ts'
 
 const emptyMetrics = () => ({ operations: 0, failures: 0, total_ms: 0, max_ms: 0 })
@@ -138,12 +139,13 @@ export class Store {
     const result = this.run(
       `INSERT INTO kv(k,v,expires)
             SELECT ?,?,? WHERE (SELECT count(*) FROM kv WHERE k GLOB ? AND expires>?) < 8
-            AND (SELECT count(*) FROM kv WHERE k GLOB 'batch:*' AND expires>?) < 128`,
+            AND (SELECT count(*) FROM kv WHERE k GLOB ? AND expires>?) < 128`,
       key,
       this.vault.seal(key, JSON.stringify(value)),
       value.expires,
       owner + '*',
       now(),
+      keys.batchPrefix + '*',
       now(),
     )
     return result.changes === 1

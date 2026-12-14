@@ -1,6 +1,7 @@
+import * as v from 'valibot'
 import { check, Failure } from '../core/validation.ts'
 import type { Context } from '../http/context.ts'
-import type { Item, SyncStore } from '../space/snapshot.ts'
+import { recordId, type Item, type SyncStore } from '../space/snapshot.ts'
 import { preconditions } from './query.ts'
 import { index, isVisible } from './records.ts'
 import { limits } from './limits.ts'
@@ -27,7 +28,7 @@ export function resource(
     } catch {
       throw new Failure(400)
     }
-    check(/^[ -~]{1,64}$/.test(id))
+    check(v.is(recordId, id))
   }
   const { state } = store
   const time = Date.now() / 1000

@@ -1,38 +1,35 @@
-import { check, Failure } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { limits } from './limits.ts'
-import type { Collection, Item } from '../space/snapshot.ts'
+import { recordId, sortIndex, type Collection, type Item } from '../space/snapshot.ts'
 
-export type Update = {
-  id: string
-  payload?: string | null
-  sortindex?: number | null
-  ttl?: number | null
-}
-function validate(b: Update): Update {
-  check(
-    b &&
-      typeof b === 'object' &&
-      !Array.isArray(b) &&
-      typeof b.id === 'string' &&
-      /^[ -~]{1,64}$/.test(b.id),
-  )
-  check(
-    Object.keys(b).every((key) => ['id', 'payload', 'sortindex', 'ttl', 'modified'].includes(key)),
-  )
-  if (b.payload != null) {
-    check(typeof b.payload === 'string')
-    check(Buffer.byteLength(b.payload) <= limits.max_record_payload_bytes, 413)
-  }
-  if (b.ttl != null) check(Number.isInteger(b.ttl) && b.ttl >= 0 && b.ttl <= 999999999)
-  if (b.sortindex != null)
-    check(Number.isInteger(b.sortindex) && Math.abs(b.sortindex) <= 999999999)
-  // Keep omission distinct from explicit null, including across batch requests.
-  const update: Update = { id: b.id }
-  if (Object.hasOwn(b, 'payload')) update.payload = b.payload
-  if (Object.hasOwn(b, 'sortindex')) update.sortindex = b.sortindex
-  if (Object.hasOwn(b, 'ttl')) update.ttl = b.ttl
-  return update
+const decimal = v.pipe(v.string(), v.regex(/^\d+$/))
+const identified = v.object({ id: v.string(), payload: v.optional(v.unknown()) })
+const ttl = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(999999999))
+// Keep omission distinct from explicit null across batch requests.
+const bso = v.strictObject({
+  id: recordId,
+  payload: v.nullish(v.string()),
+  sortindex: v.optional(v.unknown()),
+  ttl: v.optional(v.unknown()),
+  modified: v.optional(v.unknown()),
+})
+const metadata = v.object({
+  sortindex: v.nullish(sortIndex),
+  ttl: v.nullish(ttl),
+})
+export type Update = Pick<v.InferOutput<typeof bso>, 'id' | 'payload'> &
+  v.InferOutput<typeof metadata>
+
+function validate(value: unknown) {
+  const result = v.safeParse(bso, value, { abortEarly: true })
+  if (!result.success) return
+  const { modified: _modified, ...update } = result.output
+  // Payload overflow rejects the entire request, even with invalid metadata.
+  const length = Buffer.byteLength(update.payload ?? '')
+  check(length <= limits.max_record_payload_bytes, 413)
+  if (v.is(metadata, update)) return { update, length }
 }
 
 export function output({ expires: _expires, ...item }: Item) {
@@ -65,15 +62,14 @@ export function parseRecords({ req, body, url }: Context, id: string, name: stri
     const value = req.headers[header]
     if (value === undefined) continue
     check(post && (!header.includes('total') || batch !== null))
-    check(typeof value === 'string' && /^\d+$/.test(value))
+    check(v.is(decimal, value))
     check(Number(value) <= limit, 413)
   }
   const type = req.headers['content-type']?.split(';')[0].trim().toLowerCase()
   const lines = type === 'application/newlines'
   check(!type || type === 'application/json' || type === 'text/plain' || (post && lines), 415)
-  const data = lines ? (body ? body.replace(/\n$/, '').split('\n') : []) : JSON.parse(body)
-  if (!post) check(data && typeof data === 'object' && !Array.isArray(data))
-  const input = post ? data : [{ ...data, id }]
+  const data = lines ? (body ? body.replace(/\n$/, '').split('\n') : []) : parse(json, body)
+  const input = post ? data : [{ ...parse(jsonObject, data), id }]
   check(Array.isArray(input))
   // Bound validation and failure reporting even for a request of tiny invalid BSOs.
   check(input.length <= limits.max_total_records, 413)
@@ -82,21 +78,19 @@ export function parseRecords({ req, body, url }: Context, id: string, name: stri
   const seen = new Set<string>()
   let bytes = 0
   for (const entry of input) {
-    const b = lines ? JSON.parse(entry) : entry
+    const b: unknown = lines ? parse(json, entry) : entry
     // Missing or duplicate IDs cannot be represented unambiguously in `failed`.
-    check(typeof b?.id === 'string' && !seen.has(b.id))
+    check(v.is(identified, b) && !seen.has(b.id))
     seen.add(b.id)
     if (name === 'crypto' && typeof b.payload === 'string')
       check(!/"IV"\s*:\s*"AAAAAAAAAAAAAAAAAAAAAA=="/.test(b.payload))
-    let update: Update
-    try {
-      update = validate(b)
-    } catch (error) {
-      if (!post || !(error instanceof Failure) || error.status !== 400) throw error
+    const result = validate(b)
+    if (!result) {
+      check(post)
       failed[b.id] = 'invalid bso'
       continue
     }
-    const length = Buffer.byteLength(update.payload ?? '')
+    const { update, length } = result
     if (records.length >= limits.max_post_records) failed[b.id] = 'retry bso count'
     else if (bytes + length > limits.max_post_bytes) failed[b.id] = 'retry bytes'
     else {

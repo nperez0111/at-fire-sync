@@ -135,7 +135,7 @@ test('clients sort by grant activity, ignore device metadata and keep rename sep
     })
     for (const [device, key, time] of [
       [id, 'session:private-desktop', success],
-      [phone, 'ios-refresh:private-phone', success + 60],
+      [phone, 'mobile-refresh:private-phone', success + 60],
     ] as const) {
       db.set('device-grant:' + did + ':' + device, key)
       db.set(key, { did, binding: hash('private-secret') })

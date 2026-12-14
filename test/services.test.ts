@@ -1,3 +1,4 @@
+import { keys } from '../src/core/keys.ts'
 import { marker } from './generation.ts'
 import { test } from 'vitest'
 import { recentlyChecked } from '../src/oauth/checks.ts'
@@ -110,6 +111,8 @@ test('only public guides share compressed HTML, independent of browser and query
     assert.equal(response.headers.get('content-encoding'), 'gzip')
     assert.match(response.headers.get('vary')!, /accept-encoding/i)
     const text = gunzipSync(await response.arrayBuffer()).toString()
+    assert.ok(text.includes(`rel="canonical" href="${origin}${path}"`))
+    assert.ok(text.includes(`property="og:image" content="${origin}/night-flight.png"`))
     assert.equal(text, await (await app.request(path)).text())
     assert.doesNotMatch(text, /private-state|did:plc:/)
   }
@@ -148,7 +151,7 @@ test('Zen Connect another device opens pairing without forwarding account hints'
 test('desktop sign-out invalidates Hawk credentials even without the device index', async () => {
   const { db, app, signed } = fixture()
   const id = random()
-  const grant = 'session:' + hash(id)
+  const grant = keys.session(hash(id))
   const link = createLink(db, did, origin, kid, hash('proof'))
   db.set(grant, { did, binding: hash(link.secret) })
   const request = signed(issueForDevice({ db, origin }, link, grant))
@@ -198,7 +201,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
       body: '{}',
     })
   assert.equal((await sessionKey(other)).status, 403)
-  const unlock = 'unlock:' + hash('fixture')
+  const unlock = keys.unlock(hash('fixture'))
   const expires = () =>
     Number(db.db.prepare('SELECT expires FROM kv WHERE k=?').get(unlock)?.expires)
   assert.ok(expires() > now() + 890 && expires() <= now() + 900)
@@ -234,14 +237,14 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   await assert.rejects(exchange('wrong'), { status: 401 })
   const access = (await exchange(verifier)) as any
   assert.equal(access.keys_jwe, 'encrypted')
-  const keys = sessionKeys(login.sessionToken)
+  const credentials = sessionKeys(login.sessionToken)
   const ts = now()
   const nonce = random()
   const signature = mac(
-    keys.key,
+    credentials.key,
     `hawk.1.header\n${ts}\n${nonce}\nGET\n/v1/session/status\nstorage.example.org\n443\n\n\n`,
   )
-  const hawk = `Hawk id="${keys.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+  const hawk = `Hawk id="${credentials.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
   await assert.rejects(get('/v1/session/status', hawk), { status: 401 })
   await assert.rejects(exchange(verifier), { status: 401 })
   const bearer = 'Bearer ' + access.access_token
@@ -262,7 +265,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   assert.throws(() => credential(db, 'https://other.example.org', String(token.uid), token.id), {
     status: 401,
   })
-  await post('/v1/session/destroy', {}, 'Bearer fxs_' + keys.id)
+  await post('/v1/session/destroy', {}, 'Bearer fxs_' + credentials.id)
   await assert.rejects(get('/1.0/sync/1.5', bearer, kid), { status: 401 })
   await assert.rejects(request('/info/collections').run(), { status: 401 })
 })
@@ -290,7 +293,7 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   await assert.rejects(stale.run(), { status: 412 })
   fail()
   await assert.rejects(request(path + '/a', 'DELETE').run(), { status: 503 })
-  const status = db.get('sync-status:' + did)
+  const status = db.get(keys.syncStatus(did))
   assert.equal(status.error, 'unavailable')
   assert.equal(status.collections.tabs.bytes, 6)
   assert.equal(status.collections.tabs.count, 1)
@@ -301,10 +304,10 @@ test('Sync rejects unverified links and missing or changed markers before writin
   const { signed, db, records } = fixture()
   const request = signed(testDevice(db, origin, did, kid)())
   const write = () => request('/storage/tabs/a', 'PUT', '{"payload":"x"}').run()
-  const link = db.get('link:' + did)
-  db.set('link:' + did, { ...link, generation: undefined })
+  const link = db.get(keys.link(did))
+  db.set(keys.link(did), { ...link, generation: undefined })
   await assert.rejects(write(), { status: 401 })
-  db.set('link:' + did, link)
+  db.set(keys.link(did), link)
   records.delete('generation')
   await assert.rejects(write(), { status: 409 })
   records.set('generation', marker(did, kid, hash('other')))

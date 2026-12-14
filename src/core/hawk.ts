@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { hash, mac } from './crypto.ts'
+import { keys } from './keys.ts'
 import type { Store } from './store.ts'
 import { now } from './time.ts'
 import { check } from './validation.ts'
@@ -47,7 +48,7 @@ export function hawk(
       401,
     )
   }
-  const replay = 'nonce:' + hash(JSON.stringify([id, ts, nonce]))
+  const replay = keys.nonce(hash(JSON.stringify([id, ts, nonce])))
   check(!db.get(replay), 401)
   db.set(replay, true, 610)
   return id

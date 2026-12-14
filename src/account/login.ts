@@ -1,3 +1,4 @@
+import { keys } from '../core/keys.ts'
 import { getCookie, type H3Event } from 'h3'
 import type { RequestContext } from '../http/context.ts'
 import { resetCallback } from './reset.ts'
@@ -15,16 +16,16 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
   const handle = form.get('handle')?.trim().replace(/^@/, '').toLowerCase()
   check(handle && handle.length <= 253 && /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(handle))
   const flow = random()
-  db.set('login-start:' + hash(flow), Date.now(), 600)
-  const ios = form.get('ios')
+  db.set(keys.loginStart(hash(flow)), Date.now(), 600)
+  const mobile = form.get('mobile')
   const target = form.get('return') || ''
-  if (!ios && ['/settings', '/settings/clients', '/pair'].includes(target))
-    db.set('return:' + hash(flow), target, 600)
-  if (ios) {
-    check(ios.length <= 8192)
+  if (!mobile && ['/settings', '/settings/clients', '/pair'].includes(target))
+    db.set(keys.returnTo(hash(flow)), target, 600)
+  if (mobile) {
+    check(mobile.length <= 8192)
     db.set(
-      'ios-flow:' + hash(flow),
-      nativeRequest(new URLSearchParams(Buffer.from(ios, 'base64url').toString())),
+      keys.mobileFlow(hash(flow)),
+      nativeRequest(new URLSearchParams(Buffer.from(mobile, 'base64url').toString())),
       600,
     )
   }
@@ -40,29 +41,29 @@ export async function callback(ctx: RequestContext, event: H3Event) {
     state &&
       param &&
       url.searchParams.getAll('state').length === 1 &&
-      db.get('state:' + param)?.appState === state,
+      db.get(keys.state(param))?.appState === state,
     403,
   )
   if (state.startsWith('reset-')) return resetCallback(ctx, event, state)
-  const started = db.get('login-start:' + hash(state)) ?? 0
+  const started = db.get(keys.loginStart(hash(state))) ?? 0
   const result = await authorization.run({ started }, () => oauth.callback(url.searchParams))
   // The account isn't known at /login. Don't turn an older, still outstanding
   // OAuth flow into a new browser session after that account has been reset.
-  db.del('login-start:' + hash(state))
+  db.del(keys.loginStart(hash(state)))
   const current = () => currentLogin(db, result.session.did, started)
   current()
-  const target = db.get('return:' + hash(state))
-  db.del('return:' + hash(state))
-  const ios = db.get('ios-flow:' + hash(state))
-  if (ios) db.del('ios-flow:' + hash(state))
+  const target = db.get(keys.returnTo(hash(state)))
+  db.del(keys.returnTo(hash(state)))
+  const mobile = db.get(keys.mobileFlow(hash(state)))
+  if (mobile) db.del(keys.mobileFlow(hash(state)))
   // Keep device revocation available even when the PDS is offline.
   if (target !== '/settings' && target !== '/settings/clients') {
-    const flow = ios ? 'mobile' : target === '/pair' ? 'pair' : 'signin'
+    const flow = mobile ? 'mobile' : target === '/pair' ? 'pair' : 'signin'
     const failure = await preflight(ctx, result.session, flow)
     if (failure) return preflightError(flow, failure === 'denied')
     current()
   }
-  return session(ctx, event, result.session.did, ios, target || '/connect').response
+  return session(ctx, event, result.session.did, mobile, target || '/connect').response
 }
 
 function preflightError(flow: 'mobile' | 'pair' | 'signin', denied: boolean) {

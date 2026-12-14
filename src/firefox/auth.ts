@@ -1,4 +1,5 @@
-import { linked, desktopKey, nativeKey } from './grants.ts'
+import { grantKey, linked } from './grants.ts'
+import { keys } from '../core/keys.ts'
 import type { Link } from './link.ts'
 import { check } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
@@ -35,16 +36,11 @@ export function requireAccess(context: Context): Access {
   check(!mobileSession(context), 403)
   const id = bearerId(context)
   check(id, 401)
-  const token = db.get('ios-access:' + id)
-  if (token) {
-    const grant = db.get(nativeKey(token.id))
-    const link = linked(db, grant)
-    check(link, 401)
-    return { did: grant.did, link, token, mobile: true }
-  }
-  const access = db.get('access:' + id)
-  const session = access && db.get(desktopKey(access.id))
-  const link = linked(db, session)
+  const mobileAccess = db.get(keys.mobileAccess(id))
+  const mobile = !!mobileAccess
+  const token = mobileAccess ?? db.get(keys.access(id))
+  const grant = token && db.get(grantKey(token.id, mobile))
+  const link = linked(db, grant)
   check(link, 401)
-  return { did: session.did, link, token: access, mobile: false }
+  return { did: grant.did, link, token, mobile }
 }

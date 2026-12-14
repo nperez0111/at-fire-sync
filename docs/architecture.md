@@ -32,13 +32,13 @@ rate limits and outstanding restore checks are process-local.
 
 ## Trust boundaries
 
-| Caller                          | Authority                                         | Lifetime and invalidation                                                                                                     |
-| ------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Browser                         | `__Host-session` → `browser:`                     | Renewable on account visits; provider grant removal invalidates sessions. `unlock:` is a separate short-lived capability.     |
-| Desktop                         | `session:`                                        | First authenticated use pins Hawk or typed bearer. Removing the session invalidates dependent access and storage credentials. |
-| Native Firefox                  | `ios-refresh:` with optional `ios-session:` alias | Refresh token for device operations, typed session for session operations. Keep legacy `ios-` keys for Android too.           |
-| Profile and Sync token exchange | `access:` or `ios-access:`                        | Check scope, live parent and link binding; Sync additionally checks the key ID.                                               |
-| SyncStorage                     | Signed target and `hawk-grant:`                   | Resolve the live parent again inside the account lock. Configuration discovery is public.                                     |
+| Caller                          | Authority                               | Lifetime and invalidation                                                                                                     |
+| ------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Browser                         | `__Host-session` → `browser:`           | Renewable on account visits; provider grant removal invalidates sessions. `unlock:` is a separate short-lived capability.     |
+| Desktop                         | `session:`                              | First authenticated use pins Hawk or typed bearer. Removing the session invalidates dependent access and storage credentials. |
+| Native Firefox                  | `mobile-refresh:` and `mobile-session:` | Android and iOS use the same grant model. Each grant belongs to one client ID.                                                |
+| Profile and Sync token exchange | `access:` or `mobile-access:`           | Check scope, live parent and link binding; Sync additionally checks the key ID.                                               |
+| SyncStorage                     | Signed target and `hawk-grant:`         | Resolve the live parent again inside the account lock. Configuration discovery is public.                                     |
 
 Authorization codes are single use. The browser generates the recovery key and
 encrypts key material for Firefox. The server checks proof and generation; it

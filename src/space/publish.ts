@@ -1,10 +1,20 @@
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, jsonObject } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
-import { object, type Snapshot } from './snapshot.ts'
+import type { Snapshot } from './snapshot.ts'
 import { encode, remember, restore, profileBytes, manifestBytes } from './manifest.ts'
 import type { Call } from './remote.ts'
 import { requireGeneration } from './generation.ts'
 import { collection, ref } from './personal.ts'
+
+const headSchema = v.object({
+  format: v.literal(2),
+  version: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  prefix: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
+  count: v.optional(v.never()),
+  manifest: v.string(),
+  digest: v.string(),
+})
 
 function write(op: string, rkey: string, value?: object) {
   return {
@@ -30,16 +40,8 @@ export async function readSnapshot(
     const state: Snapshot = { modified: 0, collections: {} }
     return { head, version: 0, prefix, state, refs: new Map<string, string>(), bytes: 0 }
   }
+  check(v.is(headSchema, head), 503)
   const { version } = head
-  check(
-    head.format === 2 &&
-      Number.isSafeInteger(version) &&
-      version > 0 &&
-      typeof head.prefix === 'string' &&
-      /^[a-f0-9]{64}$/.test(head.prefix) &&
-      head.count === undefined,
-    503,
-  )
   const snapshot = await restore(head.manifest, head.digest, (ref) => get(prefix + ref), namespace)
   return { head, version, prefix, ...snapshot }
 }
@@ -52,7 +54,7 @@ export async function open(call: Call, did: string, kid: string, generation: str
   const get = async (rkey: string) => {
     const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
     if (record === null) return null
-    check(object(record?.value), 503)
+    check(v.is(jsonObject, record?.value), 503)
     return record.value
   }
   const namespace = `${repo.space}/${key}/`

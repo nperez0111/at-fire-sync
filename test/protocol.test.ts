@@ -217,6 +217,22 @@ test('sparse batch merges, null resets, special keys and retry after commit fail
   await assert.rejects(run(commit, 'POST', []), { status: 400 })
 })
 
+test('invalid BSOs fail individually but ambiguous IDs reject the entire POST', async () => {
+  const { run } = fixture()
+  const path = '/storage/tabs'
+  const result = await run(path, 'POST', [
+    { id: 'a', payload: 'ok', modified: 'ignored' },
+    { id: 'b', ttl: -1 },
+    { id: 'c', ['__proto__']: {} },
+  ])
+  assert.deepEqual(result.success, ['a'])
+  assert.deepEqual(result.failed, { b: 'invalid bso', c: 'invalid bso' })
+  for (const row of [{ id: 'd', ttl: -1 }, { id: 1 }, null]) {
+    await assert.rejects(run(path, 'POST', [{ id: 'd' }, row]), { status: 400 })
+  }
+  assert.deepEqual(await run(path), ['a'])
+})
+
 test('UTF-8 payload limits exclude metadata and count repeated batch uploads', async () => {
   const { run } = fixture()
   const path = '/storage/tabs?batch='
@@ -226,6 +242,9 @@ test('UTF-8 payload limits exclude metadata and count repeated batch uploads', a
     status: 413,
   })
   await assert.rejects(run(path + 'true', 'POST', [{ id: 'x', payload: payload + 'x' }]), {
+    status: 413,
+  })
+  await assert.rejects(run(path + 'true', 'POST', [{ id: 'x', payload: payload + 'x', ttl: -1 }]), {
     status: 413,
   })
   const { batch } = (await run(path + 'true', 'POST', post)) as { batch: string }
@@ -290,6 +309,7 @@ test('invalid Space heads, oversized chunks and corrupt snapshots fail before wr
   const content = Buffer.from('{}').toString('base64')
   const oversized = Buffer.from('{}'.padEnd(48001)).toString('base64')
   const corrupt = Buffer.from('{"__proto__":{}}').toString('base64')
+  const array = Buffer.from('[]').toString('base64')
   function head(chunk: string) {
     const chunks = [hash(chunk) + '-' + random().slice(0, 22)]
     const manifest = JSON.stringify({
@@ -301,6 +321,7 @@ test('invalid Space heads, oversized chunks and corrupt snapshots fail before wr
   for (const [value, chunk] of [
     [{}, content],
     [head(corrupt), corrupt],
+    [head(array), array],
     [head(oversized), oversized],
     [{ ...head(content), prefix: '../other' }, content],
     [{ ...head(content), count: 1 }, content],

@@ -56,6 +56,10 @@ Firefox encrypts your bookmarks, passwords, history and tabs before they leave y
 
 Your AT account gets you into your Space, but it can’t decrypt your Firefox data by itself. You can [add a passkey](https://at-fire-sync.nickthesick.com/settings/recovery) to unlock a saved copy of the key. Keep the original somewhere safe, too. If you lose both, [resetting Sync](docs/guide.md#lost-your-recovery-key) erases the synced copy but leaves data on your devices.
 
+## Run your own server
+
+The [self-hosting guide](docs/self-hosting.md) walks you through setting up Docker Compose, a public HTTPS origin and persistent keys. Compose pulls `ghcr.io/nperez0111/at-fire-sync:main` by default. You can also build from source.
+
 ---
 
 [Setup & troubleshooting](docs/guide.md) · [Compatibility](docs/guide.md#compatibility-and-limits) · [Trust model](docs/guide.md#trust-model) · [Privacy](https://at-fire-sync.nickthesick.com/privacy) · [Self-hosting](docs/self-hosting.md)

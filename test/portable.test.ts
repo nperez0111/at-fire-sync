@@ -1,3 +1,4 @@
+import { keys } from '../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { test } from 'vitest'
@@ -78,16 +79,16 @@ test('only AT identity, recovery key and Space are needed for authenticated stor
   const saved = recovery()
   const old = await connect(first, saved)
   // Firefox encrypts crypto/keys under the two halves of the Sync key.
-  const keys = Buffer.from(saved.slice(14), 'base64url')
+  const syncKey = Buffer.from(saved.slice(14), 'base64url')
   const iv = randomBytes(16)
-  const cipher = createCipheriv('aes-256-cbc', keys.subarray(0, 32), iv)
+  const cipher = createCipheriv('aes-256-cbc', syncKey.subarray(0, 32), iv)
   const plaintext = JSON.stringify({
     id: 'keys',
     default: [randomBytes(32).toString('base64'), randomBytes(32).toString('base64')],
     collections: {},
   })
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]).toString('base64')
-  const hmac = createHmac('sha256', keys.subarray(32)).update(ciphertext).digest('hex')
+  const hmac = createHmac('sha256', syncKey.subarray(32)).update(ciphertext).digest('hex')
   const payload = JSON.stringify({ ciphertext, IV: iv.toString('base64'), hmac })
   const modified = await storage(first, old, payload)
   first.db.db.close()
@@ -96,8 +97,16 @@ test('only AT identity, recovery key and Space are needed for authenticated stor
   const second = await installation('https://second.example', space)
   try {
     await assert.rejects(connect(second, recovery()), { status: 409 })
-    assert.equal(second.db.get('link:' + did), undefined)
-    assert.deepEqual(second.db.liveKeys(['session', 'code', 'onboarding', 'unlock']), [])
+    assert.equal(second.db.get(keys.link(did)), undefined)
+    assert.deepEqual(
+      second.db.liveKeys([
+        keys.session.kind,
+        keys.code.kind,
+        keys.onboarding.kind,
+        keys.unlock.kind,
+      ]),
+      [],
+    )
     assert.equal(JSON.stringify([...second.records]), space)
     const fresh = await connect(second, saved)
     assert.equal(fresh.uid, old.uid)

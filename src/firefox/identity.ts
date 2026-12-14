@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { hash } from '../core/crypto.ts'
 
 export const syncScope = 'https://identity.mozilla.com/apps/oldsync'
@@ -12,6 +13,7 @@ export function profile(did: string) {
   return { uid, email: uid + '@at.invalid', verified: true }
 }
 
-export const validKey = (kid: string) =>
-  typeof kid === 'string' && /^\d{13}-[A-Za-z0-9_-]{22}$/.test(kid)
-export const validSecret = (s: string) => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s)
+export const keyId = v.pipe(v.string(), v.regex(/^\d{13}-[\w-]{22}$/))
+export const secret = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/))
+export const base64url32 = v.pipe(v.string(), v.regex(/^[\w-]{43}$/))
+export const deviceIdSchema = v.pipe(v.string(), v.regex(/^[\w-]{32}$/))

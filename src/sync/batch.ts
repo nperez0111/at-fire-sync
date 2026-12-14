@@ -1,8 +1,9 @@
 import { check } from '../core/validation.ts'
+import { keys } from '../core/keys.ts'
 import { hash, random } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
 import { type Store } from '../core/store.ts'
-import { index, size, type parseRecords, type Update } from './records.ts'
+import { index, type parseRecords, type Update } from './records.ts'
 import type { SyncStore } from '../space/snapshot.ts'
 import { limits } from './limits.ts'
 
@@ -10,8 +11,8 @@ type Pending = {
   expires: number
   revision: string
   updates: Record<string, Update>
-  records?: number
-  bytes?: number
+  records: number
+  bytes: number
 }
 
 export function prepareBatch(
@@ -29,17 +30,17 @@ export function prepareBatch(
   const fresh = batch === '' || batch === 'true'
   const token = fresh ? random() : batch
   check(/^[0-9a-f]{64}$/.test(token))
-  const owner = `batch:${hash(store.owner ?? namespace)}:`
+  const owner = keys.batch(hash(store.owner ?? namespace), '')
   const batchKey = `${owner}${namespace}:${name}:${token}`
   const revision = `${store.revision ?? ''}:${store.state.modified}`
   const pending: Pending = fresh
-    ? { expires: now() + 7200, updates: {}, revision }
+    ? { expires: now() + 7200, updates: {}, revision, records: 0, bytes: 0 }
     : db.get(batchKey)
   check(pending && Number.isSafeInteger(pending.expires) && pending.expires > now())
   check(pending.revision === revision, 412)
   const updates = { ...pending.updates }
-  const totalRecords = (pending.records ?? Object.keys(updates).length) + records.length
-  const totalBytes = (pending.bytes ?? size(Object.values(updates))) + bytes
+  const totalRecords = pending.records + records.length
+  const totalBytes = pending.bytes + bytes
   check(totalRecords <= limits.max_total_records && totalBytes <= limits.max_total_bytes, 413)
   for (const b of records) updates[index(b.id)] = { ...updates[index(b.id)], ...b }
   if (!commit) {

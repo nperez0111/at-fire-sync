@@ -5,5 +5,5 @@ import { attachedClients } from '../../../firefox/devices.ts'
 export default handler((ctx) => {
   const { id, did, grant } = requireSession(ctx)
   ctx.res.setHeader('X-Timestamp', String(Date.now()))
-  return attachedClients(ctx, did, id, grant ? 'ios' : 'desktop', grant?.clientId)
+  return attachedClients(ctx, did, id, grant?.clientId)
 })

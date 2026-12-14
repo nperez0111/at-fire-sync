@@ -4,7 +4,7 @@ if [ "$#" -ne 0 ]; then
   echo "Usage: sh init-keys.sh" >&2
   exit 1
 fi
-volume="${COMPOSE_PROJECT_NAME:-at-firefox}_sync-key"
+volume="${COMPOSE_PROJECT_NAME:-at-fire-sync}_sync-key"
 docker volume create "$volume" >/dev/null
 docker run --rm -v "$volume:/keys" node:24-alpine node -e '
     const fs = require("node:fs"), path="/keys/db.key"

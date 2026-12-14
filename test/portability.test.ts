@@ -1,3 +1,4 @@
+import { keys } from '../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
@@ -66,7 +67,7 @@ function instance(call: Call, origin = 'https://new.example') {
       jwe: 'encrypted',
     })
   }
-  return { db, origin, login, link: () => db.get('link:' + did) }
+  return { db, origin, login, link: () => db.get(keys.link(did)) }
 }
 
 test('logout during generation verification leaves no local link or credentials', async () => {
@@ -74,13 +75,16 @@ test('logout during generation verification leaves no local link or credentials'
   const local = instance(async (op, args) => {
     const response = await call(op, args)
     if (op === 'applyWrites') {
-      for (const key of local.db.liveKeys(['browser'])) local.db.del(key)
+      for (const key of local.db.liveKeys([keys.browser.kind])) local.db.del(key)
     }
     return response
   })
   await assert.rejects(local.login(), { status: 403 })
   assert.equal(local.link(), undefined)
-  assert.deepEqual(local.db.liveKeys(['session', 'code', 'onboarding', 'unlock']), [])
+  assert.deepEqual(
+    local.db.liveKeys([keys.session.kind, keys.code.kind, keys.onboarding.kind, keys.unlock.kind]),
+    [],
+  )
 })
 
 test('a fresh instance recovers the same generation but issues independent credentials', async () => {

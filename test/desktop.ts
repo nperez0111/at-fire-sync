@@ -27,11 +27,11 @@ async function encryptedCollections(link: Link) {
   const data = JSON.stringify(state)
   for (const marker of [
     'AT Firefox integration bookmark',
-    'example.org/at-firefox-test',
-    'at-firefox-history',
-    'at-firefox-login',
-    'at-firefox-password',
-    'at-firefox-tab',
+    'example.org/at-fire-sync-test',
+    'at-fire-sync-history',
+    'at-fire-sync-login',
+    'at-fire-sync-password',
+    'at-fire-sync-tab',
   ]) {
     if (data.includes(marker)) throw new Error(`Plaintext in Space: ${marker}`)
   }
@@ -52,7 +52,7 @@ if (host === '127.0.0.1') {
   db.set('devices:' + did, {
     [phone]: { name: 'iPhone'.repeat(10), type: 'mobile', lastAccessTime: Date.now() },
   })
-  db.set('ios-refresh:test-grant', { did })
+  db.set('mobile-refresh:test-grant', { did })
 }
 {
   let expiredRename = true
@@ -60,7 +60,7 @@ if (host === '127.0.0.1') {
     const url = new URL(req.url!, origin)
     if (url.pathname === '/') url.pathname = '/connect'
     const route = req.method + ' ' + url.pathname
-    if (route === 'GET /at-firefox-tab') return html(res, '<title>at-firefox-tab</title>')
+    if (route === 'GET /at-fire-sync-tab') return html(res, '<title>at-fire-sync-tab</title>')
     if (route === 'GET /test-encryption') {
       const link: Link = db.get('link:' + did)
       res.setHeader('content-type', 'application/json')

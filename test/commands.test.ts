@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { hash, random } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
+import { androidClient, syncScope } from '../src/firefox/identity.ts'
 import { Store } from '../src/core/store.ts'
 import { removeCommands } from '../src/firefox/command-keys.ts'
 import { createLink } from '../src/firefox/link.ts'
@@ -20,11 +22,20 @@ function fixture() {
   const app = testApp(db, origin)
   async function client(mobile: boolean, owner = did) {
     const link =
-      db.get('link:' + owner) ??
+      db.get(keys.link(owner)) ??
       createLink(db, owner, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
     const raw = random()
-    const grant = (mobile ? 'ios-refresh:' : 'session:') + hash(raw)
-    db.set(grant, { did: owner, binding: hash(link.secret) })
+    const grantId = hash(raw)
+    const grant = mobile ? keys.mobileRefresh(grantId) : keys.session(grantId)
+    db.set(grant, {
+      did: owner,
+      binding: hash(link.secret),
+      ...(mobile && {
+        clientId: androidClient,
+        scope: `profile ${syncScope}`,
+        sessionId: hash(random()),
+      }),
+    })
     const token = mobile ? raw : 'fxs_' + raw
     const request = (path: string, data?: object, bearer = token) =>
       app.request('/v1/account/' + path, {
@@ -38,7 +49,7 @@ function fixture() {
       pushCallback: 'https://example.invalid/push',
       availableCommands: { [command]: 'wrapped-key' },
     })
-    return { id, call, request, grant }
+    return { id, call, request, grant, grantId }
   }
   return { db, client }
 }
@@ -130,7 +141,7 @@ test('commands require device credentials and a live same-account target adverti
   await denied(await desktop.request(invoke, body), 157)
   assert.deepEqual(await phone.call(poll), empty)
   const access = random()
-  db.set('ios-access:' + hash(access), { id: phone.grant.split(':')[1] })
+  db.set(keys.mobileAccess(hash(access)), { id: phone.grantId, scope: ['profile'] })
   for (const path of [poll, invoke, notify]) {
     assert.equal((await phone.request(path, path === poll ? undefined : body, access)).status, 401)
   }

@@ -1,9 +1,11 @@
+import { keys } from '../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { hash, mac, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
-import { deviceId, nativeKey } from '../src/firefox/grants.ts'
+import { deviceId } from '../src/firefox/grants.ts'
+import { androidClient } from '../src/firefox/identity.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { trackGrant } from '../src/firefox/registry.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
@@ -30,9 +32,14 @@ for (const path of [
     const db = new Store(':memory:')
     const app = testApp(db, origin, { getRemote: async () => async () => null })
     const link = createLink(db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
-    const root = nativeKey(grant)
-    db.set(root, { did, binding: hash(link.secret), sessionId: hash(session) })
-    db.set('ios-session:' + hash(session), grant)
+    const root = keys.mobileRefresh(grant)
+    db.set(root, {
+      did,
+      binding: hash(link.secret),
+      sessionId: hash(session),
+      clientId: androidClient,
+    })
+    db.set(keys.mobileSession(hash(session)), grant)
     trackGrant(db, did, grant, true)
     const token = issueForDevice({ db, origin }, link, root)
     function write() {
@@ -88,14 +95,14 @@ for (const path of [
       await nextTurn()
       assert.equal(acknowledged, false)
       assert.ok(db.get(root))
-      assert.equal(db.keys('nonce:', 'nonce:~').length, 2)
+      assert.equal(db.keys(keys.nonce.prefix, keys.nonce.prefix + '~').length, 2)
       release()
       assert.equal((await active).status, 200)
       assert.equal((await revoke).status, settings ? 303 : 200)
       assert.equal((await queued).status, 401)
       assert.equal(open.mock.calls.length, 1)
       assert.equal(db.get(root), undefined)
-      assert.equal(db.get('activity:' + root), undefined)
+      assert.equal(db.get(keys.activity(root)), undefined)
     } finally {
       release()
       open.mockRestore()

@@ -1,21 +1,51 @@
 # Self-hosting AT Fire Sync
 
-### One server, one AT authorization
+## Install with Docker Compose
 
 AT Fire Sync supports one deployment model: one `sync` service, one HTTPS
 origin and one SQLite database. The same AT authorization covers sign-in
 and access to SyncStorage records. The service checks or creates the personal
-Space when you connect. From the repository root with Docker Compose installed:
+Space when you connect.
+
+For a **new installation**, install Docker with Compose and choose a public
+HTTPS origin. Replace `https://sync.example.org` below with your origin, without
+a path or trailing slash. You only need two files to run the published image:
 
 ```sh
-export COMPOSE_PROJECT_NAME=at-fire-sync
-export ORIGIN=https://sync.example.org
+mkdir at-fire-sync
+cd at-fire-sync
+base=https://raw.githubusercontent.com/nperez0111/at-fire-sync/main
+curl -fsSLO "$base/compose.yaml"
+curl -fsSLO "$base/init-keys.sh"
+printf '%s\n' 'ORIGIN=https://sync.example.org' > .env
 sh init-keys.sh
-docker compose up -d --build sync
+docker compose up -d --wait --pull always sync
+curl -fsS http://127.0.0.1:8000/health
 ```
 
-Keep the same project name and origin for subsequent commands. Reverse proxy
-the public HTTPS origin to `127.0.0.1:8000`. Preserve the encoded request path,
+Compose pulls `ghcr.io/nperez0111/at-fire-sync:main`. It requires `ORIGIN` and
+defaults to project `at-fire-sync`. The database lives in `at-fire-sync_sync`
+and the keys in `at-fire-sync_sync-key`. Keep the same origin and project name.
+
+**Existing installation?** Before running any commands, check the project name
+with `docker compose ls` and verify both volumes with `docker volume ls`.
+If your project has a different name, export `COMPOSE_PROJECT_NAME` with that
+name in every shell before running Compose or the scripts. The shell scripts
+don’t read `.env`. Changing the project name can start an empty database.
+
+## Build from source
+
+From the repository root, configure `.env` and initialize keys as above for a
+new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local` to `.env`, then run:
+
+```sh
+docker build -t at-fire-sync:local .
+docker compose up -d --pull never sync
+```
+
+## Configure the reverse proxy
+
+Proxy the public HTTPS origin to `127.0.0.1:8000`. Preserve the encoded request path,
 query order, `Authorization` and conditional headers: Firefox signs the request
 target. Allow requests up to 2,700,000 bytes. Disable caching, redact credentials,
 query strings and bodies from logs, rate-limit requests and restrict outbound
@@ -42,12 +72,14 @@ at most three SyncStorage requests can work on snapshots at once. Respect
 Check `/health` for an HTTP and SQLite read check. Verify that
 `/.well-known/fxa-client-configuration` points at your origin and that the AT
 provider can fetch `/client-metadata.json` and `/jwks.json` without signing in.
-Health alone doesn’t test the PDS. The optional `compose.backbone.yaml` override
-replaces host ports with an external `backbone` network for a containerized proxy.
+Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect Firefox.
 
-### Backups, upgrades and sessions
+## Backups, upgrades and sessions
 
-See [operations](operations.md) for encrypted backups, restore drills and releases.
+See [operations](operations.md) for encrypted backups, restore drills and image pinning.
+After backing up and verifying the volumes, repeat `docker compose up -d --wait --pull always sync`
+to update the published image, or repeat the source build commands for a local image.
+
 To **move to another operator**, first verify your saved key in Settings and back
 up your browser profile. Stop syncing to the old instance, revoke its AT access
 and sign out in Firefox, keeping local data. Set the new origin. Use the same DID, Space type

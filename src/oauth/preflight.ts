@@ -1,5 +1,6 @@
 import { Failure } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
+import { keys } from '../core/keys.ts'
 import { lookupHandle } from '../account/handle.ts'
 import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../space/remote.ts'
@@ -34,19 +35,19 @@ export async function preflight(
   const started = Date.now()
   try {
     await requireSpaceGrant(session)
-    if (flow !== 'pair' || db.get('link:' + session.did))
-      void lookupHandle({ db, oauth }, session.did).catch(() => {})
+    const linked = db.get(keys.link(session.did))
+    if (flow !== 'pair' || linked) void lookupHandle({ db, oauth }, session.did).catch(() => {})
 
     const call = await getRemote(oauth, session.did)
     const space = ref(session.did)
     const result = await call('getSpace', { space }, 'SpaceNotFound')
     // A new account has no Space yet. Only /finish may create it.
     if (result === null) {
-      db.del('existing:' + session.did)
+      db.del(keys.existing(session.did))
       return
     }
     if (isPersonal(result, session.did)) {
-      if (flow !== 'pair' && !db.get('link:' + session.did)) {
+      if (flow !== 'pair' && !linked) {
         const page = await call('listRecords', {
           space,
           repo: session.did,
@@ -55,8 +56,8 @@ export async function preflight(
           excludeValues: true,
         })
         if (!Array.isArray(page?.records)) throw new ProviderFailure('unavailable')
-        if (started > (db.get('deleted-at:' + hash(session.did)) ?? -1))
-          db.set('existing:' + session.did, !!(page.records.length || page.cursor), 600)
+        if (started > (db.get(keys.deletedAt(hash(session.did))) ?? -1))
+          db.set(keys.existing(session.did), !!(page.records.length || page.cursor), 600)
       }
       return
     }

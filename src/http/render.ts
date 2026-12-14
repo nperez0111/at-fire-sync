@@ -15,7 +15,7 @@ export function html(res: Reply, content: string, kind: PageKind = 'standard') {
     res.setHeader('content-security-policy', `${pagePolicy}; form-action 'none'`)
   }
   res.setHeader('content-type', 'text/html; charset=utf-8')
-  res.end(page(content, '', kind === 'dashboard'))
+  res.end(page(content, { dashboard: kind === 'dashboard' }))
 }
 export function render(content: string, kind: PageKind = 'standard', status = 200) {
   const reply = new ProtocolReply()

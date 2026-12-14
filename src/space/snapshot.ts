@@ -1,18 +1,62 @@
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, jsonObject } from '../core/validation.ts'
+
 export const maxPayloadBytes = 262144
+export const recordId = v.pipe(v.string(), v.regex(/^[ -~]{1,64}$/))
+export const sortIndex = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(-999999999),
+  v.maxValue(999999999),
+)
+export const timestamp = v.pipe(
+  v.number(),
+  v.minValue(0),
+  v.maxValue(Number.MAX_SAFE_INTEGER / 100),
+)
 
-export type Item = {
-  id: string
-  payload: string
-  modified: number
-  sortindex?: number
-  expires?: number
-}
-export type Snapshot = {
-  modified: number
-  collections: Record<string, { modified: number; items: Record<string, Item> }>
+// Check every source key before record() can skip reserved JS property names.
+function indexed<T extends v.GenericSchema>(pattern: RegExp, value: T) {
+  return v.pipe(
+    jsonObject,
+    v.check((map) => Object.keys(map).every((key) => pattern.test(key))),
+    v.record(v.string(), value),
+  )
 }
 
+const item = v.strictObject({
+  id: recordId,
+  payload: v.pipe(
+    v.string(),
+    v.check((s) => Buffer.byteLength(s) <= maxPayloadBytes),
+  ),
+  modified: timestamp,
+  sortindex: v.optional(sortIndex),
+  expires: v.optional(timestamp),
+})
+
+export function snapshotSchema<
+  T extends v.GenericSchema<{ modified: number }, { modified: number }>,
+>(collection: T) {
+  return v.pipe(
+    v.strictObject({ modified: timestamp, collections: indexed(/^:[\w.-]{1,32}$/, collection) }),
+    v.check(({ modified, collections }) =>
+      Object.values(collections).every((col) => col.modified <= modified),
+    ),
+  )
+}
+
+const snapshot = snapshotSchema(
+  v.pipe(
+    v.strictObject({ modified: timestamp, items: indexed(/^:/, item) }),
+    v.check(({ modified, items }) =>
+      Object.entries(items).every(([key, row]) => key === ':' + row.id && row.modified <= modified),
+    ),
+  ),
+)
+
+export type Item = v.InferOutput<typeof item>
+export type Snapshot = v.InferOutput<typeof snapshot>
 export type Collection = Snapshot['collections'][string]
 export type SyncStore = {
   state: Snapshot
@@ -21,56 +65,12 @@ export type SyncStore = {
   commit: () => Promise<void>
 }
 
-export function object(value: unknown, allowed?: string[]) {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    (!allowed || Object.keys(value).every((key) => allowed.includes(key)))
-  )
+function isSnapshot(value: unknown): value is Snapshot {
+  return v.is(snapshot, value)
 }
-export function timestamp(value: number) {
-  return Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER / 100
-}
-export function parse(data: string) {
-  try {
-    return JSON.parse(data)
-  } catch {
-    check(false, 503)
-  }
-}
-export function validate(state: Snapshot) {
-  check(
-    object(state, ['modified', 'collections']) &&
-      timestamp(state.modified) &&
-      object(state.collections),
-    503,
-  )
-  for (const [name, col] of Object.entries(state.collections)) {
-    check(
-      /^:[\w.-]{1,32}$/.test(name) &&
-        object(col, ['modified', 'items']) &&
-        timestamp(col.modified) &&
-        col.modified <= state.modified &&
-        object(col.items),
-      503,
-    )
-    for (const [key, row] of Object.entries(col.items)) {
-      check(
-        object(row, ['id', 'modified', 'payload', 'sortindex', 'expires']) &&
-          typeof row.id === 'string' &&
-          /^[ -~]{1,64}$/.test(row.id) &&
-          key === ':' + row.id &&
-          timestamp(row.modified) &&
-          row.modified <= col.modified &&
-          typeof row.payload === 'string' &&
-          Buffer.byteLength(row.payload) <= maxPayloadBytes &&
-          (row.sortindex === undefined ||
-            (Number.isInteger(row.sortindex) && Math.abs(row.sortindex) <= 999999999)) &&
-          (row.expires === undefined || timestamp(row.expires)),
-        503,
-      )
-    }
-  }
+
+export function validate(state: unknown) {
+  // Keep the original field order: chunk digests depend on the serialized bytes.
+  check(isSnapshot(state), 503)
   return state
 }

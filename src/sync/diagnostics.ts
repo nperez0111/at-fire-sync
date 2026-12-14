@@ -1,4 +1,5 @@
 import { log } from '../core/log.ts'
+import { keys } from '../core/keys.ts'
 import { markChecked } from '../oauth/checks.ts'
 import { now } from '../core/time.ts'
 import type { Context } from '../http/context.ts'
@@ -45,7 +46,7 @@ export function recordSuccess(
     req,
     res: { statusCode: status },
   } = c
-  const key = 'sync-status:' + user.did
+  const key = keys.syncStatus(user.did)
   if (status < 400 && status !== 202)
     bestEffort(() => {
       const time = now()
@@ -68,14 +69,14 @@ export function recordSuccess(
         ...summary(store.state, time),
       }
       db.transaction(() => {
-        if (transfer) db.set('activity:' + user.grant, time, 180 * 86400)
+        if (transfer) db.set(keys.activity(user.grant), time, 180 * 86400)
         db.set(key, update)
       })
     })
 }
 
 export function recordFailure({ db }: Context, did: string, status: number, error: unknown) {
-  const key = 'sync-status:' + did
+  const key = keys.syncStatus(did)
   if (status >= 500 || status === 413 || status === 403)
     bestEffort(() => {
       const reason =

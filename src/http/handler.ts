@@ -2,6 +2,7 @@ import { defineHandler, type H3Event } from 'nitro'
 import { getCookie } from 'h3'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
+import { keys } from '../core/keys.ts'
 import { pagePolicy } from './render.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
@@ -53,7 +54,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
         else if (sessionPolicy === 'background')
           background = checkBrowser(config, sid, url.pathname).catch(() => {})
       }
-      const did = sid ? db.get('browser:' + browser) : undefined
+      const did = sid ? db.get(keys.browser(browser)) : undefined
       advance('body')
       const res = new ProtocolReply()
       const body = await readBody(req, storage)

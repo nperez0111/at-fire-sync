@@ -7,7 +7,7 @@ export function publicPage(path: '/' | '/setup' | '/privacy', content: (origin: 
   let cached: { origin: string; html: string; gzip: Buffer } | undefined
   return ({ origin, req }: RequestContext) => {
     if (cached?.origin !== origin) {
-      const html = page(content(origin), path)
+      const html = page(content(origin), { origin, path })
       cached = { origin, html, gzip: gzipSync(html) }
     }
     const headers = new Headers({

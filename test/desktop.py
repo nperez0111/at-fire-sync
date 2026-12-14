@@ -170,14 +170,14 @@ def run_profile(recovery=None, space=None):
             if not recovery:
                 check_handle_picker(m)
                 chrome(m,"""await PlacesUtils.bookmarks.insert({
-                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-firefox-test",
+                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-fire-sync-test",
                   title:"AT Firefox integration bookmark"});
                   await PlacesUtils.history.insert({
-                    url:"https://example.org/at-firefox-history",
+                    url:"https://example.org/at-fire-sync-history",
                     visits:[{transition:PlacesUtils.history.TRANSITIONS.TYPED}]});
                   const login=Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
                   login.init("https://example.org","https://example.org",null,
-                    "at-firefox-login","at-firefox-password","username","password");
+                    "at-fire-sync-login","at-fire-sync-password","username","password");
                   await Services.logins.addLoginAsync(login);""")
             else:
                 chrome(m,"""await PlacesUtils.bookmarks.insert({
@@ -264,7 +264,7 @@ def run_profile(recovery=None, space=None):
                     time.sleep(.25)
                 else:raise RuntimeError("Pairing fallback did not render")
                 assert m.execute_script("return localStorage.getItem('at-fire-sync:recovery') !== 'invalid'")
-                m.navigate(origin+"/at-firefox-tab")
+                m.navigate(origin+"/at-fire-sync-tab")
             # Login starts a background sync. Waiting for its lock shouldn't
             # consume the manual sync attempts on a busy test host.
             deadline=time.monotonic()+120
@@ -276,15 +276,15 @@ def run_profile(recovery=None, space=None):
                   const {getFxAccountsSingleton}=ChromeUtils.importESModule("resource://gre/modules/FxAccounts.sys.mjs");
                   if (!(await getFxAccountsSingleton().getSignedInUser())?.verified) return {verified:false};
                   await Service.sync({why:"user"});
-                  const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-firefox-test"});
-                  const history=await PlacesUtils.history.fetch("https://example.org/at-firefox-history",{includeVisits:true});
+                  const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-fire-sync-test"});
+                  const history=await PlacesUtils.history.fetch("https://example.org/at-fire-sync-history",{includeVisits:true});
                   const logins=await Services.logins.getAllLogins();
                   const clients=await Service.engineManager.get("tabs").getAllClients();
                   return {bookmark:b?.title==="AT Firefox integration bookmark",
                           history:!!history?.visits.length,
                           loginSaved:logins.some(l=>l.origin==="https://example.org" &&
-                            l.username==="at-firefox-login" && l.password==="at-firefox-password"),
-                          remoteTab:clients.some(c=>c.tabs.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-firefox-tab")),
+                            l.username==="at-fire-sync-login" && l.password==="at-fire-sync-password"),
+                          remoteTab:clients.some(c=>c.tabs.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-fire-sync-tab")),
                           sync:Service.status?.sync,login:Service.status?.login};
                 """)
                 if result.get("locked"):continue
@@ -313,7 +313,7 @@ def run_profile(recovery=None, space=None):
                             const record=new CryptoWrapper("tabs",row.id);
                             record.deserialize(row);
                             const client=await record.decrypt(Service.collectionKeys.keyForCollection("tabs"));
-                            if(client.tabs?.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-firefox-tab"))return true;
+                            if(client.tabs?.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-fire-sync-tab"))return true;
                           }
                           return false;
                         """),"Original encrypted tab missing on new host"

@@ -1,14 +1,24 @@
-import { check } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, json, parse } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
-import { object, parse, timestamp, validate, type Snapshot } from './snapshot.ts'
+import { snapshotSchema, timestamp, validate, type Snapshot } from './snapshot.ts'
 
 export const profileBytes = 32 * 1024 * 1024
 export const manifestBytes = 64000
 const chunkBytes = 48000
-type Manifest = {
-  modified: number
-  collections: Record<string, { modified: number; chunks: string[] }>
-}
+const chunkContent = v.pipe(v.string(), v.nonEmpty(), v.maxLength((chunkBytes * 4) / 3))
+const manifestText = v.pipe(
+  v.string(),
+  v.check((data) => Buffer.byteLength(data) <= manifestBytes),
+)
+const chunkRef = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
+const manifestSchema = snapshotSchema(
+  v.strictObject({
+    modified: timestamp,
+    chunks: v.pipe(v.array(chunkRef), v.nonEmpty()),
+  }),
+)
+type Manifest = v.InferOutput<typeof manifestSchema>
 
 // Keep boundaries local to the edit: after 32 bytes this rolling hash has
 // forgotten the previous bytes. Cut on an anchor or at the PDS record limit.
@@ -55,7 +65,7 @@ export function encode(state: Snapshot, previous: Map<string, string>) {
     manifest.collections[name] = { modified, chunks }
   }
   const data = JSON.stringify(manifest)
-  check(Buffer.byteLength(data) <= manifestBytes, 413)
+  check(v.is(manifestText, data), 413)
   return { data, added, live, bytes }
 }
 
@@ -81,42 +91,22 @@ export async function restore(
   get: (ref: string) => Promise<any>,
   namespace?: string,
 ) {
-  check(
-    typeof data === 'string' && Buffer.byteLength(data) <= manifestBytes && hash(data) === digest,
-    503,
-  )
-  const index: Manifest = parse(data)
-  check(
-    object(index, ['modified', 'collections']) &&
-      timestamp(index.modified) &&
-      object(index.collections),
-    503,
-  )
-  const state: Snapshot = { modified: index.modified, collections: {} }
+  check(v.is(manifestText, data) && hash(data) === digest, 503)
+  const index = parse(v.pipe(json, manifestSchema), data, 503)
+  const collections: Record<string, unknown> = {}
   const refs = new Map<string, string>()
   const counts = new Map<string, number>()
   async function fetchChunk(ref: string) {
     const key = namespace + ref
     const hit = namespace && cache.get(key)
-    const content = hit || (await get(ref))?.content
-    check(typeof content === 'string' && content.length && content.length <= 64000, 503)
+    const content = parse(chunkContent, hit || (await get(ref))?.content, 503)
     const raw = Buffer.from(content, 'base64')
     check(hit || (hash(content) === ref.slice(0, 43) && raw.toString('base64') === content), 503)
     if (namespace) remember(key, content)
     return raw
   }
-  for (const [name, col] of Object.entries(index.collections)) {
-    check(
-      /^:[\w.-]{1,32}$/.test(name) &&
-        object(col, ['modified', 'chunks']) &&
-        timestamp(col.modified) &&
-        col.modified <= index.modified &&
-        Array.isArray(col.chunks) &&
-        col.chunks.length,
-      503,
-    )
+  for (const col of Object.values(index.collections)) {
     for (const ref of col.chunks) {
-      check(typeof ref === 'string' && /^[\w-]{43}-[\w-]{22}$/.test(ref), 503)
       const id = ref.slice(0, 43)
       check(!refs.has(id) || refs.get(id) === ref, 503)
       refs.set(id, ref)
@@ -154,10 +144,10 @@ export async function restore(
 
   for (const [name, col] of Object.entries(index.collections)) {
     const parts = col.chunks.map((ref) => chunks.get(ref)!)
-    state.collections[name] = {
+    collections[name] = {
       modified: col.modified,
-      items: parse(Buffer.concat(parts).toString()),
+      items: parse(json, Buffer.concat(parts).toString(), 503),
     }
   }
-  return { state: validate(state), refs, bytes }
+  return { state: validate({ modified: index.modified, collections }), refs, bytes }
 }

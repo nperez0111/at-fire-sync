@@ -1,6 +1,13 @@
+import * as v from 'valibot'
 import { check, Failure } from '../core/validation.ts'
 import type { Resource } from './resource.ts'
-import type { Snapshot, Item, SyncStore, Collection } from '../space/snapshot.ts'
+import {
+  recordId,
+  type Snapshot,
+  type Item,
+  type SyncStore,
+  type Collection,
+} from '../space/snapshot.ts'
 import { collectionInfo, listRecords } from './query.ts'
 import { output, index, parseRecords, applyUpdates } from './records.ts'
 import { prepareBatch } from './batch.ts'
@@ -56,11 +63,7 @@ export async function erase({ c, store, name, id, col, item, ids, visible, modif
   const q = c.url.searchParams
   check(
     q.size === 0 ||
-      (name &&
-        !id &&
-        q.size === 1 &&
-        ids &&
-        ids.every((key) => key.trim() && /^[ -~]{1,64}$/.test(key))),
+      (name && !id && q.size === 1 && ids && ids.every((key) => key.trim() && v.is(recordId, key))),
   )
   if (id) check(item, 404)
   const t = timestamp(store.state)
@@ -87,8 +90,7 @@ export async function write({
   try {
     input = parseRecords(c, id, name)
   } catch (error) {
-    if (!(error instanceof SyntaxError || (error instanceof Failure && error.status === 400)))
-      throw error
+    if (!(error instanceof Failure && error.status === 400)) throw error
     c.res.statusCode = 400
     return 8 // WEAVE_INVALID_WBO
   }
