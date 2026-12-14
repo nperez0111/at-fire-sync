@@ -6,6 +6,7 @@
 !pnpm-*.yaml
 !public/
 public/night-flight.png
+public/site.css
 !test/
 test/*
 !test/desktop*

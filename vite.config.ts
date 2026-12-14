@@ -67,6 +67,13 @@ export default defineConfig({
   fmt: {
     singleQuote: true,
     semi: false,
-    ignorePatterns: ['pnpm-lock.yaml', 'public/*.svg', 'src/ui/OFL.txt', '.output/**', '.nitro/**'],
+    ignorePatterns: [
+      'pnpm-lock.yaml',
+      'public/*.svg',
+      'public/allo-OFL.txt',
+      'public/site.css',
+      '.output/**',
+      '.nitro/**',
+    ],
   },
 })

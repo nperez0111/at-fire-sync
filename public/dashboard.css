@@ -103,9 +103,7 @@
   margin: 0;
 }
 .statistics dd {
-  font:
-    bold clamp(1.25rem, 2.6vw, 2rem) system-ui,
-    sans-serif;
+  font: bold clamp(1.25rem, 2.6vw, 2rem) var(--sans);
   color: var(--accent);
   letter-spacing: -0.05em;
 }

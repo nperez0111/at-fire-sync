@@ -113,6 +113,7 @@ const repository = async () => async (op: string, args: any) => {
         '/typeahead.css',
         '/setup.js',
         '/site.css',
+        '/allo-latin.woff2',
         '/setup.css',
         '/mark.svg',
         '/flight.svg',
@@ -126,7 +127,7 @@ const repository = async () => async (op: string, args: any) => {
             ? 'text/css'
             : url.pathname.endsWith('.svg')
               ? 'image/svg+xml'
-              : 'application/octet-stream',
+              : 'font/woff2',
       )
       if (url.pathname === '/signin.js' || url.pathname === '/verify.js') {
         // Simulate two PRF credentials. Prefer the newest one on the second profile.

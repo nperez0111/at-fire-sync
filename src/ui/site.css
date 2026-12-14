@@ -1,4 +1,12 @@
+@font-face {
+  font-family: Allo;
+  src: url('./allo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
+  --sans: Allo, 'Allo fallback', system-ui, sans-serif;
   color-scheme: dark;
   --ink: light-dark(#272741, #f6f7ff);
   --muted: light-dark(#515571, #c1c6d9);
@@ -14,9 +22,7 @@
   --error: light-dark(#983a20, #ffab90);
   color: var(--ink);
   background: var(--paper);
-  font:
-    17px/1.6 system-ui,
-    sans-serif;
+  font: 17px/1.6 var(--sans);
 }
 :root[data-theme='light'] {
   color-scheme: light;
@@ -88,9 +94,7 @@ a {
 }
 .brand {
   gap: 10px;
-  font:
-    750 21px/1 system-ui,
-    sans-serif;
+  font: 750 21px/1 var(--sans);
   letter-spacing: -0.7px;
   white-space: nowrap;
 }
@@ -111,7 +115,7 @@ a {
   border-radius: 100px;
   padding: 11px 22px;
   cursor: pointer;
-  font: 600 15px/1.4 system-ui;
+  font: 600 15px/1.4 var(--sans);
 }
 .pill span {
   font-size: 1.4em;
@@ -163,15 +167,13 @@ a {
   gap: 10px;
   text-transform: uppercase;
   letter-spacing: 0.13em;
-  font:
-    700 13px/1.4 system-ui,
-    sans-serif;
+  font: 700 13px/1.4 var(--sans);
   color: var(--accent);
 }
 h1,
 h2,
 h3 {
-  font-family: system-ui, sans-serif;
+  font-family: var(--sans);
   line-height: 1.08;
   letter-spacing: -0.05em;
 }
@@ -237,9 +239,7 @@ h3 {
   grid-template-columns: repeat(2, max-content);
   gap: 16px clamp(16px, 3vw, 42px);
   margin-top: 28px;
-  font:
-    650 17px/1.3 system-ui,
-    sans-serif;
+  font: 650 17px/1.3 var(--sans);
   letter-spacing: -0.03em;
 }
 .ribbon span {
@@ -271,9 +271,7 @@ h3 {
 }
 .steps b {
   display: inline-block;
-  font:
-    700 18px system-ui,
-    sans-serif;
+  font: 700 18px var(--sans);
   color: var(--accent);
   border-bottom: 3px solid #ff985c;
 }
@@ -299,9 +297,7 @@ h3 {
   justify-content: space-between;
   align-items: center;
   gap: 1em;
-  font:
-    700 21px/1.4 system-ui,
-    sans-serif;
+  font: 700 21px/1.4 var(--sans);
   letter-spacing: -0.03em;
   cursor: pointer;
 }
@@ -400,7 +396,7 @@ h3 {
   display: block;
   width: 100%;
   margin: 8px 0 18px;
-  font: 400 18px system-ui;
+  font: 400 18px var(--sans);
   padding: 15px;
   color: var(--ink);
   background: var(--field);

@@ -37,6 +37,13 @@ function Head({ account, path, dashboard }: { account: string; path: string; das
       <meta name="viewport" content="width=device-width,initial-scale=1" />
       <title>{label}</title>
       <meta name="color-scheme" content="dark light" />
+      <link
+        rel="preload"
+        href={asset('allo-latin.woff2')}
+        as="font"
+        type="font/woff2"
+        crossorigin="anonymous"
+      />
       <link rel="stylesheet" href={asset('site.css')} />
       {home ? (
         <link rel="preload" href={asset('flight.svg')} as="image" />

@@ -45,7 +45,7 @@ const text = (text, top, fontSize, color = '#f6f7ff', left = 74) => ({
     fontSize,
     color,
     letterSpacing: '-0.04em',
-    fontFamily: 'Space Grotesk',
+    fontFamily: 'Allo Variable',
     fontWeight: 700,
   },
 })
@@ -64,7 +64,7 @@ const png = await new Renderer().render(
   },
   {
     ...size,
-    fonts: [await readFile(new URL('./space.ttf', import.meta.url))],
+    fonts: [await readFile(new URL('./allo-social.ttf', import.meta.url))],
     images: [{ src: 'sky.svg', data: Buffer.from(sky) }],
   },
 )
