@@ -41,7 +41,7 @@ function Configure({ origin, platform }: GuideProps) {
             Click the pencil on the right to edit the setting.
             <GuideImage file="desktop-edit.svg" width={320} height={112} />
             <details>
-              <summary>See a plus sign instead of a pencil?</summary>
+              <summary>I see a plus sign instead of a pencil</summary>
               Choose <strong>String</strong> and click <strong>+</strong> to add the setting.
               <GuideImage file="desktop-add.svg" width={320} height={96} />
             </details>
@@ -114,23 +114,30 @@ function SignIn({ origin, platform }: GuideProps) {
           )}
           {platform === 'ios' && (
             <>
-              In Firefox Settings, tap <strong>Sign in</strong>, then{' '}
-              <strong>Use Email Instead</strong>.
+              In Firefox Settings, tap <strong>Sync and Save Data</strong>.
+              <GuideImage file="ios-signin.svg" width={360} height={90} />
             </>
           )}
           {platform === 'android' && (
             <>
               In Firefox, tap the <strong>three dots (⋮)</strong>, then <strong>Sign in</strong>.
-              <GuideImage file="android-menu.png" width={532} height={271} />
+              <GuideImage file="android-menu.webp" width={532} height={271} />
             </>
           )}
         </li>
-        {platform === 'android' && (
+        {platform === 'ios' && (
+          <li>
+            Below “Ready to Scan,” tap <strong>Use Email Instead</strong>. You’ll use your
+            Atmosphere handle, even though the button says “Email.”
+            <GuideImage file="ios-email.svg" width={360} height={122} />
+          </li>
+        )}
+        {platform !== 'configure' && (
           <li>
             Look for the fox in a helmet and <strong>AT Fire Sync</strong> above “Sign in to
             Firefox.” If Mozilla asks for your email, go back and{' '}
-            <a href="#android">check the account address</a> before signing in.
-            <GuideImage file="android-connect.png" width={532} height={347} />
+            <a href={'#' + platform}>check the account address</a> before signing in.
+            <GuideImage file="mobile-connect.webp" width={532} height={347} />
           </li>
         )}
         <SignInSteps origin={origin} />
@@ -176,71 +183,72 @@ function CheckSync({ platform }: Pick<GuideProps, 'platform'>) {
 }
 
 function Help({ platform }: Pick<GuideProps, 'platform'>) {
+  const signIn = platform === 'configure' ? '#signin' : `#${platform}-signin`
   return (
     <>
-      <h2 class="af-help">Troubleshooting</h2>
+      <h2 class="af-help">Need a hand?</h2>
       {platform !== 'configure' && (
         <details>
           <summary>
-            {platform === 'ios' ? 'Advanced Sync Settings' : 'Sync Debug'} is missing
+            I don’t see “{platform === 'ios' ? 'Advanced Sync Settings' : 'Sync Debug'}”
           </summary>
           <p>
             Make sure you’re signed out of Firefox.{' '}
             {platform === 'ios'
-              ? 'Tap the Firefox version row five times in Settings, then scroll back up.'
-              : 'Open About Firefox and tap the Firefox logo five times. Go back to Settings and scroll to the top. Repeat this after restarting Firefox if you need to see Sync Debug again.'}{' '}
-            If the option still doesn’t appear, try <a href="#configure">desktop setup</a>.
+              ? 'In Firefox Settings, scroll down to About. Tap the Firefox version number five times. Scroll back up and look below “Sync and Save Data.”'
+              : 'Open About Firefox and tap the Firefox logo five times. Go back to Settings and look below “Sign in.” If you restarted Firefox, repeat the five taps.'}{' '}
+            <a href={'#' + platform}>Show me where to tap</a>.
           </p>
         </details>
       )}
       <details>
-        <summary>Firefox opens Mozilla or doesn’t respond</summary>
+        <summary>Firefox is asking me to sign in to Mozilla</summary>
         <p>
-          Stop before signing in. Check the <a href={'#' + platform}>account address</a>.{' '}
-          {platform === 'ios' && 'Only Use Custom FxA Content Server should be on. '}
+          Go back without entering your email. Check the{' '}
+          <a href={'#' + platform}>account address</a>.{' '}
+          {platform === 'ios' &&
+            'In Advanced Sync Settings, turn on only “Use Custom FxA Content Server.” '}
           {platform === 'android' &&
             'In Sync Debug, the address goes only under Custom Mozilla account server, with no slash at the end. Leave Custom Sync server and Custom Push server empty. Keep “Use New React Mozilla Account page” unchecked. Tap Stop Firefox. '}
-          Restart Firefox and{' '}
-          <a href={platform === 'configure' ? '#signin' : `#${platform}-signin`}>
-            sign in from Firefox
-          </a>
-          . Opening the address in a tab won’t connect your account.
+          Close Firefox, open it again and <a href={signIn}>sign in from Firefox</a>.
         </p>
       </details>
       <details>
-        <summary>Bookmarks are missing</summary>
+        <summary>Nothing happens when I try to sign in</summary>
         <p>
-          Check that you used the same Atmosphere account and recovery key on both devices and
-          granted Spaces access. If the session expired, sign in again. Confirm your AT provider
-          supports personal Spaces. Enable bookmarks in Sync settings and try Sync Now on both
-          devices.
-          {platform === 'configure' && (
-            <>
-              {' '}
-              Check <code>about:sync-log</code> for errors.
-            </>
-          )}
+          Opening the website in a tab won’t connect Firefox. Close Firefox, open it again, then{' '}
+          <a href={signIn}>start from Firefox’s sign-in button</a>.
+        </p>
+      </details>
+      <details>
+        <summary>I don’t see my bookmarks on my other device</summary>
+        <p>
+          Check that both devices show the same account. On each device, open Firefox’s Sync
+          settings, turn on <strong>Bookmarks</strong> and choose <strong>Sync Now</strong>. If
+          Firefox asks you to sign in again, use the same account and recovery key as before.
         </p>
       </details>
       {platform === 'ios' && (
         <details>
-          <summary>Restore Firefox defaults</summary>
+          <summary>How do I switch back to Mozilla?</summary>
           <p>
-            Sign out in Firefox Settings. Open Advanced Sync Settings again, clear the custom URI
-            and turn off Use Custom FxA Content Server. Leave all four switches off. Return to
-            Settings and restart Firefox. This doesn’t erase your Space or revoke access at your AT
-            provider.
+            Sign out in Firefox Settings. Open Advanced Sync Settings again, delete the address you
+            pasted and turn off “Use Custom FxA Content Server.” Leave all four switches off. Close
+            Firefox and open it again. Your saved data stays in your Space.
           </p>
         </details>
       )}
       <details>
-        <summary>I lost my recovery key</summary>
+        <summary>I can’t find my recovery key</summary>
         <p>
-          Use a passkey in <a href="/settings">Settings</a> → Passkeys &amp; recovery to view your
-          key. Otherwise check your password manager and backups. Keep working profiles intact and
-          back up their local data. A new key cannot decrypt old data. If you need to start over,{' '}
-          <a href="/signin">sign in</a> and choose “Forgot your recovery key?”. Reset permanently
-          deletes synced data and disconnects all devices on this server.
+          Check your password manager and any backup you saved. If you set up a passkey, use it to
+          view your key in <a href="/settings/recovery">Passkeys &amp; recovery</a>.
+        </p>
+        <p>
+          Keep any device that still works signed in and back up its data. A new key can’t unlock
+          your old data. If you need to start over, <a href="/signin">sign in</a> and choose “Forgot
+          your recovery key?”. Reset permanently deletes synced data and disconnects all devices on
+          this server.
         </p>
       </details>
     </>

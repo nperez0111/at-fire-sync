@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="122" viewBox="0 0 360 122" role="img" aria-labelledby="title desc">
+  <title id="title">Tap Use Email Instead</title>
+  <desc id="desc">Select the lower button, beneath Ready to Scan, to open the sign-in page.</desc>
+  <rect width="360" height="122" rx="18" fill="#f2f2f7"/>
+  <rect x="13" y="13" width="334" height="44" rx="10" fill="#0060df"/>
+  <rect x="13" y="65" width="334" height="44" rx="10" fill="#fff3e9" stroke="#e46722" stroke-width="2.5"/>
+  <g transform="translate(101 25)" stroke="#fff" stroke-width="2" stroke-linejoin="round" fill="none">
+    <path d="M1 1h6v6H1zM13 1h6v6h-6zM1 13h6v6H1z"/>
+    <path d="M12 11v4h4v4m0-7h4m-9 6h2m6-3v3"/>
+  </g>
+  <g font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="middle">
+    <text x="197" y="40.5" fill="#fff">Ready to Scan</text>
+    <text x="180" y="92.5" fill="#171721">Use Email Instead</text>
+  </g>
+</svg>

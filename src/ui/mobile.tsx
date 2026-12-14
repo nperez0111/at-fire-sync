@@ -43,22 +43,22 @@ export function AndroidSetup({ origin }: SetupProps) {
       <li>
         In Firefox, tap the <strong>three dots (⋮)</strong>, then <strong>Settings</strong>. Scroll
         down to the bottom and tap <strong>About Firefox</strong>.
-        <GuideImage file="android-about.png" width={532} height={235} />
+        <GuideImage file="android-about.webp" width={532} height={235} />
       </li>
       <li>
         Tap the big Firefox logo <strong>five times</strong>. Look for a short message that says
         “Debug menu enabled.” This reveals a hidden setting.
-        <GuideImage file="android-logo.png" width={532} height={278} />
+        <GuideImage file="android-logo.webp" width={532} height={278} />
       </li>
       <li>
         Go back one screen to <strong>Settings</strong>. Scroll to the top and tap{' '}
         <strong>Sync Debug</strong> just below Sign in.
-        <GuideImage file="android-debug.png" width={532} height={344} />
+        <GuideImage file="android-debug.webp" width={532} height={344} />
       </li>
       <li>
         Tap <strong>Custom Mozilla account server</strong>. Even though it says “Mozilla,” this is
         where you tell Firefox to use AT Fire Sync. Leave the other two addresses empty.
-        <GuideImage file="android-account.png" width={532} height={321} />
+        <GuideImage file="android-account.webp" width={532} height={321} />
       </li>
       <li>
         Clear any text in the box. Touch and hold inside the box, tap <strong>Paste</strong>, then
@@ -69,7 +69,7 @@ export function AndroidSetup({ origin }: SetupProps) {
         Tap <strong>Stop Firefox</strong>, which now appears below Custom Push server. Firefox will
         close. That’s expected. Tap the Firefox icon on your phone or tablet to open it again. The
         new setting now takes effect.
-        <GuideImage file="android-stop.png" width={532} height={302} />
+        <GuideImage file="android-stop.webp" width={532} height={302} />
       </li>
     </ol>
   )
