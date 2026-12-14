@@ -7,7 +7,11 @@ export class Store {
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec(
-      'PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT, expires INTEGER); CREATE INDEX IF NOT EXISTS expiry ON kv(expires)',
+      `PRAGMA busy_timeout=5000;
+       PRAGMA journal_mode=WAL;
+       PRAGMA synchronous=FULL;
+       CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT, expires INTEGER);
+       CREATE INDEX IF NOT EXISTS expiry ON kv(expires)`,
     )
   }
   get(k: string) {

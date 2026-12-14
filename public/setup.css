@@ -339,7 +339,7 @@
 #qr-image {
   border-radius: 12px;
 }
-#qr-screen [role="timer"] {
+#qr-screen [role='timer'] {
   display: inline-block;
   width: 4ch;
   text-align: center;

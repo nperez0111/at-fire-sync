@@ -42,7 +42,9 @@ export async function withSpace(
     if (c.timings) c.timings.snapshot = performance.now() - opening
     const result = await run(store)
     status = res.statusCode
+    const saving = performance.now()
     recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
+    if (c.timings) c.timings.diagnostics = performance.now() - saving
     return result
   } catch (error) {
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
@@ -52,6 +54,8 @@ export async function withSpace(
     log({
       event: 'space',
       operation: req.method === 'GET' ? 'read' : 'write',
+      auth_ms: Math.round(c.timings?.auth ?? 0),
+      diagnostics_ms: Math.round(c.timings?.diagnostics ?? 0),
       queue_ms: Math.round(c.timings?.queue ?? 0),
       restore_ms: Math.round(c.timings?.restore ?? 0),
       snapshot_ms: Math.round(c.timings?.snapshot ?? 0),

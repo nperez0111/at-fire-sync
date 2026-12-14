@@ -59,14 +59,17 @@ export function recordSuccess(
         (req.method === 'PUT' ||
           req.method === 'POST' ||
           (req.method === 'GET' && !!result && (!Array.isArray(result) || result.length > 0)))
-      if (transfer) db.set('activity:' + user.grant, time, 180 * 86400)
       const unresolved = previous?.error && !transfer && req.method === 'GET'
-      db.set(key, {
+      const update = {
         lastSuccess: unresolved ? previous.lastSuccess : time,
         error: unresolved ? previous.error : undefined,
         lastFailure: previous?.lastFailure,
         usage: store.usage,
         ...summary(store.state, time),
+      }
+      db.transaction(() => {
+        if (transfer) db.set('activity:' + user.grant, time, 180 * 86400)
+        db.set(key, update)
       })
     })
 }

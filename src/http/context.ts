@@ -5,7 +5,18 @@ import type { Service } from '../app/service.ts'
 import type { ProtocolReply } from './protocol.ts'
 export type Context = {
   timings?: Partial<
-    Record<'restore' | 'data' | 'render' | 'space' | 'queue' | 'snapshot' | 'publish', number>
+    Record<
+      | 'restore'
+      | 'data'
+      | 'render'
+      | 'space'
+      | 'queue'
+      | 'snapshot'
+      | 'publish'
+      | 'auth'
+      | 'diagnostics',
+      number
+    >
   >
   req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>
   res: Reply

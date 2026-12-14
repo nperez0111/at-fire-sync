@@ -28,9 +28,11 @@ async function execute(c: RequestContext, event: H3Event, run: (resource: Resour
   const { req, origin, db, body, res } = c
   const { uid, params } = storageTarget(c, event)
   const verify = (id: string) => credential(db, origin, uid, id)
+  const started = performance.now()
   const id = hawk(req, origin, body, db, (id) => verify(id).key)
   const user = verify(id)
   const queued = performance.now()
+  if (c.timings) c.timings.auth = queued - started
   return locked('sync:' + user.did, async () => {
     if (c.timings) c.timings.queue = performance.now() - queued
     check(verify(id).key === user.key, 401)
