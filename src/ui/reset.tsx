@@ -3,7 +3,7 @@ export function resetPage(did: string, csrf: string, confirm: boolean, pending: 
     <section class="sheet">
       <h1>{confirm ? 'Permanently delete Firefox Sync data?' : 'Forgot your recovery key?'}</h1>
       <p>
-        AT account: <code>{did}</code>
+        Atmosphere account: <code>{did}</code>
       </p>
       {pending && (
         <p role="alert">
@@ -36,7 +36,9 @@ export function resetPage(did: string, csrf: string, confirm: boolean, pending: 
           </>
         ) : (
           <>
-            <p>Sign in again with this AT account. You’ll confirm deletion in the next step.</p>
+            <p>
+              Sign in again with this Atmosphere account. You’ll confirm deletion in the next step.
+            </p>
             <button class="pill primary">Sign in again to reset Sync</button>
           </>
         )}

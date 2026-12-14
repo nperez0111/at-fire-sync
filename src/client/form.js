@@ -43,7 +43,9 @@ export async function post(path, data) {
       'Couldn’t update passkeys. Check for duplicate names or credentials and reload to see the latest list.',
     )
   if (r.status === 409)
-    throw Error('Recovery key does not match. Paste the original key saved for this AT account.')
+    throw Error(
+      'Recovery key does not match. Paste the original key saved for this Atmosphere account.',
+    )
   if (r.status === 401 || r.status === 403)
     throw Error(
       'Sign-in expired. Save your recovery key, then sign in again from Firefox Settings → Sync.',
@@ -52,7 +54,7 @@ export async function post(path, data) {
     throw Error(
       r.status >= 500
         ? 'Service unavailable. Try again shortly.'
-        : 'Check that you granted access to your Firefox Space when signing in with your AT account.',
+        : 'Check that you granted access to your Firefox Space when signing in with your Atmosphere account.',
     )
   return r.json()
 }

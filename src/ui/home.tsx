@@ -25,10 +25,9 @@ function FAQ() {
         <details>
           <summary>Do I need a Mozilla account?</summary>
           <p>
-            No. You sign in with an AT Protocol handle, such as your Bluesky handle. Your personal
-            data server (PDS) must support{' '}
-            <a href="https://atproto.com/guides/spaces">AT Protocol Spaces</a>. Support is still
-            rolling out.
+            No. Sign in with your Bluesky or other Atmosphere account. Your personal data server
+            (PDS) must support <a href="https://atproto.com/guides/spaces">AT Protocol Spaces</a>.
+            Support is still rolling out.
           </p>
         </details>
         <details>
@@ -75,7 +74,7 @@ function FAQ() {
         <details>
           <summary>Does this work on mobile?</summary>
           <p>
-            Use the same AT handle and unlock with a passkey or recovery key. See the{' '}
+            Use the same Atmosphere account and unlock with a passkey or recovery key. See the{' '}
             <a href="/setup#ios">iPhone and iPad guide</a> or the{' '}
             <a href="/setup#android">Android guide</a>.
           </p>
@@ -93,7 +92,7 @@ function HowItWorks() {
     ],
     [
       'Sign in once',
-      'Enter your AT handle in Firefox and approve access to your Firefox Space. We’ll set it up automatically.',
+      'Sign in with your Atmosphere account and approve access to your Firefox Space. We’ll set it up automatically.',
     ],
     [
       'Unlock Sync',

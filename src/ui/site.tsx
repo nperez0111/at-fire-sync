@@ -165,16 +165,16 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', mobi
       <h1>{qr ? 'Pair a mobile device' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
       <p>
         {qr
-          ? 'Sign in with the same handle you use for Sync. Then unlock with your passkey or recovery key.'
+          ? 'Sign in with the same Atmosphere account you use for Sync. Then unlock with your passkey or recovery key.'
           : target
-            ? 'Sign in with your AT handle to manage your Firefox devices. You won’t need your Sync recovery key.'
-            : 'Your provider will ask you to sign in and approve access to your Firefox Space. We’ll create it if needed.'}
+            ? 'Sign in with your Bluesky or other Atmosphere account to manage your Firefox devices. You won’t need your Sync recovery key.'
+            : 'Sign in with your Bluesky or other Atmosphere account. Your provider will ask you to approve access to your Firefox Space.'}
       </p>
       <link rel="stylesheet" href="/typeahead.css" />
       <script type="module" src="/typeahead.js"></script>
       <form action="/login" method="post">
-        <label for="handle">AT Protocol handle</label>
-        <actor-typeahead host="https://typeahead.waow.tech" rows="4">
+        <label for="handle">Handle or username</label>
+        <actor-typeahead host="https://public.api.bsky.app" rows="4">
           <input
             name="handle"
             required
@@ -204,9 +204,9 @@ export const privacy = String(
     <h1>Privacy</h1>
     <h2>Handle suggestions</h2>
     <p>
-      As you type in the handle field, your browser sends search text to typeahead.waow.tech and
-      requests profile pictures from cdn.bsky.app. You can enter a full handle even if suggestions
-      are unavailable.
+      As you type in the handle field, your browser sends search text to Bluesky’s public search
+      service (public.api.bsky.app) and requests profile pictures from cdn.bsky.app. You can enter a
+      full handle even if suggestions are unavailable.
     </p>
     <h2>Identity</h2>
     <p>
@@ -259,8 +259,8 @@ export const privacy = String(
     </p>
     <p>
       You can also erase Firefox Sync snapshots and passkey backups from your personal Space.
-      They’re kept by default. Your AT account and local Firefox data aren’t deleted. Contact your
-      server operator about backups or if you can’t sign in.
+      They’re kept by default. Your Atmosphere account and local Firefox data aren’t deleted.
+      Contact your server operator about backups or if you can’t sign in.
     </p>
     <p>No third-party analytics or remote fonts are used.</p>
   </section>,

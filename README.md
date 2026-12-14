@@ -1,4 +1,4 @@
-# Sync Firefox with your AT Protocol account
+# Sync Firefox with your Atmosphere account
 
 **AT Fire Sync** keeps your bookmarks, open tabs, history and saved passwords in sync across your computers and phones. It uses Firefox’s built-in Sync and stores your data in your own [AT Protocol Space](https://atproto.com/guides/spaces). No Mozilla account or extension required.
 
@@ -16,12 +16,12 @@ Open a recipe on your laptop and pull it up on your phone in the kitchen. Save a
 
 ## Connect your first device
 
-You’ll need an AT account whose server supports personal [Spaces](https://atproto.com/guides/spaces). Choose your device for a step-by-step walkthrough:
+Use your Bluesky or other Atmosphere account. Its server must support personal [Spaces](https://atproto.com/guides/spaces). Choose your device for a step-by-step walkthrough:
 
 **[Desktop](https://at-fire-sync.nickthesick.com/setup#configure)** &nbsp; · &nbsp; **[iPhone & iPad](https://at-fire-sync.nickthesick.com/setup#ios)** &nbsp; · &nbsp; **[Android](https://at-fire-sync.nickthesick.com/setup#android)**
 
 1. **Point Firefox at AT Fire Sync.** If you’re switching from Mozilla Sync, sync one last time, then sign out and keep your local data.
-2. **Sign in from Firefox Settings.** Enter your AT handle and approve access to your Space.
+2. **Sign in from Firefox Settings.** Enter your handle and approve access to your Space.
 3. **Save your recovery key** in your password manager. You’ll use the same key on your other devices.
 
 Adding a phone? Follow its setup guide first, then [open a QR code on your computer](https://at-fire-sync.nickthesick.com/pair) and scan it from Firefox on your phone.
@@ -54,7 +54,7 @@ Firefox encrypts your bookmarks, passwords, history and tabs before they leave y
 
 ### What if I lose my key?
 
-Your AT account gets you into your Space, but it can’t decrypt your Firefox data by itself. You can [add a passkey](https://at-fire-sync.nickthesick.com/settings/recovery) to unlock a saved copy of the key. Keep the original somewhere safe, too. If you lose both, [resetting Sync](docs/guide.md#lost-your-recovery-key) erases the synced copy but leaves data on your devices.
+Your Atmosphere account gets you into your Space, but it can’t decrypt your Firefox data by itself. You can [add a passkey](https://at-fire-sync.nickthesick.com/settings/recovery) to unlock a saved copy of the key. Keep the original somewhere safe, too. If you lose both, [resetting Sync](docs/guide.md#lost-your-recovery-key) erases the synced copy but leaves data on your devices.
 
 ## Run your own server
 

@@ -83,7 +83,9 @@ if (host === '127.0.0.1') {
         let attempts = 0
         window.fetch = async (input) => {
           const url = new URL(input)
-          if (url.origin !== 'https://typeahead.waow.tech' || url.searchParams.get('q') !== 'alice')
+          if (url.origin !== 'https://public.api.bsky.app' ||
+              url.pathname !== '/xrpc/app.bsky.actor.searchActorsTypeahead' ||
+              url.searchParams.get('q') !== 'alice')
             return new Response(null, {status:503})
           if (!attempts++) return new Response(null, {status:503})
           return Response.json({actors:[{handle:"alice.example.org",did:"${did}"}]})

@@ -14,7 +14,7 @@ export function connectAccount(
           Sync in your password manager, or download a copy.
         </p>
       )}
-      <label for="username">AT account</label>
+      <label for="username">Atmosphere account</label>
       <input id="username" name="username" autocomplete="username" value={username} readonly />
       <label for="recovery">Sync recovery key</label>
       <input

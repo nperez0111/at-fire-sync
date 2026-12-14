@@ -18,21 +18,18 @@ export default defineConfig({
     ? []
     : [
         {
-          // Upstream exposes the host, but hardcodes the Bluesky method and fetch options.
-          name: 'waow-typeahead',
+          // Keep the picker's native Bluesky query, adding timeout and retry feedback.
+          name: 'typeahead-feedback',
           enforce: 'pre',
           transform(code, id) {
             if (!id.endsWith(`/${typeahead}/dist/index.js`)) return
-            const method = 'xrpc/app.bsky.actor.searchActorsTypeahead'
             const request = 'fetch(url, { signal })'
-            if (!code.includes(method) || !code.includes(request)) {
-              this.error('Review the Waow integration after updating actor-typeahead')
+            if (!code.includes(request)) {
+              this.error('Review search feedback after updating actor-typeahead')
             }
             return (
               `import { searchHandles } from '/src/client/search.js';\n` +
-              code
-                .replace(method, 'xrpc/tech.waow.typeahead.searchActors')
-                .replace(request, 'searchHandles(url, signal)')
+              code.replace(request, 'searchHandles(url, signal)')
             )
           },
         },

@@ -9,7 +9,7 @@ export function html(res: Reply, content: string, kind: PageKind = 'standard') {
   if (kind === 'picker') {
     res.setHeader(
       'content-security-policy',
-      `${pagePolicy}; connect-src 'self' https://typeahead.waow.tech; img-src 'self' https://cdn.bsky.app`,
+      `${pagePolicy}; connect-src 'self' https://public.api.bsky.app; img-src 'self' https://cdn.bsky.app`,
     )
   } else if (kind === 'key') {
     res.setHeader('content-security-policy', `${pagePolicy}; form-action 'none'`)

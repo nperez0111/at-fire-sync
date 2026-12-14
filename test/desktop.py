@@ -49,7 +49,7 @@ def check_handle_picker(m):
     check_setup(m)
     m.navigate(origin+"/test-picker")
     field=m.find_element("css selector","input[name=handle]")
-    field.send_keys("alice")
+    field.send_keys("@alice")
     for _ in range(50):
         if m.execute_script("return !!document.querySelector('[role=option]')"):break
         time.sleep(.1)

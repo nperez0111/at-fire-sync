@@ -77,7 +77,7 @@ test('browser renewal and page capabilities are independent', async () => {
     assert.equal(response.status, 200, path)
     assert.equal(response.headers.has('set-cookie'), renew, path)
     const policy = response.headers.get('content-security-policy')!
-    assert.equal(policy.includes('typeahead.waow.tech'), capability === 'picker', path)
+    assert.equal(policy.includes('public.api.bsky.app'), capability === 'picker', path)
     assert.equal(policy.includes("form-action 'none'"), capability === 'key', path)
   }
 })

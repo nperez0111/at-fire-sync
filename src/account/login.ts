@@ -69,7 +69,7 @@ export async function callback(ctx: RequestContext, event: H3Event) {
 function preflightError(flow: 'mobile' | 'pair' | 'signin', denied: boolean) {
   const message = denied
     ? 'Sign in again and allow AT Fire Sync to create and access your Firefox Space.'
-    : 'Check that your AT account provider supports Spaces and try again later.'
+    : 'Check that your provider supports Spaces and try again later.'
   const retry =
     flow === 'mobile' ? 'Restart sign-in from Firefox.' : `<a href="/${flow}">Try again</a>`
   return render(

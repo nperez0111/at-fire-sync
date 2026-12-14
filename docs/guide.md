@@ -1,6 +1,6 @@
 # Connect Firefox to AT Fire Sync
 
-You need an AT account whose PDS supports personal Spaces. Use the hosted
+You need an Atmosphere account whose PDS supports personal Spaces. Use the hosted
 server below or substitute your own HTTPS origin, without a trailing slash:
 
 ```text
@@ -18,14 +18,14 @@ https://at-fire-sync.nickthesick.com
      **Custom Account Content Server URI**. Leave the other three switches off.
    - **Android:** Enable [Sync Debug](https://at-fire-sync.nickthesick.com/setup#android), set the custom Mozilla account server, then stop and reopen Firefox.
 2. **Start sign-in from Firefox Settings.** On iOS, choose **Use Email Instead**.
-   Check that the page opens on your server, enter your AT handle and approve
+   Check that the page opens on your server, enter your handle and approve
    access to your Space. Opening the website in a tab won’t connect a profile.
 3. **Save your recovery key.** Your browser generates it automatically. Save
-   your AT handle as the username and the key as the password for this site.
+   your handle as the username and the key as the password for this site.
    If your manager doesn’t offer to save it, copy it manually or download it
    and keep the file private. Confirm you saved it to connect Firefox.
-   On subsequent devices, use the same server, AT account and passkey or saved key.
-   **Signing back in to your AT account cannot recover a lost Sync key.**
+   On subsequent devices, use the same server, Atmosphere account and passkey or saved key.
+   **Signing back in to your Atmosphere account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark
    on one and select **Sync Now** on both. Look for it on the second device.
    If it’s missing, keep the working profile intact and check `about:sync-log`
@@ -63,7 +63,7 @@ in your password manager. A vault entry alone doesn’t confirm a Sync backup.
 
 Check backups and save local copies first. Stop any other server using this
 Firefox Space. From Firefox sign-in or account settings, choose **Forgot your
-recovery key?**, sign in again with the same AT account, then type `DELETE`
+recovery key?**, sign in again with the same Atmosphere account, then type `DELETE`
 to confirm. This permanently deletes the Firefox Sync snapshot collection’s
 records and disconnects every device and browser session on this server.
 It does not erase local copies or other AT collections.
@@ -95,8 +95,8 @@ recovery key. A compromised server could change that page to capture the key,
 even though Firefox encrypts sensitive records before uploading them.
 Check the origin before entering a key or approving a pairing request.
 
-Your AT account authorizes access to stored records. It doesn’t supply the
-key to read encrypted content. Someone with access to your AT account could
+Your Atmosphere account authorizes access to stored records. It doesn’t supply the
+key to read encrypted content. Someone with access to your Atmosphere account could
 still authorize a destructive reset. Protect the account and keep a separate
 backup of your Firefox data. A recovery key can’t restore deleted records.
 
@@ -109,7 +109,7 @@ on your server to block future Sync requests. This can’t erase earlier downloa
 - **Identity:** AT OAuth verifies your account. The server links your stable
   account identifier (DID) to a key fingerprint, so changing your handle doesn’t
   create a new Sync account. Handle suggestions send typed prefixes to
-  [WAOW](https://typeahead.waow.tech/llms.txt) and load avatars from `cdn.bsky.app`.
+  Bluesky’s `public.api.bsky.app` and load avatars from `cdn.bsky.app`.
   You can submit a full handle even when suggestions are unavailable.
 - **Keys:** The sign-in page generates or reads the recovery key in your browser
   and encrypts the Sync key for Firefox’s temporary public key. The personal

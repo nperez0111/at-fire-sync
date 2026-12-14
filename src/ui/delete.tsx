@@ -15,7 +15,9 @@ export function deletePage(did: string, csrf: string, pending: boolean, erase?: 
         This permanently removes your settings, sign-in permissions and device history from this
         server. All browsers and Firefox devices will be signed out of AT Fire Sync.
       </p>
-      <p>Your AT account, other AT collections and local copies on your devices are kept.</p>
+      <p>
+        Your Atmosphere account, other AT collections and local copies on your devices are kept.
+      </p>
       <form method="post" action={confirming ? '/settings/delete' : '/settings/delete/login'}>
         <input type="hidden" name="csrf" value={csrf} />
         <div class="space-choice">
@@ -61,7 +63,8 @@ export function deletePage(did: string, csrf: string, pending: boolean, erase?: 
         ) : (
           <>
             <p>
-              Sign in again with the same AT account. You’ll review your choice before deleting.
+              Sign in again with the same Atmosphere account. You’ll review your choice before
+              deleting.
             </p>
             <button class="pill primary">Sign in again to continue</button>
             <a href="/settings">Cancel</a>
@@ -76,7 +79,9 @@ export function deletedPage(erased: boolean) {
   return String(
     <section class="sheet">
       <h1>AT Fire Sync account deleted</h1>
-      <p>All devices are disconnected. Your AT account and local Firefox data are unchanged.</p>
+      <p>
+        All devices are disconnected. Your Atmosphere account and local Firefox data are unchanged.
+      </p>
       <p>
         {erased
           ? 'Your Firefox Sync snapshots and passkey backups were erased from your AT Space.'

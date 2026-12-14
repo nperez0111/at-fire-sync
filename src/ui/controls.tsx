@@ -37,8 +37,8 @@ export function SignInSteps({ origin }: SetupProps) {
   return (
     <>
       <li>
-        Check that the page opens at <strong>{origin}</strong> before you enter your AT handle. Sign
-        in and approve the Spaces permissions for your private Firefox Space.
+        Check that the page opens at <strong>{origin}</strong>. Sign in with your Bluesky or other
+        Atmosphere account and approve access to your private Firefox Space.
       </li>
       <li>
         Unlock Sync:
@@ -48,8 +48,8 @@ export function SignInSteps({ origin }: SetupProps) {
             confirm you’ve saved it.
           </li>
           <li>
-            <strong>Another device?</strong> Use the same AT account and unlock Sync with your
-            passkey or saved recovery key.
+            <strong>Another device?</strong> Use the same Atmosphere account and unlock Sync with
+            your passkey or saved recovery key.
           </li>
         </ul>
       </li>

@@ -13,7 +13,10 @@ type GuideProps = SetupProps & { platform: 'configure' | 'ios' | 'android' }
 function Configure({ origin, platform }: GuideProps) {
   return (
     <>
-      <p>You’ll need an AT account that supports personal Spaces. Start with Firefox signed out.</p>
+      <p>
+        You’ll need an Atmosphere account that supports personal Spaces. Start with Firefox signed
+        out.
+      </p>
       <p class="af-note">
         <strong>Already signed in to Mozilla?</strong> Sync now, then sign out in Firefox. Keep your
         bookmarks and passwords on this device. Leave any option to delete local data unchecked.
@@ -62,7 +65,7 @@ function AdditionalDevice({ origin }: SetupProps) {
           <a href="/pair" {...newTab}>
             {origin}/pair
           </a>
-          . If prompted, sign in with the same AT account and unlock Sync.
+          . If prompted, sign in with the same Atmosphere account and unlock Sync.
         </li>
         <li>
           Scan the code in Firefox. Approve on the computer only if both numbers match, then finish
@@ -185,9 +188,10 @@ function Help({ platform }: Pick<GuideProps, 'platform'>) {
       <details>
         <summary>Bookmarks are missing</summary>
         <p>
-          Check that you used the same AT account and recovery key on both devices and granted
-          Spaces access. If the session expired, sign in again. Confirm your AT provider supports
-          personal Spaces. Enable bookmarks in Sync settings and try Sync Now on both devices.
+          Check that you used the same Atmosphere account and recovery key on both devices and
+          granted Spaces access. If the session expired, sign in again. Confirm your AT provider
+          supports personal Spaces. Enable bookmarks in Sync settings and try Sync Now on both
+          devices.
           {platform === 'configure' && (
             <>
               {' '}

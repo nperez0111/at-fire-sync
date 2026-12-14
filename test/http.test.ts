@@ -60,7 +60,7 @@ test('confidential AT client exposes only its public signing key and keeps Firef
     expect(keys.keys[0]).not.toHaveProperty('d')
     expect(await json('/v1/jwks')).toEqual({ keys: [] })
     const signin = await app.request('/signin')
-    expect(signin.headers.get('content-security-policy')).toContain('typeahead.waow.tech')
+    expect(signin.headers.get('content-security-policy')).toContain('public.api.bsky.app')
     expect((await app.request('/login', { method: 'POST', body: 'handle=a.example' })).status).toBe(
       403,
     )
