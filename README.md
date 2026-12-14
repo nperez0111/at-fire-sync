@@ -237,3 +237,8 @@ See [System architecture](docs/architecture.md) for workflow ownership, credenti
 | `src/sync/`                  | SyncStorage 1.5 authentication, operations, batches and diagnostics           |
 | `src/space/`                 | Personal Space policy, generation checks and snapshot publication             |
 | `src/ui/`, `src/client/`     | Hono JSX pages, JSX DOM pairing controls, browser keys and Firefox WebChannel |
+
+## License
+
+AT Fire Sync is licensed under the [Mozilla Public License 2.0](LICENSE).
+The bundled Allo font is distributed under the [SIL Open Font License 1.1](public/allo-OFL.txt).

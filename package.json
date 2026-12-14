@@ -1,6 +1,7 @@
 {
   "name": "at-firefox",
   "private": true,
+  "license": "MPL-2.0",
   "type": "module",
   "scripts": {
     "build": "node src/ui/fonts.mjs && node src/ui/social.mjs && vp build",
