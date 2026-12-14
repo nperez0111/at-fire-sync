@@ -39,7 +39,11 @@ test('public navigation starts the session check without waiting or consuming da
     await new Promise((resolve) => setImmediate(resolve))
     expect(db.get('checked:' + did)).toBe(true)
     const dashboard = await app.request('/settings', { headers })
-    expect(dashboard.headers.get('server-timing')).toContain('dashboard;dur=')
+    const timing = dashboard.headers.get('server-timing')!
+    for (const name of ['session', 'dashboard', 'data', 'render', 'total']) {
+      expect(timing).toContain(name + ';dur=')
+    }
+    expect(timing).not.toContain('restore;')
     expect(await dashboard.text()).toContain('Synced data')
     expect(restores).toBe(1)
   } finally {
@@ -73,9 +77,30 @@ test('parallel browsers wait for the same revocation check before renewing or re
     check.release()
     for (const response of await Promise.all(requests)) {
       expect(response.headers.has('set-cookie')).toBe(false)
+      expect(response.headers.get('server-timing')).toContain('restore;dur=')
       expect(await response.text()).toContain('action="/login"')
     }
     expect(db.get('checked:' + did)).toBeUndefined()
+  } finally {
+    db.db.close()
+  }
+})
+
+test('public pages, redirects and rejected storage requests expose only named timing metrics', async () => {
+  const db = new Store(':memory:')
+  try {
+    const app = testApp(db, origin)
+    for (const [path, status] of [
+      ['/setup', 200],
+      ['/connect_another_device', 303],
+      ['/1.5/123/storage/foo/secret', 401],
+    ] as const) {
+      const response = await app.request(path)
+      expect(response.status).toBe(status)
+      const timing = response.headers.get('server-timing')!
+      expect(timing).toMatch(/^(?:[a-z]+;dur=\d+\.\d{2}, )+total;dur=\d+\.\d{2}$/)
+      expect(timing).toContain(status === 401 ? 'error;dur=' : 'handler;dur=')
+    }
   } finally {
     db.db.close()
   }

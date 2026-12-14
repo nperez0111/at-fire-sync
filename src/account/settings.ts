@@ -10,6 +10,7 @@ export { displayName, syncUsername } from './handle.ts'
 export function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
   if (!did) return render(login(path), '')
+  const start = performance.now()
   const noticeKey = 'settings-notice:' + browser
   const name = db.get('display:' + did) || 'Your Firefox Sync'
   const link = db.get('link:' + did)
@@ -33,7 +34,9 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       }
     })
     .sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
-  return render(
+  const status = db.get('sync-status:' + did) || {}
+  const loaded = performance.now()
+  const response = render(
     dashboard({
       welcome,
       devices,
@@ -41,13 +44,18 @@ export function settingsPage(context: Context, path: '/settings' | '/settings/cl
       did,
       change,
       linked: !!binding,
-      status: db.get('sync-status:' + did) || {},
+      status,
       clientsFirst: path === '/settings/clients',
     }),
     '',
     200,
     { dashboard: true },
   )
+  if (context.timings) {
+    context.timings.data = loaded - start
+    context.timings.render = performance.now() - loaded
+  }
+  return response
 }
 
 function authenticated({ did, browser, req, origin }: Context) {

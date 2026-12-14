@@ -48,7 +48,13 @@ export async function withSpace(
     const measured: Call = async (op, data, missing) => {
       calls++
       if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
-      const response = await request(op, data, missing)
+      const started = performance.now()
+      let response
+      try {
+        response = await request(op, data, missing)
+      } finally {
+        if (c.timings) c.timings.space = (c.timings.space ?? 0) + (performance.now() - started)
+      }
       if (response) read_bytes += Buffer.byteLength(JSON.stringify(response))
       return response
     }

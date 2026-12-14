@@ -105,3 +105,9 @@ be readable by UID 1000. Keep credentials out of the URL and repository.
 Check the destination stream for `service = 'at-fire-sync'`. Export is
 best-effort: the queue holds 500 events and sends up to 100 every five
 seconds. Failed batches are dropped and emit `export_failed` locally.
+
+## Request timings
+
+Inspect `Server-Timing` in the browser's Network panel. Dynamic routes report milliseconds from application handler entry to response creation (`total`), split into service initialization (`init`), browser/session checks (`session`), request body (`body`), and route work (`handler` or `dashboard`). On failure, `error` measures creating the error response. Static files, network transit and browser rendering are outside these measurements.
+
+Nested metrics are **not additive**: `restore` is the part of `session` waiting for the OAuth check, including shared in-flight work. `data` and `render` break down signed-in dashboard preparation and HTML generation. `space` measures cumulative Space calls during SyncStorage handling and can overlap if requests run in parallel. Dashboard logs include the same breakdown rounded to milliseconds.

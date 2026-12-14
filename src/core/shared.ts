@@ -23,6 +23,7 @@ export function html(res: Reply, content: string, path = '', dashboard = false) 
   res.end(page(content, path, dashboard))
 }
 export type Context = {
+  timings?: Partial<Record<'restore' | 'data' | 'render' | 'space', number>>
   req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>
   res: Reply
   db: Store

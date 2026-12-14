@@ -21,6 +21,7 @@ export async function checkBrowser(
   { db, oauth }: Pick<Context, 'db' | 'oauth'>,
   sid: string,
   path: string,
+  timings?: Context['timings'],
 ) {
   const key = 'browser:' + hash(sid)
   const did = db.get(key)
@@ -29,12 +30,14 @@ export async function checkBrowser(
       if (path === '/connect' || (path === '/pair' && db.get('link:' + did)))
         void lookupHandle({ db, oauth }, did).catch(() => {})
       // Don't let parallel page loads bypass an outstanding revocation check.
+      const start = performance.now()
       await restoreOnce(db, did, async () => {
         // A transient outage shouldn't prevent local device management.
         // A revoked grant is handled by grantStore.del.
         await oauth.restore(did).catch(() => {})
         if (db.get('at:' + did)) db.set('checked:' + did, true, 300)
       })
+      if (timings) timings.restore = performance.now() - start
       if (db.get(key) !== did) return
     }
     return key
@@ -45,8 +48,9 @@ export async function renewBrowser(
   event: H3Event,
   config: Pick<Context, 'db' | 'oauth'>,
   sid: string,
+  timings?: Context['timings'],
 ) {
-  const key = await checkBrowser(config, sid, event.url.pathname)
+  const key = await checkBrowser(config, sid, event.url.pathname, timings)
   if (key && config.db.get(key)) {
     config.db.renew(key, browserLifetime)
     cookie(event, '__Host-session', sid)

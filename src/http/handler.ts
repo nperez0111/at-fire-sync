@@ -12,32 +12,46 @@ type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
 export function handler(run: Endpoint, storage = false) {
   return defineHandler(async (event) => {
-    const config = (event.context.service as Service | undefined) ?? (await service())
-    const started = Date.now()
-    const { db } = config
+    const started = performance.now()
+    const timings: NonNullable<Context['timings']> = {}
+    let phase = 'init'
+    let previous = started
+    const stages: Record<string, number> = {}
+    function advance(next: string) {
+      const now = performance.now()
+      stages[phase] = now - previous
+      previous = now
+      phase = next
+    }
     const { req } = event
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
     try {
+      const config = (event.context.service as Service | undefined) ?? (await service())
+      const { db } = config
+      advance('session')
       if (storage && req.method !== 'GET' && req.method !== 'HEAD')
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
       const sid = getCookie(event, '__Host-session')
       const browser = hash(sid || '')
       if (sid && req.method === 'GET') {
         if (/^\/(settings(\/.*)?|connect|pair|reset)$/.test(url.pathname))
-          await renewBrowser(event, config, sid)
+          await renewBrowser(event, config, sid, timings)
         else if (['/', '/setup', '/privacy'].includes(url.pathname))
           void checkBrowser(config, sid, url.pathname).catch(() => {})
       }
-      const sessionMs = Date.now() - started
+      const did = sid ? db.get('browser:' + browser) : undefined
+      advance('body')
       const res = new ProtocolReply()
       const body = await readBody(req, storage)
+      advance('handler')
       const result = await run(
         {
           ...config,
           browser,
-          did: db.get('browser:' + browser),
+          did,
+          timings,
           url,
           res,
           req: {
@@ -50,22 +64,31 @@ export function handler(run: Endpoint, storage = false) {
         event,
       )
       response = result instanceof Response ? result : res.response(result)
-      if (
-        req.method === 'GET' &&
-        ['/settings', '/settings/clients'].includes(url.pathname) &&
-        db.get('browser:' + browser)
-      ) {
-        const duration = Date.now() - started
-        response.headers.set(
-          'server-timing',
-          `session;dur=${sessionMs}, dashboard;dur=${duration - sessionMs}`,
-        )
-        log({ event: 'dashboard', session_ms: sessionMs, duration_ms: duration })
-      }
     } catch (error) {
+      advance('error')
       response = failureResponse(error, event)
     }
+    advance('done')
+    const total = previous - started
+    if (timings.render !== undefined) {
+      stages.dashboard = stages.handler
+      delete stages.handler
+      log({
+        event: 'dashboard',
+        session_ms: Math.round(stages.session),
+        duration_ms: Math.round(total),
+        restore_ms: Math.round(timings.restore ?? 0),
+        data_ms: Math.round(timings.data ?? 0),
+        render_ms: Math.round(timings.render),
+      })
+    }
     const { headers } = response
+    headers.append(
+      'server-timing',
+      Object.entries({ ...stages, ...timings, total })
+        .map(([name, ms]) => `${name};dur=${ms.toFixed(2)}`)
+        .join(', '),
+    )
     headers.set('cache-control', 'no-store')
     headers.set('referrer-policy', 'same-origin')
     if (!headers.has('content-security-policy')) headers.set('content-security-policy', pagePolicy)
@@ -77,7 +100,7 @@ export function handler(run: Endpoint, storage = false) {
         event: 'request',
         area: storage ? 'storage' : 'account',
         status: response.status,
-        duration_ms: Date.now() - started,
+        duration_ms: Math.round(total),
       })
     return response
   })
