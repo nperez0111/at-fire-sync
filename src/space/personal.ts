@@ -9,6 +9,13 @@ export const scope = `atproto space:${type}?skey=firefox&collection=${collection
 export function ref(did: string) {
   return `at:space/${did}/${type}/firefox`
 }
+export function isPersonal(
+  result: { space?: string; policy?: { $type?: string } } | null,
+  did: string,
+) {
+  return result?.space === ref(did) && result.policy?.$type === policy
+}
+
 export async function personal(call: Call, did: string, create = false) {
   const space = ref(did)
   let result = await call('getSpace', { space }, 'SpaceNotFound')
@@ -17,6 +24,6 @@ export async function personal(call: Call, did: string, create = false) {
     await call('createSpace', { spaceType: type, skey: 'firefox', policy: { $type: policy } })
     result = await call('getSpace', { space })
   }
-  check(result?.space === space && result.policy?.$type === policy, 403)
+  check(isPersonal(result, did), 403)
   return created
 }

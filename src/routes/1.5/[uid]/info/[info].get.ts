@@ -1,4 +1,4 @@
-import { storageHandler } from '../../../../http/handler.ts'
-import { info, sync } from '../../../../sync/endpoint.ts'
+import { sync } from '../../../../sync/endpoint.ts'
+import { info } from '../../../../sync/operations.ts'
 
-export default storageHandler(async (ctx, event) => sync(ctx, event, info))
+export default sync(info)

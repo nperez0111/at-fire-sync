@@ -2,7 +2,7 @@ import { Failure } from '../core/validation.ts'
 import { lookupHandle } from '../account/handle.ts'
 import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../space/remote.ts'
-import { scope } from '../space/personal.ts'
+import { scope, ref, collection, isPersonal } from '../space/personal.ts'
 
 type Session = Awaited<ReturnType<Service['oauth']['callback']>>['session']
 const requested = new URL(scope.split(' ')[1])
@@ -36,19 +36,19 @@ export async function preflight(
       void lookupHandle({ db, oauth }, session.did).catch(() => {})
 
     const call = await getRemote(oauth, session.did)
-    const space = `at:space/${session.did}/${requested.pathname}/${requested.searchParams.get('skey')}`
+    const space = ref(session.did)
     const result = await call('getSpace', { space }, 'SpaceNotFound')
     // A new account has no Space yet. Only /finish may create it.
     if (result === null) {
       db.del('existing:' + session.did)
       return
     }
-    if (result?.space === space && result.policy?.$type === 'com.atproto.personalspace.policy') {
+    if (isPersonal(result, session.did)) {
       if (flow !== 'pair' && !db.get('link:' + session.did)) {
         const page = await call('listRecords', {
           space,
           repo: session.did,
-          collection: requested.searchParams.get('collection'),
+          collection,
           limit: 1,
           excludeValues: true,
         })

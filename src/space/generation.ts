@@ -2,12 +2,24 @@ import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
 import { object } from './snapshot.ts'
-import { collection, personal, ref } from './personal.ts'
+import { collection, personal, ref, isPersonal } from './personal.ts'
 
 const rkey = 'generation'
 
-export async function verifyGeneration(call: Call, did: string, kid: string, proof: string) {
-  const created = await personal(call, did, true)
+export async function verifyGeneration(
+  call: Call,
+  did: string,
+  kid: string,
+  proof: string,
+  mode: 'initialize' | 'existing',
+) {
+  let created = false
+  if (mode === 'initialize') created = await personal(call, did, true)
+  else {
+    const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
+    check(space, 409)
+    check(isPersonal(space, did), 403)
+  }
 
   const repo = { space: ref(did), repo: did }
   // Neither the browser's proof nor an instance's session secret belongs in the Space.
@@ -36,6 +48,7 @@ export async function verifyGeneration(call: Call, did: string, kid: string, pro
 
   if (!created) {
     if (await matches()) return
+    check(mode === 'initialize', 409)
     // Only an empty collection can be initialized. A concurrent setup may
     // have published its marker between the first read and the listing.
     const page = await call('listRecords', { ...repo, collection, limit: 1, excludeValues: true })

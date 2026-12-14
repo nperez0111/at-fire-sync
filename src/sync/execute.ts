@@ -1,0 +1,55 @@
+import { log } from '../core/log.ts'
+import { Failure } from '../core/validation.ts'
+import type { RequestContext } from '../http/context.ts'
+import type { Call } from '../space/remote.ts'
+import { open } from '../space/publish.ts'
+import type { SyncStore } from '../space/snapshot.ts'
+import { recordSuccess, recordFailure } from './diagnostics.ts'
+
+export async function withSpace(
+  c: RequestContext,
+  user: { did: string; kid: string; grant: string },
+  run: (store: SyncStore) => Promise<unknown>,
+) {
+  const { oauth, getRemote, req, res } = c
+  const start = Date.now()
+  let calls = 0,
+    read_bytes = 0,
+    written_bytes = 0,
+    status = 503
+  try {
+    const request = await getRemote(oauth, user.did)
+    const measured: Call = async (op, data, missing) => {
+      calls++
+      if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
+      const started = performance.now()
+      let response
+      try {
+        response = await request(op, data, missing)
+      } finally {
+        if (c.timings) c.timings.space = (c.timings.space ?? 0) + (performance.now() - started)
+      }
+      if (response) read_bytes += Buffer.byteLength(JSON.stringify(response))
+      return response
+    }
+    const store = await open(measured, user.did, user.kid)
+    const result = await run(store)
+    status = res.statusCode
+    recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
+    return result
+  } catch (error) {
+    status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
+    recordFailure(c, user.did, status, error)
+    throw error
+  } finally {
+    log({
+      event: 'space',
+      operation: req.method === 'GET' ? 'read' : 'write',
+      calls,
+      read_bytes,
+      written_bytes,
+      duration_ms: Date.now() - start,
+      status,
+    })
+  }
+}

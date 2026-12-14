@@ -5,6 +5,31 @@ token server and SyncStorage. Nitro routes are the public interface; Hono JSX
 renders the website. One origin and one SQLite store are shared. Account locks,
 rate limits and outstanding restore checks are process-local.
 
+## Where changes belong
+
+- `app/service.ts` creates the shared runtime. Tests supply that same service
+  shape to the file handlers in `test/app.ts`.
+- `routes/` selects a workflow or small protocol response. `http/handler.ts`
+  applies body limits, error mapping, security headers and timing. GET routes
+  opt into `browser: 'renew'` (await the check) or `'background'` (public
+  guides); the default reads the cookie without extending it. `http/render.ts`
+  selects page policy explicitly: only `picker` allows third-party suggestions,
+  and `key` prevents form submission. Never cache personalized markup.
+- `account/` coordinates browser sign-in, connection, pairing, passkeys,
+  settings and reset. `oauth/` owns AT client configuration, grant checks and
+  preflight. Firefox client credentials are a separate trust boundary.
+- `firefox/auth.ts` distinguishes session, device and scoped access callers.
+  `grants.ts` owns grant keys and binding, `registry.ts` tracks devices and
+  revokes individual grants, and `tokens.ts` issues and validates Sync credentials.
+- `sync/endpoint.ts` verifies the original signed target before opening a Space.
+  `resource.ts` selects the record and applies preconditions, `operations.ts`
+  handles reads and mutations, and `execute.ts` measures remote work. Diagnostic
+  updates are best effort and must never fail a confirmed write.
+- `space/` owns remote transport, personal policy, generation, passkey envelopes,
+  snapshot validation, publication and reset inventory. It has no HTTP request,
+  Firefox credential or UI dependencies. `core/store.ts` owns local SQLite
+  queries and encrypted row access.
+
 ## Trust boundaries
 
 | Caller                          | Authority                                         | Lifetime and invalidation                                                                                                     |

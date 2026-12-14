@@ -1,77 +1,11 @@
 import { check } from '../core/validation.ts'
-import { hash } from '../core/crypto.ts'
 import { locked } from '../core/lock.ts'
 import { checkLink } from '../firefox/link.ts'
 import type { RequestContext } from '../http/context.ts'
 import { verifyGeneration } from '../space/generation.ts'
-import type { Call } from '../space/remote.ts'
+import { encoded, label, envelope, openPasskeys } from '../space/passkeys.ts'
 import { object } from '../space/snapshot.ts'
-import { collection, personal, ref } from '../space/personal.ts'
-
-function encoded(value: unknown, min: number, max = min) {
-  if (typeof value !== 'string' || value.length > Math.ceil((max * 4) / 3)) return false
-  const bytes = Buffer.from(value, 'base64url')
-  return bytes.length >= min && bytes.length <= max && bytes.toString('base64url') === value
-}
-
-function envelope(value: any, status: number) {
-  check(
-    object(value, ['id', 'salt', 'iv', 'ciphertext']) &&
-      encoded(value.id, 1, 1023) &&
-      encoded(value.salt, 32) &&
-      encoded(value.iv, 12) &&
-      encoded(value.ciphertext, 116),
-    status,
-  )
-  return value
-}
-
-const limit = 10
-type Entry = {
-  name: string
-  envelope: { id: string; salt: string; iv: string; ciphertext: string }
-}
-
-function label(value: unknown, status: number) {
-  check(
-    typeof value === 'string' &&
-      value.trim().length > 0 &&
-      value.length <= 48 &&
-      !/[\p{Cc}\p{Cf}]/u.test(value),
-    status,
-  )
-  return value.trim()
-}
-
-function checkList(entries: Entry[], status: number) {
-  const ids = new Set(entries.map((entry) => entry.envelope.id))
-  const names = new Set(entries.map((entry) => entry.name.toLowerCase()))
-  check(
-    entries.length <= limit && ids.size === entries.length && names.size === entries.length,
-    status,
-  )
-}
-
-function readEntries(record: any): Entry[] {
-  if (record === null) return []
-  const value = record?.value
-  check(
-    object(value, ['$type', 'version', 'entries']) &&
-      value.$type === collection &&
-      value.version === 2 &&
-      Array.isArray(value.entries) &&
-      value.entries.length > 0 &&
-      value.entries.length <= limit,
-    503,
-  )
-  const entries: Entry[] = []
-  for (const entry of value.entries) {
-    check(object(entry, ['name', 'envelope']), 503)
-    entries.push({ name: label(entry.name, 503), envelope: envelope(entry.envelope, 503) })
-  }
-  checkList(entries, 503)
-  return entries
-}
+import { isPersonal, ref } from '../space/personal.ts'
 
 export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' | 'rename') {
   const { db, did, browser, req, origin } = ctx
@@ -106,27 +40,17 @@ export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' 
     locked('sync:' + did, async () => {
       current()
       const call = await ctx.getRemote(ctx.oauth, did)
-      const repo = { space: ref(did), repo: did }
-      const key = { collection, rkey: 'passkey-' + hash(origin) }
       if (action === 'load') {
-        const space = await call('getSpace', { space: repo.space }, 'SpaceNotFound')
+        const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
         current()
         if (space === null) return { did, entries: [] }
-        await personal(async () => space, did)
+        check(isPersonal(space, did), 403)
       } else {
-        // Login may bootstrap an empty Space. Wrapping must only verify an existing marker.
-        const readOnly: Call = async (op, args, missing) => {
-          check(op === 'getSpace' || op === 'getRecord', 409)
-          const result = await call(op, args, missing)
-          if (args.rkey === 'generation') check(result !== null, 409)
-          return result
-        }
-        await verifyGeneration(readOnly, did, data.kid, data.proof)
+        await verifyGeneration(call, did, data.kid, data.proof, 'existing')
       }
 
-      const record = await call('getRecord', { ...repo, ...key }, 'RecordNotFound')
+      const { entries, commit } = await openPasskeys(call, did, origin)
       current()
-      const entries = readEntries(record)
       if (action === 'load') return { did, entries }
       if (action === 'save') {
         entries.push({ name: data.name, envelope: data.envelope })
@@ -140,18 +64,7 @@ export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' 
           entries.splice(index, 1)
         }
       }
-      checkList(entries, 409)
-      const write = entries.length
-        ? {
-            $type:
-              record === null
-                ? 'com.atproto.space.applyWrites#create'
-                : 'com.atproto.space.applyWrites#update',
-            ...key,
-            value: { $type: collection, version: 2, entries },
-          }
-        : { $type: 'com.atproto.space.applyWrites#delete', ...key }
-      await call('applyWrites', { ...repo, writes: [write] })
+      await commit()
       return { ok: true }
     }),
   )

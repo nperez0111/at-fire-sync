@@ -42,7 +42,7 @@ function authorize(context: RequestContext) {
     const old = checkLink(db, did, origin, kid, proof)
     const active = await locked('sync:' + did, async () => {
       const call = await context.getRemote(context.oauth, did)
-      await verifyGeneration(call, did, kid, proof)
+      await verifyGeneration(call, did, kid, proof, 'initialize')
       return old ?? createLink(db, did, origin, kid, proof)
     })
     const authorization = { did, binding: hash(active.secret), challenge, jwe }

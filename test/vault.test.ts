@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { Vault } from '../src/core/vault.ts'
+import { Store } from '../src/core/store.ts'
+import { now } from '../src/core/time.ts'
 
 const secret = 'aB'.repeat(32)
 const plain = JSON.stringify({ token: 'private 🔑' })
@@ -31,6 +33,32 @@ test('only accepts cleartext when unconfigured, and rejects encrypted rows witho
   assert.equal(disabled.seal('a', plain), plain)
   assert.equal(disabled.open('a', plain), plain)
   assert.throws(() => disabled.open('a', stored), /DB_KEY_FILE/)
+})
+
+test('encrypted reservations and range deletion roll back together across restart', () => {
+  const file = join(dir, 'store.sqlite')
+  const db = new Store(file)
+  const owner = 'batch:alice:'
+  const pending = { expires: now() + 600, updates: { tabs: 'private' } }
+  assert.ok(db.reserveBatch(owner + 'first', owner, pending))
+  assert.throws(
+    () =>
+      db.transaction(() => {
+        db.deleteRange(owner, owner + '~')
+        assert.ok(db.reserveBatch(owner + 'second', owner, pending))
+        throw new Error('interrupted')
+      }),
+    /interrupted/,
+  )
+  db.db.close()
+  const reopened = new Store(file)
+  try {
+    assert.deepEqual(reopened.get(owner + 'first'), pending)
+    assert.deepEqual(reopened.page(owner, owner + '~', 1), { values: [pending], last: true })
+    assert.equal(reopened.get(owner + 'second'), undefined)
+  } finally {
+    reopened.db.close()
+  }
 })
 
 test('randomizes each write and reads values after restart', () => {

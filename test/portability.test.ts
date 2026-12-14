@@ -148,7 +148,7 @@ test('an unconfirmed generation write leaves no local link and can be retried', 
 test('concurrent initializations cannot claim two generations', async () => {
   const { call } = provider(true)
   const outcomes = await Promise.allSettled(
-    [kid, other].map((key) => verifyGeneration(call, did, key, proof)),
+    [kid, other].map((key) => verifyGeneration(call, did, key, proof, 'initialize')),
   )
   assert.equal(outcomes.filter((r) => r.status === 'fulfilled').length, 1)
   const failure = outcomes.find((r) => r.status === 'rejected')

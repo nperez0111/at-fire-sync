@@ -53,7 +53,7 @@ async function fixture() {
     provider.onRead()
     return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
   }
-  await verifyGeneration(call, did, kid, proof)
+  await verifyGeneration(call, did, kid, proof, 'initialize')
   createLink(db, did, origin, kid, proof)
   const cookie = browserCookie(db, did)
   function client(site: string) {
