@@ -4,7 +4,11 @@
 
 **[Set up Firefox →](https://at-fire-sync.nickthesick.com/setup)** &nbsp; · &nbsp; [Pair a phone](https://at-fire-sync.nickthesick.com/pair) &nbsp; · &nbsp; [Manage devices](https://at-fire-sync.nickthesick.com/settings/clients) &nbsp; · &nbsp; [Self-host](docs/self-hosting.md)
 
-[![AT Fire Sync — a fox in a spacesuit orbiting Earth](docs/night-flight.png)](https://at-fire-sync.nickthesick.com/)
+[![Watch the AT Fire Sync intro — a fox in a spacesuit orbiting Earth](docs/night-flight.png)](https://at-fire-sync.nickthesick.com/intro.mp4)
+
+<p align="center">
+  <a href="https://at-fire-sync.nickthesick.com/intro.mp4"><strong>▶ Watch the 26-second intro</strong></a>
+</p>
 
 ## Pick up where you left off
 
