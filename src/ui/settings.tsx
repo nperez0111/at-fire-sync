@@ -214,6 +214,9 @@ export function dashboard({
               <code>{did}</code>
             </details>
             <p>Keep your recovery key private. You’ll need it to connect another device.</p>
+            <p>
+              <a href="/reset">Forgot your recovery key?</a>
+            </p>
             {linked && (
               <p>
                 <a href="/settings/recovery">Verify saved key</a>

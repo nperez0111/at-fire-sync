@@ -119,7 +119,7 @@ function AdditionalDevice({ origin }: SetupProps) {
       <p class="af-note">
         For another computer, start with a <a href="#profile">fresh profile</a> and paste your saved
         key at sign-in. For manual phone setup, choose <a href="#ios">iOS</a> or{' '}
-        <a href="#android">Android (untested)</a>.
+        <a href="#android">Android</a>.
       </p>
     </section>
   )
@@ -168,7 +168,9 @@ function DesktopHelp() {
         <summary>I lost my recovery key</summary>
         <p>
           Check your password manager and backups. AT Fire Sync can’t restore your key. Keep working
-          profiles intact and back up their local data. A new key cannot decrypt old data.
+          profiles intact and back up their local data. A new key cannot decrypt old data. If you
+          need to start over, <a href="/signin">sign in</a> and choose “Forgot your recovery key?”.
+          Reset permanently deletes synced data and disconnects all devices on this server.
         </p>
       </details>
     </>

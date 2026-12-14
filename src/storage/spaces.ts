@@ -6,11 +6,11 @@ export { remote } from './remote.ts'
 export type { Item, Snapshot } from './snapshot.ts'
 
 const type = process.env.SPACE_TYPE || 'app.atfirefox.sync.space'
-const collection = type.slice(0, type.lastIndexOf('.')) + '.snapshot'
+export const collection = type.slice(0, type.lastIndexOf('.')) + '.snapshot'
 const policy = 'com.atproto.personalspace.policy'
 export const scope = `atproto space:${type}?skey=firefox&collection=${collection}&manage=create`
 
-function ref(did: string) {
+export function ref(did: string) {
   return `at:space/${did}/${type}/firefox`
 }
 export async function personal(call: Call, did: string, create = false) {

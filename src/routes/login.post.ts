@@ -22,6 +22,7 @@ export default handler(async ({ db, oauth, origin, scope, body }, event) => {
   const handle = form.get('handle')?.trim().replace(/^@/, '').toLowerCase()
   check(handle && handle.length <= 253 && /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(handle))
   const flow = random()
+  db.set('login-start:' + hash(flow), Date.now(), 600)
   const ios = form.get('ios')
   const target = form.get('return') || ''
   if (!ios && ['/settings', '/settings/clients', '/pair'].includes(target))

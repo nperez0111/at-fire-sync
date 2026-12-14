@@ -1,4 +1,5 @@
 import { getCookie } from 'h3'
+import { resetCallback } from '../account/reset.ts'
 import { check, hash, random } from '../core/shared.ts'
 import { handler } from '../http/handler.ts'
 import { preflight } from '../oauth/preflight.ts'
@@ -9,7 +10,14 @@ export default handler(async (ctx, event) => {
   const state = getCookie(event, '__Host-flow')
   const param = url.searchParams.get('state')
   check(state && param && db.get('state:' + param)?.appState === state, 403)
+  if (state.startsWith('reset-')) return resetCallback(ctx, event, state)
   const result = await oauth.callback(url.searchParams)
+  // The account isn't known at /login. Don't turn an older, still outstanding
+  // OAuth flow into a new browser session after that account has been reset.
+  const started = db.get('login-start:' + hash(state)) ?? 0
+  db.del('login-start:' + hash(state))
+  const current = () => check(started > (db.get('reset-at:' + result.session.did) ?? -1), 403)
+  current()
   const target = db.get('return:' + hash(state))
   db.del('return:' + hash(state))
   const ios = db.get('ios-flow:' + hash(state))
@@ -22,6 +30,7 @@ export default handler(async (ctx, event) => {
       ios ? 'mobile' : target === '/pair' ? 'pair' : 'signin',
     )
     if (failure) return failure
+    current()
   }
   const sid = random()
   if (ios) db.set('ios-browser:' + hash(sid), ios, 600)

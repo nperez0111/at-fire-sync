@@ -8,11 +8,11 @@ Personal Data Server (PDS). You don’t need a Mozilla account or a browser exte
 
 ## What works today
 
-| Firefox client                                                    | What we’ve verified                                                                                                                                              |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Two fresh Firefox ESR profiles transferred a bookmark, history, a saved login and an open tab using a test Space. An earlier live PDS trial verified a bookmark. |
-| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation.                            |
-| [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Automated tests cover the sign-in messages and token exchange. We haven’t tested a physical device.                                                              |
+| Firefox client                                                    | What we’ve verified                                                                                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Desktop](https://at-fire-sync.nickthesick.com/setup)             | Two fresh Firefox ESR profiles transferred a bookmark, history, a saved login and an open tab using a test Space. An earlier live PDS trial verified a bookmark.           |
+| [iPhone and iPad](https://at-fire-sync.nickthesick.com/setup#ios) | An iPhone signed in and made authenticated Sync requests. Bookmark transfer, QR scanning and iPad use still need device confirmation.                                      |
+| [Android](https://at-fire-sync.nickthesick.com/setup#android)     | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space. Physical devices and cross-device bookmark transfer remain unverified. |
 
 Start with a fresh profile and keep a separate backup. Each key generation supports
 up to **32 MiB of serialized collection data** and a **64,000-byte manifest**.
@@ -34,7 +34,7 @@ https://at-fire-sync.nickthesick.com
      Firefox version row five times. Scroll back up to **Advanced Sync Settings**.
      Enable only **Use Custom FxA Content Server**. Paste the origin into
      **Custom Account Content Server URI**. Leave the other three switches off.
-   - **Android:** See the [provisional instructions](https://at-fire-sync.nickthesick.com/setup#android).
+   - **Android:** Enable [Sync Debug](https://at-fire-sync.nickthesick.com/setup#android), set the custom Mozilla account server, then stop and reopen Firefox.
 2. **Start sign-in from Firefox Settings.** On iOS, choose **Use Email Instead**.
    Check that the page opens on your server, enter your AT handle and approve
    access to your Space. Opening the website in a tab won’t connect a profile.
@@ -46,6 +46,19 @@ https://at-fire-sync.nickthesick.com
    on one and select **Sync Now** on both. Look for it on the second device.
    If it’s missing, keep the working profile intact and check `about:sync-log`
    on desktop.
+
+### Lost your recovery key?
+
+Check backups and save local copies first. Stop any other server using this
+Firefox Space. From Firefox sign-in or account settings, choose **Forgot your
+recovery key?**, sign in again with the same AT account, then type `DELETE`
+to confirm. This permanently deletes the Firefox Sync snapshot collection’s
+records and disconnects every device and browser session on this server.
+It does not erase local copies or other AT collections.
+
+If interrupted, return to the reset page and retry. Sync stays blocked once
+deletion starts until the server verifies the collection is empty. Generate
+and save a new key, then reconnect each device with it.
 
 ### Pair a phone or disconnect a device
 

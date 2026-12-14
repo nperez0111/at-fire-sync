@@ -13,6 +13,7 @@ function authenticated({ did, req, origin }: Context) {
 export function beginLogin(context: Context) {
   const did = authenticated(context)
   const { db, browser } = context
+  check(!db.get('reset-pending:' + did), 409)
   const transaction = random()
   const ios = db.get('ios-browser:' + browser)
   db.set('login:' + hash(transaction), { did, browser, ios }, 120)
@@ -30,6 +31,7 @@ export function finishLogin(context: Context, getRemote: typeof remote) {
   if (flow.ios) check(challenge === flow.ios.code_challenge, 403)
   check(/^[A-Za-z0-9_-]{43}$/.test(challenge) && typeof jwe === 'string' && jwe.length < 4096)
   return locked('link:' + did, async () => {
+    check(db.get('browser:' + browser) === did && !db.get('reset-pending:' + did), 403)
     const old = checkLink(db, did, origin, kid, proof)
     const active = await locked('sync:' + did, async () => {
       await verifyGeneration(await getRemote(context.oauth, did), did, kid, proof, !!old)

@@ -62,7 +62,7 @@ function FAQ() {
           <p>
             Use the same AT handle and recovery key on each device. See the{' '}
             <a href="/setup#ios">iPhone and iPad guide</a> or the{' '}
-            <a href="/setup#android">untested Android instructions</a>.
+            <a href="/setup#android">Android guide</a>.
           </p>
         </details>
       </div>

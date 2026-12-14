@@ -23,6 +23,7 @@ export function handler(run: Endpoint, storage = false) {
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
       const browser = hash(getCookie(event, '__Host-session') || '')
       const res = new ProtocolReply()
+      const body = await readBody(req, storage)
       const result = await run(
         {
           ...config,
@@ -35,7 +36,7 @@ export function handler(run: Endpoint, storage = false) {
             url: url.pathname + url.search,
             headers: Object.fromEntries(req.headers),
           },
-          body: await readBody(req, storage),
+          body,
         },
         event,
       )

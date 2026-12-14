@@ -1,15 +1,17 @@
 import { Copy, newTab } from './controls.tsx'
 
-export function connectAccount(linked: boolean): string {
+export function connectAccount(linked: boolean, reset = false): string {
   return String(
     <div class="af-setup">
       <p class="af-kicker">AT Fire Sync / Account</p>
       <h1>Connect Firefox</h1>
       <div class="af-panel">
         <p>
-          {linked
-            ? 'Paste the recovery key you saved on your first device.'
-            : 'Generate a recovery key for your first device, or paste your saved key to sync an existing Firefox Space.'}
+          {reset
+            ? 'Reset complete. Generate and save a new recovery key, then reconnect each device using that key.'
+            : linked
+              ? 'Paste the recovery key you saved on your first device.'
+              : 'Generate a recovery key for your first device, or paste your saved key to sync an existing Firefox Space.'}
         </p>
         <div class="af-row">
           <label for="recovery">Sync recovery key</label>
@@ -50,6 +52,9 @@ export function connectAccount(linked: boolean): string {
           Connect this profile
         </button>
         <output aria-live="polite"></output>
+        <p>
+          <a href="/reset">Forgot your recovery key?</a>
+        </p>
       </div>
       <p>
         <a href="/setup" {...newTab}>

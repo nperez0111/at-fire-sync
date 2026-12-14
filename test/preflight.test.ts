@@ -53,16 +53,32 @@ test('a fresh instance with existing records prompts for recovery instead of a n
   expect(existing).toBe(true)
 })
 
-test('a missing Space allows mobile sign-in without creating storage', async () => {
-  const { response, calls, native } = await callback(
-    () => Response.json({ error: 'SpaceNotFound' }, { status: 400 }),
-    scope,
-    'mobile',
-  )
-  expect(response.headers.get('location')).toBe('/connect')
-  expect(native).toEqual(mobile)
-  expect(calls).toEqual(['/xrpc/com.atproto.space.getSpace'])
-})
+test.each([scope, scope.replace('?', `?authority=${did}&`)])(
+  'mobile accepts personal Space grant %s without creating storage',
+  async (grant) => {
+    const { response, calls, native } = await callback(
+      () => Response.json({ error: 'SpaceNotFound' }, { status: 400 }),
+      grant,
+      'mobile',
+    )
+    expect(response.headers.get('location')).toBe('/connect')
+    expect(native).toEqual(mobile)
+    expect(calls).toEqual(['/xrpc/com.atproto.space.getSpace'])
+  },
+)
+
+test.each(['did:plc:other', `${did}&authority=${did}`])(
+  'rejects wrong or ambiguous Space authority %s',
+  async (owner) => {
+    const { response, calls } = await callback(
+      () => Response.json({}),
+      `${scope}&authority=${owner}`,
+      'mobile',
+    )
+    expect(response.status).toBe(403)
+    expect(calls).toEqual([])
+  },
+)
 
 test('an existing personal Space allows pairing', async () => {
   const { response, calls } = await callback(

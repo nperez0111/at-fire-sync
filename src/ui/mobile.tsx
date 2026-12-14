@@ -3,16 +3,25 @@ import { SignInSteps, Value, type SetupProps } from './controls.tsx'
 export function AndroidSetup({ origin }: { origin: string }) {
   return (
     <details id="android">
-      <summary>Firefox for Android (untested)</summary>
+      <summary>Firefox for Android</summary>
       <p>
-        While signed out, open <strong>Settings → About Firefox</strong>. Tap the Firefox logo until
-        the debug menu is enabled. Return to Settings and look for the custom account server option.
-        Menu names vary by version.
+        In Firefox 162, while signed out, open <strong>Settings → About Firefox</strong>. Tap the
+        Firefox logo repeatedly, then return to the top of Settings. Open{' '}
+        <strong>Sync Debug → Custom Mozilla account server</strong> and enter:
       </p>
       <Value id="android-account" text={origin} />
       <p>
-        Try this account address, then start sign-in from Firefox Settings. Stop if the sign-in page
-        opens at another address. We haven’t tested Android sign-in or sync.
+        Tap <strong>OK</strong>. Leave the Sync and Push servers empty and the React option off. Tap{' '}
+        <strong>Stop Firefox</strong>, reopen Firefox and choose <strong>☰ → Sign in</strong>.
+        Check that the page opens at the address above.
+      </p>
+      <ul>
+        <SignInSteps />
+      </ul>
+      <p>
+        Tap <strong>Connect this profile</strong>. In Firefox, open{' '}
+        <strong>☰ → your handle</strong>
+        and check the time under <strong>Sync now</strong>.
       </p>
     </details>
   )

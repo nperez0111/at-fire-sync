@@ -8,11 +8,21 @@ type Session = Awaited<ReturnType<Service['oauth']['callback']>>['session']
 const requested = new URL(scope.split(' ')[1])
 requested.searchParams.sort()
 
-function grantsSpace(token: string) {
+function grantsSpace(token: string, did: string) {
   if (!token.startsWith('space:') || !URL.canParse(token)) return false
   const granted = new URL(token)
+  // The PDS can expand the implicit personal Space owner on consent.
+  const owners = granted.searchParams.getAll('authority')
+  if (owners.length > 1 || (owners.length === 1 && owners[0] !== did)) return false
+  granted.searchParams.delete('authority')
   granted.searchParams.sort()
   return granted.href === requested.href
+}
+
+export async function requireSpaceGrant(session: Session) {
+  const granted = (await session.getTokenInfo()).scope?.split(' ')
+  if (!granted?.includes('atproto') || !granted.some((token) => grantsSpace(token, session.did)))
+    throw new ProviderFailure('authorization')
 }
 
 export async function preflight(
@@ -21,9 +31,7 @@ export async function preflight(
   flow: 'mobile' | 'pair' | 'signin',
 ) {
   try {
-    const granted = (await session.getTokenInfo()).scope?.split(' ')
-    if (!granted?.includes('atproto') || !granted.some(grantsSpace))
-      throw new ProviderFailure('authorization')
+    await requireSpaceGrant(session)
 
     const call = await getRemote(oauth, session.did)
     const space = `at:space/${session.did}/${requested.pathname}/${requested.searchParams.get('skey')}`

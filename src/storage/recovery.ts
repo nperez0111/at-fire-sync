@@ -1,10 +1,8 @@
 import { check, hash } from '../core/shared.ts'
 import type { Call } from './remote.ts'
 import { object } from './snapshot.ts'
-import { personal, readSnapshot } from './spaces.ts'
+import { collection, personal, readSnapshot, ref } from './spaces.ts'
 
-const type = process.env.SPACE_TYPE || 'app.atfirefox.sync.space'
-const collection = type.slice(0, type.lastIndexOf('.')) + '.snapshot'
 const rkey = 'generation'
 
 export async function verifyGeneration(
@@ -25,7 +23,7 @@ export async function verifyGeneration(
     true,
   )
 
-  const repo = { space: `at:space/${did}/${type}/firefox`, repo: did }
+  const repo = { space: ref(did), repo: did }
   // Neither the browser's proof nor an instance's session secret belongs in the Space.
   const digest = hash(JSON.stringify(['AT Firefox generation v1', did, kid, proof]))
   async function get(rkey: string) {

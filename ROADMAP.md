@@ -28,12 +28,12 @@ Use a disposable AT identity and a fresh desktop profile. Record the Firefox
 and OS versions, exact settings and any restart required. Never record recovery
 keys, raw OAuth URLs, cookies or authorization headers.
 
-| Client or flow        | Evidence still needed                                                                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| iPhone manual sign-in | Create a bookmark on each device and confirm both transfers. Edit one and delete the other, then check both profiles. |
-| iPhone QR pairing     | Scan a real code with **Ready to Scan**, compare numbers, approve and sync. Check cancellation, expiry and replay.    |
-| Android               | Confirm the custom account setting on a release build, complete native sign-in and run the same bookmark checks.      |
-| iPad                  | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                 |
+| Client or flow        | Evidence still needed                                                                                                             |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| iPhone manual sign-in | Create a bookmark on each device and confirm both transfers. Edit one and delete the other, then check both profiles.             |
+| iPhone QR pairing     | Scan a real code with **Ready to Scan**, compare numbers, approve and sync. Check cancellation, expiry and replay.                |
+| Android               | Repeat Firefox 162’s successful emulator sign-in and live sync on a physical device. Verify bookmark transfer in both directions. |
+| iPad                  | Verify the settings path and transfer on an iPad before treating iPhone results as evidence for both.                             |
 
 For each client, repeat Sync after restart and after the one-hour token expires.
 Disconnect the phone, confirm it loses access while desktop keeps syncing, then
