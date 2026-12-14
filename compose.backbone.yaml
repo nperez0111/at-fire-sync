@@ -1,0 +1,9 @@
+services:
+  sync:
+    ports: !reset []
+    networks:
+      backbone:
+        aliases: [at-fire-sync]
+networks:
+  backbone:
+    external: true

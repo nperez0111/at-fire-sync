@@ -1,0 +1,161 @@
+import { test } from 'vitest'
+import assert from 'node:assert/strict'
+import { browserCookie, result as responseBody, testApp, testDevice } from './app.ts'
+import { open, personal } from '../src/storage/spaces.ts'
+import { credential, type issueForDevice } from '../src/firefox/tokens.ts'
+import { Failure, hash, mac, now, random, sessionKeys, Store } from '../src/core/shared.ts'
+
+const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+const kid = '1700000000000-abcdefghijklmnopqrstuv'
+const origin = 'https://storage.example.org'
+function fixture() {
+  const db = new Store(':memory:')
+  const records = new Map()
+  let outage = false
+  const call = async (op: string, args: any) => {
+    if (op === 'getSpace')
+      return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+    if (op === 'getRecord') return records.get(args.rkey) ?? null
+    assert.equal(op, 'applyWrites')
+    assert.ok(JSON.stringify(args).length < 1000000)
+    if (outage) throw new Failure(503)
+    for (const w of args.writes)
+      if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
+    for (const w of args.writes)
+      if (w.value) records.set(w.rkey, { value: w.value })
+      else records.delete(w.rkey)
+  }
+  const app = testApp(db, origin, { getRemote: async () => call })
+  const signed = (auth: ReturnType<typeof issueForDevice>) =>
+    function request(path: string, method = 'GET', body = '') {
+      const full = '/1.5/' + auth.uid + path
+      const nonce = random(),
+        ts = now()
+      const signature = mac(
+        auth.key,
+        `hawk.1.header\n${ts}\n${nonce}\n${method}\n${full}\nstorage.example.org\n443\n\n\n`,
+      )
+      const headers = new Headers({
+        authorization: `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`,
+      })
+      return {
+        headers,
+        response: undefined as Response | undefined,
+        async run() {
+          this.response = await app.request(full, { method, body: body || undefined, headers })
+          return responseBody(this.response)
+        },
+      }
+    }
+  return { db, call, app, signed, fail: () => (outage = true) }
+}
+test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {
+  const { signed, app, db } = fixture()
+  const cookie = browserCookie(db, did)
+  const post = async (path: string, data: object, authorization = '') =>
+    responseBody(
+      await app.request(path, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { origin, cookie, authorization },
+      }),
+    )
+  const get = async (path: string, authorization: string, kid?: string) =>
+    responseBody(
+      await app.request(path, { headers: { authorization, ...(kid && { 'x-keyid': kid }) } }),
+    )
+  const verifier = random()
+  const { transaction } = await post('/begin', {})
+  const finish = () =>
+    post('/finish', {
+      transaction,
+      proof: hash('proof'),
+      kid,
+      challenge: hash(verifier),
+      jwe: 'encrypted',
+    })
+  const login = await finish()
+  await assert.rejects(finish(), { status: 403 })
+  const exchange = (code_verifier: string) => {
+    return post(
+      '/v1/oauth/token',
+      {
+        grant_type: 'authorization_code',
+        code: login.code,
+        code_verifier,
+        client_id: '5882386c6d801776',
+      },
+      'Bearer fxs_' + sessionKeys(login.sessionToken).id,
+    )
+  }
+  await assert.rejects(exchange('wrong'), { status: 401 })
+  const access = (await exchange(verifier)) as any
+  assert.equal(access.keys_jwe, 'encrypted')
+  const keys = sessionKeys(login.sessionToken)
+  const ts = now()
+  const nonce = random()
+  const signature = mac(
+    keys.key,
+    `hawk.1.header\n${ts}\n${nonce}\nGET\n/v1/session/status\nstorage.example.org\n443\n\n\n`,
+  )
+  const hawk = `Hawk id="${keys.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+  await assert.rejects(get('/v1/session/status', hawk), { status: 401 })
+  await assert.rejects(exchange(verifier), { status: 401 })
+  const bearer = 'Bearer ' + access.access_token
+  await assert.rejects(get('/1.0/sync/1.5', bearer), { status: 401 })
+  const token = await get('/1.0/sync/1.5', bearer, kid)
+  assert.equal(token.api_endpoint, origin + '/1.5/' + token.uid)
+  const request = signed(token)
+  const read = request('/info/collections')
+  assert.deepEqual(await read.run(), {})
+  await assert.rejects(read.run(), { status: 401 })
+  assert.throws(() => credential(db, 'https://other.example.org', String(token.uid), token.id), {
+    status: 401,
+  })
+  await post('/v1/session/destroy', {}, 'Bearer fxs_' + keys.id)
+  await assert.rejects(get('/1.0/sync/1.5', bearer, kid), { status: 401 })
+  await assert.rejects(request('/info/collections').run(), { status: 401 })
+})
+test('batch stays invisible until commit; failed writes never replace a snapshot', async () => {
+  const { signed, db, fail } = fixture()
+  const request = signed(testDevice(db, origin, did, kid)())
+  const path = '/storage/tabs'
+  const pending = request(path + '?batch=true', 'POST', '[{"id":"a","payload":"opaque"}]')
+  const { batch } = (await pending.run()) as any
+  assert.equal(pending.response?.status, 202)
+  assert.deepEqual(await request(path).run(), [])
+  const result = (await request(
+    path + '?batch=' + batch + '&commit=true',
+    'POST',
+    '[{"id":"b","payload":"x","ttl":0}]',
+  ).run()) as any
+  assert.deepEqual(await request(path).run(), ['a'])
+  const read = request(path + '/a')
+  assert.equal(((await read.run()) as any).payload, 'opaque')
+  assert.equal(Number(read.response?.headers.get('x-last-modified')), result.modified)
+  const stale = request(path + '/a', 'PUT', '{"payload":"new"}')
+  stale.headers.set('x-if-unmodified-since', '0')
+  await assert.rejects(stale.run(), { status: 412 })
+  fail()
+  await assert.rejects(request(path + '/a', 'DELETE').run(), { status: 503 })
+  assert.deepEqual(await request(path).run(), ['a'])
+})
+test('Space reload, large snapshots, competing commits, generation isolation and policy', async () => {
+  const { call } = fixture()
+  const a = await open(call, did, kid),
+    b = await open(call, did, kid)
+  a.state.modified = 1
+  const payload = 'x'.repeat(200000)
+  const items = Object.fromEntries(
+    ['a', 'b', 'c', 'd', 'e'].map((id) => [':' + id, { id, payload, modified: 1 }]),
+  )
+  a.state.collections[':tabs'] = { modified: 1, items }
+  await a.commit()
+  await assert.rejects(b.commit(), { status: 503 })
+  assert.deepEqual((await open(call, did, kid)).state, a.state)
+  assert.equal((await open(call, did, 'different')).state.modified, 0)
+  await assert.rejects(
+    personal(async (_, args) => ({ ...args, policy: { $type: 'members' } }), did),
+    { status: 403 },
+  )
+})

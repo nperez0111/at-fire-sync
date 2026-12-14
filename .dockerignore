@@ -1,0 +1,8 @@
+*
+!vite.config.ts
+!tsconfig.json
+!src/
+!package.json
+!pnpm-*.yaml
+!public/
+public/social.png

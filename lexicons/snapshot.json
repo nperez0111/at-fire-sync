@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "app.atfirefox.sync.snapshot",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A head (version, prefix, count, digest), create-only guard (version) or base64 snapshot chunk (content).",
+      "record": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "integer", "minimum": 1 },
+          "prefix": { "type": "string", "maxLength": 64 },
+          "count": { "type": "integer", "minimum": 1, "maximum": 80 },
+          "digest": { "type": "string", "maxLength": 43 },
+          "content": { "type": "string", "maxLength": 64000 }
+        }
+      }
+    }
+  }
+}

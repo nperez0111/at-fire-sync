@@ -1,0 +1,25 @@
+services:
+  sync:
+    image: at-fire-sync:local
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 96
+    logging:
+      options: { max-size: '10m', max-file: '3' }
+    environment:
+      PORT: '8000'
+      DB_KEY_FILE: /keys/db.key
+      OAUTH_KEY_FILE: /keys/oauth.jwk
+      ORIGIN: ${ORIGIN:-https://at-fire-sync.nickthesick.com}
+      SPACE_TYPE: ${SPACE_TYPE:-app.atfirefox.sync.space}
+    ports: ['127.0.0.1:8000:8000']
+    volumes: ['sync:/data', 'sync-key:/keys:ro']
+volumes:
+  sync:
+  sync-key:
+    external: true
+    name: ${COMPOSE_PROJECT_NAME:-at-firefox}_sync-key

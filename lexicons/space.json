@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "app.atfirefox.sync.space",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "literal:firefox",
+      "title": "Firefox Sync",
+      "description": "Personal space for Firefox Sync snapshots. Requires a personal access policy.",
+      "collections": ["app.atfirefox.sync.snapshot"]
+    }
+  }
+}

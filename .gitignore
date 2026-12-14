@@ -1,0 +1,10 @@
+node_modules/
+*.sqlite*
+.env*
+*.pem
+.output/
+.nitro/
+dist/
+.vite/
+coverage/
+public/social.png

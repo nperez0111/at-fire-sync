@@ -1,0 +1,148 @@
+"""Disposable Firefox integration test; run only in the isolated test container."""
+import subprocess as sp
+import tempfile
+import select
+import json
+import time
+from pathlib import Path
+from marionette_driver.marionette import Marionette
+
+origin="https://127.0.0.1:8443"
+
+def chrome(m, code):
+    with m.using_context("chrome"):
+        result = m.execute_async_script("""
+          const done = arguments[arguments.length - 1];
+          (async () => {
+            const {PlacesUtils} = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
+            const {FxAccountsConfig} = ChromeUtils.importESModule("resource://gre/modules/FxAccountsConfig.sys.mjs");
+            const {Service} = ChromeUtils.importESModule("resource://services-sync/service.sys.mjs");
+            """ + code + """
+          })().then(v=>done({value:v}),e=>done({error:String(e)+e.stack}));
+        """,script_timeout=60000)
+        if "error" in result:
+            raise RuntimeError(result["error"])
+        return result.get("value")
+
+def check_handle_picker(m):
+    m.navigate(origin+"/test-picker")
+    field=m.find_element("css selector","input[name=handle]")
+    field.send_keys("alice")
+    for _ in range(50):
+        if m.execute_script("return !!document.querySelector('[role=option]')"):break
+        time.sleep(.1)
+    else:raise RuntimeError("No matching handle suggestion")
+    field.send_keys("\ue015\ue007")  # ArrowDown, Enter
+    assert m.execute_script("return !document.body.dataset.submission && document.querySelector('[name=handle]').value === 'alice.example.org'")
+    field.clear()
+    field.send_keys("unlisted.example.org\ue007")
+    submission=m.execute_script("return document.body.dataset.submission")
+    assert submission and json.loads(submission)=={"handle":"unlisted.example.org","return":"/settings/clients"},submission
+    print("PASS: handle selection and manual submission preserve the login flow")
+    m.navigate(origin+"/narrow")
+    assert m.execute_async_script("""
+      const done=arguments[arguments.length-1], frame=document.querySelector('iframe')
+      const doc=frame.contentDocument
+      doc.querySelector('.af-disconnect summary').click()
+      if (doc.documentElement.scrollWidth > frame.clientWidth) return done(false)
+      frame.onload=()=>done(!!frame.contentDocument.querySelector('[role=status]') &&
+        !frame.contentDocument.querySelector('form[action="/settings/disconnect"]'))
+      doc.querySelector('form[action="/settings/disconnect"] button').click()
+    """, script_timeout=5000)
+    print("PASS: disconnect and confirmation at phone width")
+
+def run_profile(recovery=None):
+    with tempfile.TemporaryDirectory() as profile:
+        db="sql:"+profile
+        sp.run(["certutil","-N","-d",db,"--empty-password"],check=True)
+        sp.run(["certutil","-A","-d",db,"-n","test","-t","C,,","-i","/tmp/ca.pem"],check=True)
+        Path(profile,"user.js").write_text(f"""
+          user_pref("identity.fxaccounts.autoconfig.uri","{origin}");
+          user_pref("browser.shell.checkDefaultBrowser",false);
+          user_pref("browser.startup.page",0);
+          user_pref("services.sync.log.appender.dump","Error");
+          user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification",true);
+        """)
+        ff=sp.Popen(["firefox-esr","--headless","--no-remote","--profile",profile,
+                     "--marionette","--remote-allow-system-access"])
+        try:
+            m=Marionette(host="127.0.0.1",port=2828)
+            m.start_session()
+            print("Firefox",m.session_capabilities["browserVersion"])
+            if not recovery:
+                check_handle_picker(m)
+            url=chrome(m,'return await FxAccountsConfig.promiseConnectAccountURI("sync","preferences");')
+            m.navigate(url)
+            assert m.execute_script("return location.origin")==origin
+            if not recovery:
+                m.find_element("id","generate").click()
+                key=m.execute_script("return document.querySelector('#recovery').value")
+            else:
+                m.find_element("id","recovery").send_keys(recovery)
+                key=recovery
+            m.find_element("id","connect").click()
+            for _ in range(100):
+                message=m.execute_script("return document.querySelector('output').textContent")
+                if message:break
+                time.sleep(.25)
+            assert message.startswith("Firefox accepted"),message
+            print(message)
+            if not recovery:
+                m.navigate(origin+"/pair")
+                m.find_element("id","qr-action").click()
+                for _ in range(20):
+                    if m.execute_script("return document.querySelector('#qr-controls output').textContent.includes('saved recovery key')"):break
+                    time.sleep(.1)
+                else:raise RuntimeError("Pairing did not show a recovery key error")
+                m.find_element("id","recovery").send_keys(key)
+                m.find_element("id","qr-action").click()
+                for _ in range(40):
+                    if m.execute_script("""const c=document.querySelector('#qr-image');
+                        return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
+                    time.sleep(.25)
+                else:raise RuntimeError("Pairing QR did not render")
+                print("PASS: Firefox rendered the pairing QR")
+                chrome(m,"""await PlacesUtils.bookmarks.insert({
+                  parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-firefox-test",
+                  title:"AT Firefox integration bookmark"});""")
+            # Login starts a background sync. Waiting for its lock shouldn't
+            # consume the manual sync attempts on a busy test host.
+            deadline=time.monotonic()+120
+            attempts=0
+            while time.monotonic()<deadline and attempts<5:
+                time.sleep(2)
+                result=chrome(m,"""
+                  if (Service.locked) return {locked:true};
+                  await Service.sync({why:"user"});
+                  const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-firefox-test"});
+                  return {bookmark:b?.title==="AT Firefox integration bookmark",
+                          sync:Service.status?.sync,login:Service.status?.login};
+                """)
+                if result.get("locked"):continue
+                attempts+=1
+                if result["bookmark"] and result.get("sync")=="success.sync":return key
+            phase="restore" if recovery else "upload"
+            raise RuntimeError(f"Bookmark {phase} failed after {attempts} manual syncs: {result}")
+        finally:
+            ff.terminate()
+            ff.wait(timeout=15)
+
+sp.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+        "-subj","/CN=Test CA","-addext","basicConstraints=critical,CA:TRUE",
+        "-keyout","/tmp/ca.key","-out","/tmp/ca.pem"],check=True,stderr=sp.DEVNULL)
+sp.run(["openssl","req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=localhost",
+        "-addext","subjectAltName=IP:127.0.0.1","-keyout","/tmp/key.pem","-out","/tmp/test.csr"],
+       check=True,stderr=sp.DEVNULL)
+sp.run(["openssl","x509","-req","-in","/tmp/test.csr","-CA","/tmp/ca.pem","-CAkey","/tmp/ca.key",
+        "-copy_extensions","copy","-days","1","-out","/tmp/cert.pem"],check=True)
+server=sp.Popen(["node","--import","tsx","test/desktop.ts"],stdout=sp.PIPE,text=True)
+try:
+    assert server.stdout.readline().strip()=="ready"
+    key=run_profile()
+    assert select.select([server.stdout],[],[],5)[0] and server.stdout.readline().strip()=="encrypted bookmarks", \
+        "Expected encrypted Firefox bookmark records in the Space snapshot"
+    run_profile(key)
+    print("PASS: bookmark transferred to a second independent Firefox profile")
+finally:
+    server.terminate()
+    server.wait()

@@ -1,0 +1,72 @@
+import { readdirSync } from 'node:fs'
+import { H3 } from 'h3'
+import { remote, scope } from '../src/storage/spaces.ts'
+import type { Service } from '../src/http/service.ts'
+import { Failure, hash, random, type Store } from '../src/core/shared.ts'
+import { createLink } from '../src/firefox/link.ts'
+import { issueForDevice } from '../src/firefox/tokens.ts'
+
+// Mount the same file handlers in an isolated H3 instance for each in-memory database.
+const files = readdirSync(new URL('../src/routes/', import.meta.url), {
+  recursive: true,
+  encoding: 'utf8',
+})
+const routes = await Promise.all(
+  files
+    .filter((file) => file.endsWith('.ts'))
+    .map(async (file) => {
+      const [, name, method] = file.match(/^(.*)\.(get|put|post|delete)\.ts$/)!
+      const path = ('/' + name).replace(/\/index$/, '') || '/'
+      const { default: handler } = await import('../src/routes/' + file)
+      return {
+        method: method as 'get' | 'put' | 'post' | 'delete',
+        path: path.replace(/\[(\w+)\]/g, ':$1'),
+        handler,
+      }
+    }),
+)
+
+export function testApp(
+  db: Store,
+  origin: string,
+  options: Partial<Pick<Service, 'getRemote' | 'oauth'>> = {},
+) {
+  const service: Service = {
+    db,
+    origin,
+    scope,
+    oauth: {} as Service['oauth'],
+    getRemote: remote,
+    ...options,
+  }
+  const app = new H3()
+  app.use((event) => {
+    event.context.service = service
+  })
+  for (const route of routes) app.on(route.method, route.path, route.handler)
+  return {
+    async request(path: string, init?: RequestInit) {
+      return app.request(new URL(path, origin).href, init)
+    },
+  }
+}
+
+export function browserCookie(db: Store, did: string, session = 'fixture') {
+  db.set('browser:' + hash(session), did)
+  return `__Host-session=${session}`
+}
+
+export function testDevice(db: Store, origin: string, did: string, kid: string) {
+  const link = createLink(db, did, origin, kid, hash('proof'))
+  const grant = 'session:' + hash(random())
+  db.set(grant, { did, binding: hash(link.secret) })
+  return () => issueForDevice({ db, origin }, link, grant)
+}
+
+export async function result(response: Response): Promise<any> {
+  if (response.status >= 400) throw new Failure(response.status)
+  const body = await response.text()
+  return body && response.headers.get('content-type')?.includes('application/json')
+    ? JSON.parse(body)
+    : body
+}

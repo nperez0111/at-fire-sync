@@ -1,0 +1,64 @@
+import { test, expect } from 'vitest'
+import { generateKeyPair, exportJWK } from 'jose'
+import { browserCookie, result, testApp } from './app.ts'
+import { createLink } from '../src/firefox/link.ts'
+import { iosClient, sessionScope } from '../src/firefox/native.ts'
+import { hash, random, Store } from '../src/core/shared.ts'
+
+test('Settings scan is single-claim, desktop-approved and bound to native PKCE', async () => {
+  const db = new Store(':memory:')
+  const origin = 'https://sync.example',
+    browser = random(),
+    did = 'did:plc:test'
+  const kid = '1700000000000-abcdefghijklmnopqrstuv',
+    proof = hash('test')
+  const cookie = browserCookie(db, did, browser)
+  const app = testApp(db, origin)
+  createLink(db, did, origin, kid, proof)
+  const call = async (path: string, data: object, desktop = false): Promise<any> =>
+    result(
+      await app.request(path, {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { origin, ...(desktop && { cookie }) },
+      }),
+    )
+  const verifier = random()
+  const { publicKey } = await generateKeyPair('ECDH-ES')
+  const query = new URLSearchParams({
+    client_id: iosClient,
+    context: 'oauth_webchannel_v1',
+    state: random(),
+    code_challenge: hash(verifier),
+    code_challenge_method: 'S256',
+    access_type: 'offline',
+    keys_jwk: Buffer.from(JSON.stringify(await exportJWK(publicKey))).toString('base64url'),
+    scope: `profile https://identity.mozilla.com/apps/oldsync ${sessionScope}`,
+  }).toString()
+  await expect(call('/pair/start', { kid, proof: random() }, true)).rejects.toMatchObject({
+    status: 409,
+  })
+  const { id, key } = await call('/pair/start', { kid, proof }, true)
+  await expect(call('/pair/join', { id, key: random(), query })).rejects.toMatchObject({
+    status: 403,
+  })
+  const { ticket } = await call('/pair/join', { id, key, query })
+  await expect(call('/pair/join', { id, key, query })).rejects.toMatchObject({ status: 403 })
+  expect(await call('/pair/receive', { id, ticket })).toEqual({})
+  const { ios } = await call('/pair/status', { id }, true)
+  const approve = { id, challenge: ios.code_challenge, jwe: 'encrypted' }
+  await expect(call('/pair/approve', approve)).rejects.toMatchObject({ status: 403 })
+  await call('/pair/approve', approve, true)
+  await expect(call('/pair/receive', { id, ticket: key })).rejects.toMatchObject({ status: 403 })
+  const { code, sessionToken } = await call('/pair/receive', { id, ticket })
+  await expect(call('/pair/receive', { id, ticket })).rejects.toMatchObject({ status: 410 })
+  const grant = { client_id: iosClient, code, grant_type: 'authorization_code' }
+  await expect(
+    call('/v1/oauth/token', { ...grant, code_verifier: random() }),
+  ).rejects.toMatchObject({ status: 401 })
+  expect(await call('/v1/oauth/token', { ...grant, code_verifier: verifier })).toMatchObject({
+    keys_jwe: 'encrypted',
+    session_token: sessionToken,
+  })
+  db.db.close()
+})

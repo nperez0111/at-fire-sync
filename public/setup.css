@@ -1,0 +1,419 @@
+.af-setup {
+  --af-ink: var(--ink);
+  --af-teal: var(--teal);
+  --af-line: var(--line);
+  width: min(calc(100% - 2rem), 46rem);
+  margin: clamp(2rem, 5vw, 5rem) auto;
+  color: var(--af-ink);
+  font:
+    1rem/1.6 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 2rem;
+}
+.af-setup * {
+  box-sizing: border-box;
+}
+.af-setup [hidden],
+.af-setup :is(output, p):empty {
+  display: none;
+}
+.af-setup h1,
+.af-setup h2 {
+  font-family: Space, sans-serif;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+  margin: 0 0 1.25rem;
+  color: inherit;
+}
+.af-setup h1 {
+  font-size: clamp(2.2rem, 6vw, 3.75rem);
+}
+.af-setup h2 {
+  font-size: clamp(1.55rem, 4vw, 2rem);
+}
+.af-setup p {
+  margin: 1rem 0;
+}
+.af-setup .af-kicker {
+  font:
+    bold 0.8rem Space,
+    sans-serif;
+  letter-spacing: 0.12em;
+  color: var(--af-teal);
+  text-transform: uppercase;
+}
+.af-setup a,
+.af-setup summary {
+  color: var(--af-teal);
+  font-weight: 650;
+  text-underline-offset: 0.2em;
+}
+.af-setup a:hover {
+  text-decoration: underline;
+}
+.af-setup :is(a, button, input, summary):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.af-devices {
+  display: flex;
+  padding: 0.3rem;
+  background: var(--soft);
+  border-radius: 1rem;
+  margin-bottom: 1.25rem;
+}
+.af-devices a {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.45rem;
+  border-radius: 0.75rem;
+  text-decoration: none;
+}
+.af-devices [aria-current] {
+  background: var(--af-ink);
+  color: var(--inverse);
+}
+.af-devices small {
+  background: #ffd3ba;
+  color: #112f30;
+  border-radius: 1rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.af-setup #ios {
+  counter-reset: instruction;
+}
+#ios h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+  margin: 1.8rem 0 0;
+  font:
+    bold 1.22rem/1.2 Space,
+    sans-serif;
+}
+#ios h3::before {
+  counter-increment: instruction;
+  content: counter(instruction);
+  color: #112f30;
+  background: #ff7148;
+  border-radius: 50%;
+  flex: 0 0 1.8rem;
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1.8rem;
+}
+#ios ul {
+  padding-left: 1.25rem;
+}
+.af-settings {
+  border: 1px solid var(--af-line);
+  border-radius: 1rem;
+  padding: 0 1rem;
+  font-size: 0.95rem;
+}
+.af-settings > div:not(.af-value) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--af-line);
+  padding: 0.85rem 0;
+}
+.af-settings b {
+  background: var(--soft);
+  border-radius: 1rem;
+  padding: 0.15rem 0.85rem;
+}
+.af-settings > :first-child b {
+  background: var(--af-teal);
+  color: var(--inverse);
+}
+.af-settings strong {
+  display: block;
+  margin-top: 1rem;
+}
+.af-setup nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+  margin: 0 0 1.25rem;
+}
+.af-setup nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.1rem;
+  border-bottom: 3px solid var(--af-line);
+  text-decoration: none;
+  font:
+    bold 0.95rem Space,
+    sans-serif;
+}
+.af-setup nav span {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--af-line);
+  border-radius: 50%;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.af-setup nav [aria-current] {
+  border-color: #ff7148;
+  color: var(--af-ink);
+}
+.af-setup nav [aria-current] span {
+  color: #112f30;
+  background: #ff7148;
+  border-color: transparent;
+}
+.af-setup .af-panel {
+  padding: clamp(1.1rem, 4vw, 2.25rem);
+  background: var(--panel);
+  border: 1px solid var(--af-line);
+  border-radius: 1.4rem;
+  box-shadow: 0 5px 0 #112f3008;
+  outline: none;
+}
+.af-setup .af-panel > :first-child {
+  margin-top: 0;
+}
+.af-setup .af-panel > :last-child {
+  margin-bottom: 0;
+}
+.af-setup ol {
+  padding-left: 1.4rem;
+}
+.af-setup li {
+  padding-left: 0.35rem;
+  margin: 1rem 0;
+}
+.af-setup li::marker {
+  color: var(--af-teal);
+  font-weight: bold;
+}
+.af-setup .af-row,
+.af-setup .af-value {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 1rem 0 0.5rem;
+}
+.af-setup .af-value {
+  background: var(--soft);
+  border-radius: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  margin: 0.6rem 0 1.2rem;
+}
+.af-setup code {
+  font-size: 0.93rem;
+  user-select: all;
+}
+.af-setup .af-note,
+.af-setup output {
+  display: block;
+  font-size: 0.95rem;
+  padding: 0.75rem 1rem;
+  background: var(--paper);
+  border-left: 3px solid #ff7148;
+  margin: 1.4rem 0;
+}
+.af-setup output {
+  color: var(--error);
+}
+.af-setup output[data-success] {
+  color: var(--af-teal);
+  border-color: currentColor;
+}
+.af-setup label {
+  display: block;
+  font-weight: 650;
+  margin: 0;
+}
+.af-setup input {
+  display: block;
+  width: 100%;
+  margin: 0.45rem 0 0.75rem;
+  font:
+    1rem/1.5 ui-monospace,
+    monospace;
+  padding: 0.8rem;
+  color: inherit;
+  background: var(--field);
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+}
+.af-setup .af-small,
+.af-setup .af-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font:
+    bold 1rem/1.3 Space,
+    sans-serif;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 2rem;
+  padding: 0.85rem 1.25rem;
+  text-decoration: none;
+  text-align: center;
+  color: var(--inverse);
+  background: var(--af-teal);
+  max-width: 100%;
+}
+.af-setup .af-action:only-child {
+  margin-left: auto;
+}
+.af-setup .af-small {
+  background: transparent;
+  color: var(--af-teal);
+  border-color: var(--border);
+  padding: 0.55rem 0.85rem;
+  font-size: 0.88rem;
+}
+.af-setup :is(.af-action, .af-small):hover:not(:disabled) {
+  color: var(--inverse);
+  background: var(--af-ink);
+  text-decoration: none;
+}
+.af-setup button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.af-setup .af-help {
+  margin: 2.5rem 0 1rem;
+  font-size: 1.45rem;
+}
+.af-setup details {
+  border-top: 1px solid var(--af-line);
+  padding: 1rem 0;
+}
+.af-setup summary {
+  cursor: pointer;
+}
+.af-setup details[open] summary {
+  margin-bottom: 1rem;
+}
+@media (max-width: 36rem) {
+  .af-devices a {
+    font-size: 0.9rem;
+    flex: auto;
+  }
+  .af-setup nav a {
+    flex-direction: column;
+    font-size: 0.8rem;
+  }
+  .af-setup .af-value code {
+    width: 100%;
+  }
+  .af-setup .af-value .af-small {
+    margin-left: auto;
+  }
+  .af-setup .af-row .af-action {
+    padding-inline: 0.85rem;
+  }
+}
+#qr-image:not([hidden]),
+#qr-number {
+  display: block;
+  margin: 1rem auto;
+  max-width: 100%;
+  text-align: center;
+  font: bold 2rem monospace;
+  letter-spacing: 0.16em;
+}
+#qr-image {
+  border-radius: 12px;
+}
+.af-account {
+  max-width: 38rem;
+  margin-block: 1.5rem 3rem;
+}
+.af-account h1 {
+  font-size: clamp(1.7rem, 5vw, 2.6rem);
+  line-height: 1.15;
+}
+.af-account [role='status'] {
+  background: var(--soft);
+  color: var(--af-teal);
+  border-left: 4px solid;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+.af-account details {
+  border: none;
+  padding: 0;
+  font-size: 0.92rem;
+}
+.af-account :is(summary, .af-small, .af-action) {
+  min-height: 2.75rem;
+}
+.af-account summary {
+  padding-block: 0.65rem;
+}
+.af-account summary:hover {
+  text-decoration: underline;
+}
+.af-account details[open] summary {
+  margin-bottom: 0;
+}
+.af-account h2 {
+  margin: 1.25rem 0 0.8rem;
+}
+.af-account .af-client {
+  margin-bottom: 0.8rem;
+  padding: 1.1rem 1.15rem 0.45rem;
+  border-radius: 1rem;
+}
+.af-client .af-kicker {
+  margin-bottom: 0.35rem;
+  font-size: 0.73rem;
+}
+.af-client h3 {
+  font:
+    bold 1.3rem/1.2 Space,
+    sans-serif;
+  letter-spacing: -0.025em;
+}
+.af-client .af-updated {
+  color: var(--muted);
+  font-size: 0.86rem;
+  margin: 0.25rem 0 0.55rem;
+}
+.af-controls {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.5rem;
+  border-top: 1px solid var(--af-line);
+}
+.af-controls details[open] {
+  width: 100%;
+}
+.af-controls form {
+  padding-block: 0.5rem;
+}
+.af-controls .af-row {
+  justify-content: flex-start;
+  margin: 0;
+}
+.af-controls .af-action {
+  padding: 0.6rem 0.85rem;
+  font-size: 0.92rem;
+}
+.af-disconnect summary {
+  color: var(--error);
+}
+.af-disconnect button {
+  background: var(--error);
+}

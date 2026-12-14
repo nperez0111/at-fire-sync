@@ -1,0 +1,208 @@
+import { raw } from 'hono/html'
+import { Home, Arrow } from './home.tsx'
+const accountDefault = 'https://at-fire-sync.nickthesick.com'
+
+export const accountOrigin = () => process.env.ORIGIN || accountDefault
+
+function Brand() {
+  return (
+    <>
+      <img width="39" height="39" alt="" src="/mark.svg" />
+      AT Fire Sync
+    </>
+  )
+}
+const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
+const description =
+  'Sign in once with your AT Protocol handle to sync Firefox bookmarks, tabs and history through your personal Space.'
+
+function Head({ account, path }: { account: string; path: string }) {
+  const home = path === '/'
+  const label = home
+    ? title
+    : path === '/setup'
+      ? 'Set up Firefox Sync | AT Fire Sync'
+      : path === '/privacy'
+        ? 'Privacy | AT Fire Sync'
+        : 'Connect | AT Fire Sync'
+  return (
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width,initial-scale=1" />
+      <title>{label}</title>
+      <meta name="color-scheme" content="light dark" />
+      <script src="/theme.js"></script>
+      <meta name="description" content={description} />
+      {path ? (
+        <>
+          <link rel="canonical" href={account + path} />
+          <meta property="og:url" content={account + path} />
+        </>
+      ) : (
+        <meta name="robots" content="noindex,nofollow" />
+      )}
+      <meta property="og:type" content="website" />
+      <meta property="og:site_name" content="AT Fire Sync" />
+      <meta property="og:title" content={label} />
+      <meta property="og:description" content={description} />
+      <meta property="og:image" content={account + '/social.png'} />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content="AT Fire Sync. Your Firefox. Your Space." />
+      <meta name="twitter:card" content="summary_large_image" />
+      <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+      <link rel="preload" href="/space.ttf" as="font" type="font/ttf" crossorigin="anonymous" />
+      <link rel="stylesheet" href="/site.css" />
+      {home ? (
+        <link rel="preload" href="/flight.svg" as="image" />
+      ) : (
+        <>
+          <link rel="stylesheet" href="/setup.css" />
+          <script type="module" src="/setup.js"></script>
+        </>
+      )}
+    </head>
+  )
+}
+
+function Header({ account }: { account: string }) {
+  return (
+    <header class="mast wrap">
+      <a class="brand" href={account + '/'}>
+        <Brand />
+      </a>
+      <nav aria-label="Main">
+        <a href={account + '/#how'}>How it works</a>
+        <a href={account + '/#faq'}>FAQ</a>
+        <a class="pill" href={account + '/setup'}>
+          Set up Firefox <Arrow />
+        </a>
+      </nav>
+    </header>
+  )
+}
+
+function Footer({ account }: { account: string }) {
+  return (
+    <footer class="foot wrap">
+      <a class="brand" href={account + '/'}>
+        <Brand />
+      </a>
+      <small>Independent project. Not affiliated with Mozilla.</small>
+      <a href={account + '/settings'}>Account & devices</a>
+      <a href={account + '/privacy'}>Privacy</a>
+      <a href={account + '/#faq'}>Help</a>
+      <label class="theme" hidden>
+        Theme{' '}
+        <select id="theme" autocomplete="off">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </footer>
+  )
+}
+// Callers supply rendered fragments; only this boundary accepts trusted markup.
+
+export function page(content: string, path = '') {
+  const account = accountOrigin()
+  return (
+    '<!doctype html>' +
+    String(
+      <html lang="en">
+        <Head account={account} path={path} />
+        <body>
+          <a class="skip" href="#main">
+            Skip to content
+          </a>
+          <Header account={account} />
+          <main id="main">{raw(content)}</main>
+          <Footer account={account} />
+        </body>
+      </html>,
+    )
+  )
+}
+
+export function home() {
+  return String(<Home />)
+}
+
+export function login(target?: '/pair' | '/settings' | '/settings/clients', ios?: string) {
+  const qr = target === '/pair'
+  return String(
+    <section class="sheet">
+      <div class="eyebrow">AT Fire Sync</div>
+      <h1>{qr ? 'Pair your iPhone' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
+      <p>
+        {qr
+          ? 'Sign in with the AT handle you already use for Sync. Have your saved recovery key ready.'
+          : target
+            ? 'Sign in with your AT handle to manage your Firefox devices. You won’t need your Sync recovery key.'
+            : 'Your provider will ask you to sign in and approve access to your Firefox Space. We’ll create it if needed.'}
+      </p>
+      <link rel="stylesheet" href="/typeahead.css" />
+      <script type="module" src="/typeahead.js"></script>
+      <form action="/login" method="post">
+        <label for="handle">AT Protocol handle</label>
+        <actor-typeahead host="https://typeahead.waow.tech" rows="4">
+          <input
+            name="handle"
+            required
+            id="handle"
+            autocomplete="username"
+            autocapitalize="off"
+            spellcheck={false}
+            maxLength={254}
+            placeholder="alice.bsky.social"
+          />
+        </actor-typeahead>
+        {ios !== undefined && <input type="hidden" name="ios" value={ios} />}
+        {target ? <input type="hidden" name="return" value={target} /> : null}
+        <button class="pill primary">
+          Continue with AT Protocol <Arrow />
+        </button>
+      </form>
+      <p>Enter your handle here. Your password stays with your provider.</p>
+      <a href={accountOrigin() + '/setup'}>View setup instructions</a>
+    </section>,
+  )
+}
+
+export const privacy = String(
+  <section class="sheet">
+    <h1>Privacy</h1>
+    <h2>Handle suggestions</h2>
+    <p>
+      As you type in the handle field, your browser sends search text to typeahead.waow.tech and
+      requests profile pictures from cdn.bsky.app. You can enter a full handle even if suggestions
+      are unavailable.
+    </p>
+    <h2>Identity</h2>
+    <p>
+      AT Fire Sync uses AT Protocol OAuth to sign you in and request access to your Firefox Space.
+      It stores authorization state, provider tokens, your identity, Firefox sessions, device
+      details, a signing secret and a key fingerprint. Short-lived cookies keep your browser signed
+      in for ten minutes.
+    </p>
+    <h2>Storage</h2>
+    <p>
+      Sync temporarily stores batches locally and writes snapshots to your personal AT Space.
+      Firefox encrypts sensitive records before sync. Some metadata is unencrypted, including
+      collection names and modification times. Your PDS controls access to the Space.
+    </p>
+    <h2>Your key</h2>
+    <p>
+      The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
+      the server as you would any provider of software handling secrets. Save the key privately and
+      never share it.
+    </p>
+    <h2>Disconnecting</h2>
+    <p>
+      Sign out in Firefox and revoke AT Fire Sync at your AT provider. This stops future access once
+      tokens expire; it does not erase existing snapshots, local profiles or service databases.
+      Contact your server operator for deletion. No third-party analytics or remote fonts are used.
+    </p>
+  </section>,
+)

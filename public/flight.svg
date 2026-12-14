@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 540" role="img" aria-labelledby="title">
+  <title id="title">A paper airplane soaring over a sunlit alpine lake</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#75cec4"/>
+      <stop offset=".45" stop-color="#c1e6cd"/>
+      <stop offset="1" stop-color="#fff0bd"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".2" y2="1">
+      <stop stop-color="#ff6239"/>
+      <stop offset=".55" stop-color="#ff7148"/>
+      <stop offset="1" stop-color="#ffac59"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".12" y2="1">
+      <stop stop-color="#b3ebce"/>
+      <stop offset=".27" stop-color="#62d5c1"/>
+      <stop offset=".76" stop-color="#1ba99d"/>
+      <stop offset="1" stop-color="#007d78"/>
+    </linearGradient>
+    <linearGradient id="slope" x2=".35" y2="1">
+      <stop stop-color="#187e75"/>
+      <stop offset="1" stop-color="#69b599"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".85" y2=".5">
+      <stop stop-color="#fffef6"/>
+      <stop offset="1" stop-color="#fff4d8"/>
+    </linearGradient>
+    <clipPath id="window">
+      <circle cx="326" cy="279" r="238"/>
+    </clipPath>
+    <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".67" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <!-- A wind-shaped fir, with its roots at the origin. -->
+    <path id="fir" d="M-1.6 0l.3-19-9 4 2-4-12 5 7-9-5 1 8-8-4 1 8-10-10 4 3-5-5 1 9-9-3 1 7-10-9 5 4-7-3 1 8-12-5 2 5-10-2 1 5-12L0-101l3 15 3 6-2-1 6 14-5-3 7 11-2 1 5 6-10-4 6 8-2 1 9 10-7-2 4 5-10-5 9 12-4-1 10 10-5-1 5 6-12-6 2 4-9-4L2 0Z"/>
+    <g id="stand">
+      <use xlink:href="#fir" transform="scale(.68 .83)"/>
+      <use xlink:href="#fir" transform="translate(15) scale(.5 .61)"/>
+      <use xlink:href="#fir" transform="translate(25) scale(.74 .99)"/>
+      <use xlink:href="#fir" transform="translate(41) scale(.56 .74)"/>
+      <use xlink:href="#fir" transform="translate(53) scale(.6 .53)"/>
+      <use xlink:href="#fir" transform="translate(63) scale(.5 .7)"/>
+      <use xlink:href="#fir" transform="translate(80) scale(.83 .93)"/>
+      <use xlink:href="#fir" transform="translate(95) scale(.58 .67)"/>
+    </g>
+    <g id="wood">
+      <use xlink:href="#stand"/>
+      <use xlink:href="#stand" x="106"/>
+      <use xlink:href="#stand" x="212"/>
+    </g>
+  </defs>
+
+  <g clip-path="url(#window)">
+    <path fill="url(#sky)" d="M80 35h490v330H80z"/>
+    <circle cx="407" cy="204" r="82" fill="url(#sun)"/>
+    <g fill="#fff9df">
+      <path d="M82 175q20-14 40-12 11-16 32-12 19-25 43-14 13 5 16 15 17-3 29 7l45 5-117 4-12 5z"/>
+      <path d="M233 132q17-4 23-10 13-9 24-2 10-16 29-9 8 3 12 11l50 6-91 1zM264 142l44-3 15 2z"/>
+      <path d="M423 215l40-5q10-11 24-9 14-16 31-15 17-1 30 12l34 19-100-2zM379 222l68-3 25 3-56 2z"/>
+      <path d="M295 242l37-5q11-10 24-6l46 6zM105 206l54-5 23 3z"/>
+    </g>
+
+    <!-- Glaciers beyond the pass -->
+    <path fill="#8bbcaf" d="M236 304l63-54 9 2 24-21 17 17 8-3 23 19 29-31 13 10 9-3 41 38 60-14v94H236z"/>
+    <path fill="#fff4cd" d="M303 271l29-40 17 17 8-3 23 19-22-12-5 6-9-5-6 2-7-13-5 14-5-2zm69 9 37-47 13 10 9-3 21 20-20-10-7 9-16-18-6 18-3-7z"/>
+    <path fill="#5a9f94" d="M458 255l19-17 11-2 39-41 10 14 6 1 37 41v99H361l29-38 15-3 23-31 12-2z"/>
+    <path fill="#267e7b" d="M527 195l10 14 6 1 37 41v77l-137 5 61-52-12 2 29-40-7 3 14-24z"/>
+    <path fill="#fff4d7" d="M445 271l32-33 11-2 39-41-7 24-11 8-3 11-9 5-18 25 4-16-9 1-13 12 6-12z"/>
+    <path fill="#bde2ce" d="M527 195l10 14 6 1 22 24-20-11 1 8-12-14-2 13-12-11z"/>
+    <path fill="#87c2aa" d="M475 290l30-37 5-2-22 32-15 12-13 20-29 11zm29-2 30-45-11 25-8 4z"/>
+
+    <!-- The north face -->
+    <path fill="url(#slope)" d="M65 252l52-43 12 4 20-19 14 6 20-19 9 3 31-34 11 14 9 4 18 26 15 5 34 41 12 4 22 28 13 4 55 60-41 28H65z"/>
+    <path fill="#91c6a5" d="M85 269l61-47 23-7 34-35 20-30-8 39-26 52 6-6-10 31-16 15-7 25-67 3z"/>
+    <path fill="#006b63" d="M204 224l19-74 11 14 9 4 18 26 15 5 34 41 12 4 22 28 13 4 55 60-52-24-50-47 6 14-29-24-14-26-11-3 17 39-36-40-6-19-8-7 7 48-14-10-8-29z"/>
+    <path fill="#fff8de" d="M101 233l16-24 12 4 20-19 14 6 20-19 9 3 31-34-4 26-9 14-7 22-4-9-18 21 4-17-21 18-6 17-16 12 10-20 1-15-13 8 8-17-17 13-6-5z"/>
+    <path fill="#cae6d3" d="M223 150l11 14 9 4 18 26 15 5 34 41-24-17-17-17-9-2 5 11-13-9-12-23 1 13-11-10-11-10z"/>
+    <path fill="#fff8de" d="M204 227l9-27 4-3-7 23-9 14zm-35 14 17-18-10 17-5 1-13 20zm68-57 9 19 9 7-4-11zm35 29 9 14 9 7-8-13zm22 28 16-1 12 4 22 28-23-18-7-2-2 4-9-10z"/>
+    <path fill="#408f80" d="M148 280l42-47-10 21-18 17-13 21zm52-16 17-44-3 32 10 26-12-15-11 21-24 10z"/>
+    <path fill="#85bda2" d="M222 302l14-42 6 9 9-3 34 32 34-12 17 8 13-3 12 6 37-11 30 14 16 37-196 9z"/>
+    <path fill="#4a9e85" d="M158 304l91-18 22 5 17 14 39 5 22 11 27 3 48 31H152z"/>
+    <path fill="#287d70" d="M580 240l-39 14-19 18-27 6-16 14-27 7-10 9-32 6-24 12-22 4-31 22h247z"/>
+    <path fill="#0b615c" d="M72 242l35 9 27 17 17 3 24 11 21 4 38 24 31 6 28 15 24 4 33 17H73z"/>
+    <g fill="#0b615c">
+      <use xlink:href="#wood" transform="translate(93 267) rotate(19) scale(.38 .24)"/>
+      <use xlink:href="#wood" transform="translate(193 297) rotate(22) scale(.32 .17)"/>
+      <use xlink:href="#wood" transform="translate(275 330) rotate(17) scale(.22 .095)"/>
+    </g>
+    <g fill="#064e4c">
+      <path d="M573 271l-48 21-36 19-49 14-26 11-37 7-15 10h211z"/>
+      <use xlink:href="#wood" transform="translate(547 295) rotate(-23) scale(-.41 .28)"/>
+      <use xlink:href="#wood" transform="translate(451 329) rotate(-16) scale(-.27 .14)"/>
+    </g>
+
+    <!-- Light on the water -->
+    <path fill="url(#water)" d="M72 349h508v178H72z"/>
+    <path fill="#41b7a5" d="M96 349h212l30 2-74 3 36 2-85 5 47 4-104 9 92 3-142 15zm472 0H401l-14 2 74 2-43 4 62 3-17 4 63 3-25 5 51 3z"/>
+    <path fill="#fff3ba" d="M309 350h86l-37 2zm19 5 47-1 28 2-65 1zm-13 6 40-2 27 2-35 2zm32 6 43-2 19 2-46 2zm-15 6 34-2 12 2-29 2zm6 7 54-3-9 3-38 2zm-29 7 42-2 11 2-35 2zm49 7 21-2 32 2-51 2zm-35 8 51-2-29 4zm13 11 19-3 37 2-43 3zm-20 12 33-3 11 2-34 3zm43 12 31-3 7 2-29 3z"/>
+    <path fill="none" stroke="#d4f5d6" stroke-width="1.6" stroke-linecap="round" d="M282 366h33m-49 16h31m-60 12h70m91-20h40m-23 11h49m-55 20h15m-158 12h40m78 6h43m-176 16h62m-24 11h54m12 10h41m-104 8h43"/>
+    <path fill="#008c82" d="M92 379l172 3-90 6 62 3-48 4 82 8-161 8zm490-5-142 4 58 3-34 4 49 4-86 7 148 2zM194 424l90 5-79 2zm177 30 101-9-24 9zm-81 29 85-6-16 6z"/>
+    <g fill="#084442">
+      <path d="M69 277l80 31 28 18 26 7 22 14 27 8 14 8 22 3-15 3H69z"/>
+      <use xlink:href="#wood" transform="translate(101 313) rotate(22) scale(.38 .42)"/>
+      <use xlink:href="#wood" transform="translate(185 343) rotate(17) scale(.28 .26)"/>
+      <use xlink:href="#stand" transform="translate(248 361) rotate(13) scale(.23 .16)"/>
+    </g>
+    <path fill="#016960" d="M98 369h175l-26 4-39 1 16 4-91 2z"/>
+    <g fill="#006b63">
+      <path d="M576 309l-64 25-21 17-41 12-12 6-22 3 10 3 150 1z"/>
+      <use xlink:href="#wood" transform="translate(550 340) rotate(-18) scale(-.37 .34)"/>
+      <use xlink:href="#stand" transform="translate(463 365) rotate(-13) scale(-.29 .2)"/>
+    </g>
+    <path fill="#113f3b" d="M83 360l91 32 36 41 31 12 16 25 48 13 30 26 37-17 35-41 29-5 44-50 86-47v185H83z"/>
+    <g fill="#006b63">
+      <use xlink:href="#stand" transform="translate(175 443) scale(.87 .74)"/>
+      <use xlink:href="#stand" transform="translate(396 460) scale(.84 .83)"/>
+      <use xlink:href="#stand" transform="translate(433 418) scale(.89 .72)"/>
+    </g>
+    <g fill="#112f30">
+      <use xlink:href="#stand" transform="translate(158 467) scale(1.05 1.14)"/>
+      <use xlink:href="#stand" transform="translate(241 494) scale(.82 .69)"/>
+      <use xlink:href="#stand" transform="translate(358 499) scale(.96 .81)"/>
+      <use xlink:href="#stand" transform="translate(437 467) scale(1.08 1.16)"/>
+      <path d="M114 387l106 55 65 34 33 20 52-14 70-41 69-49 42 13v131H114z"/>
+    </g>
+    <path fill="#fff" filter="url(#grain)" opacity=".23" style="mix-blend-mode:soft-light" d="M85 38h482v482H85z"/>
+  </g>
+
+  <!-- Pines break the edge of the round landscape. -->
+  <g fill="#112f30">
+    <use xlink:href="#fir" transform="translate(123 411) scale(1.36 1.52)"/>
+    <use xlink:href="#fir" transform="translate(92 395) scale(.91 .98)"/>
+    <use xlink:href="#fir" transform="translate(161 444) scale(1.28 1.32)"/>
+    <use xlink:href="#fir" transform="translate(519 414) scale(1.27 1.45)"/>
+    <use xlink:href="#fir" transform="translate(552 395) scale(1.05 1.04)"/>
+    <path d="M76 389l27-18 34 9 46 47 31 62-34-18-16-18-17-5-18-22-19-7-8-12-24-7 10-4zm378 73 35-51 56-46 26 22-13 4 6 5-23 5-17 21-17 5-30 30-31 13z"/>
+  </g>
+  <g fill="none" stroke="#112f30" stroke-linecap="round">
+    <path stroke-width="3.6" stroke-dasharray="2 10" d="M15 224C51 224 106 174 106 119 106 68 48 76 58 123 67 168 160 147 221 103 279 61 326 166 410 131"/>
+    <path stroke-width="2.5" d="M258 171q9-2 15 5 2-8 11-11m-2 24q6-1 10 4 2-6 9-8m-8-30q5 0 8 4 2-5 7-6"/>
+  </g>
+
+  <!-- Folded glider -->
+  <g stroke="#112f30" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#98cbbd" d="M418 120l20 66 40-46 126-113z"/>
+    <path fill="#112f30" d="M438 186l16-57 39 10z"/>
+    <path fill="url(#paper)" d="M604 27L340 84l78 36z"/>
+    <path fill="url(#paper)" d="M604 27L454 129l76 40z"/>
+    <path fill="none" d="M438 186l16-57"/>
+  </g>
+  <path fill="#e1dfc7" d="M365 87l52 24 118-54-117 60zm98 42 109-77-97 77 54 36z"/>
+  <path fill="none" stroke="#112f30" stroke-width="2.5" stroke-linecap="round" d="M360 113l26 11m-23 5 10 4m106 28 22 12"/>
+</svg>

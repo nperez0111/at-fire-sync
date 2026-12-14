@@ -1,0 +1,123 @@
+import { render } from '../http/protocol.ts'
+import { displayName } from '../account/settings.ts'
+import { check, hash, now, random, type Context } from '../core/shared.ts'
+import { nativeRequest } from './native.ts'
+import { profile } from './identity.ts'
+import { nativeCode } from './codes.ts'
+import { login } from '../ui/site.tsx'
+import { screen, setupFirst } from '../ui/pair.tsx'
+
+export function startPairing(context: Context) {
+  const { did, browser, db } = context
+  const data = pairingData(context)
+  check(did && browser, 403)
+  const link = db.get('link:' + did)
+  check(
+    link &&
+      link.kid === data.kid &&
+      typeof data.proof === 'string' &&
+      hash(data.proof) === link.proof,
+    409,
+  )
+  const id = random().slice(0, 32)
+  const key = Buffer.from(random(), 'hex').toString('base64url')
+  db.set(
+    'qr:' + id,
+    { did, browser, binding: hash(link.secret), access: hash(key), expires: now() + 120 },
+    120,
+  )
+  return { id, key }
+}
+
+type Channel = {
+  did: string
+  browser: string
+  binding: string
+  expires: number
+  access?: string
+  ios?: ReturnType<typeof nativeRequest>
+  ticket?: string
+  result?: ReturnType<typeof nativeCode>
+}
+
+function pairingData({ req, origin, body }: Context) {
+  check(req.headers.origin === origin, 403)
+  return JSON.parse(body)
+}
+
+function loadChannel(context: Context) {
+  const { db } = context
+  const data = pairingData(context)
+  check(typeof data.id === 'string' && /^[a-f0-9]{32}$/.test(data.id))
+  const name = 'qr:' + data.id
+  const channel: Channel = db.get(name)
+  check(channel && db.get('browser:' + channel.browser) === channel.did, 410)
+  const link = db.get('link:' + channel.did)
+  check(link && channel.binding === hash(link.secret), 410)
+  const save = () => db.set(name, channel, channel.expires - now())
+  return { channel, data, name, save }
+}
+
+function ownedChannel(context: Context) {
+  const state = loadChannel(context)
+  const { channel } = state
+  check(context.browser === channel.browser && context.did === channel.did && !channel.result, 403)
+  return state
+}
+
+export async function pairingPage(context: Context) {
+  const { db, did } = context
+  if (!did) return render(login('/pair'), '')
+  await displayName(context, did)
+  return render(db.get('link:' + did) ? screen(false) : setupFirst, '')
+}
+
+export function joinPairing(context: Context) {
+  const { db } = context
+  const { channel, data, save } = loadChannel(context)
+  check(!channel.ios && typeof data.key === 'string' && hash(data.key) === channel.access, 403)
+  // Rust begin_pairing_flow omits response_type, unlike email login.
+  const params = new URLSearchParams(data.query)
+  if (!params.has('response_type')) params.set('response_type', 'code')
+  channel.ios = nativeRequest(params)
+  const ticket = random()
+  channel.ticket = hash(ticket)
+  delete channel.access
+  save()
+  return {
+    ticket,
+    name: db.get('display:' + channel.did) || 'AT Fire Sync',
+    account: profile(channel.did),
+    ios: channel.ios,
+  }
+}
+
+export function receivePairing(context: Context) {
+  const { channel, data, name } = loadChannel(context)
+  check(typeof data.ticket === 'string' && channel.ticket === hash(data.ticket), 403)
+  if (!channel.result) return {}
+  context.db.del(name)
+  return channel.result
+}
+
+export function pairingStatus(context: Context) {
+  const { channel } = ownedChannel(context)
+  return { ios: channel.ios }
+}
+
+export function approvePairing(context: Context) {
+  const { db } = context
+  const { channel, data, save } = ownedChannel(context)
+  check(channel.ios && data.challenge === channel.ios.code_challenge)
+  check(typeof data.jwe === 'string' && data.jwe.length > 0 && data.jwe.length < 4096)
+  channel.result = nativeCode(db, {
+    did: channel.did,
+    binding: channel.binding,
+    challenge: data.challenge,
+    jwe: data.jwe,
+    scope: channel.ios.scope,
+    clientId: channel.ios.clientId,
+  })
+  save()
+  return {}
+}

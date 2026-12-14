@@ -1,0 +1,189 @@
+/** @jsxImportSource hono/jsx/dom */
+import { render, useEffect, useRef, useState } from 'hono/jsx/dom'
+import QRCode from 'qrcode'
+import { post } from './form.js'
+import { text, derive, encrypt } from './keys.js'
+import { firefox, deliver } from './webchannel.js'
+
+async function comparisonNumber(key, flow) {
+  const bytes = await crypto.subtle.digest(
+    'SHA-256',
+    text.encode(JSON.stringify([key, flow.keys_jwk, flow.code_challenge, flow.state])),
+  )
+  return String(new DataView(bytes).getUint32(0) % 1000000).padStart(6, '0')
+}
+
+function Pairing({ phone, fragment }) {
+  const recovery = useRef(null)
+  const canvas = useRef(null)
+  const active = useRef(true)
+  const timer = useRef()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [screen, setScreen] = useState({
+    initial: true,
+    message: phone
+      ? 'Only continue if you scanned a code on your own computer.'
+      : 'Enter your saved Sync key here. Your computer encrypts it for the phone so you won’t need to type it there.',
+    label: phone ? 'Continue' : 'Show QR code',
+  })
+
+  function clear() {
+    active.current = false
+    clearTimeout(timer.current)
+    if (canvas.current) canvas.current.width = 0
+    if (recovery.current) recovery.current.value = ''
+  }
+
+  function finish(message) {
+    clear()
+    setScreen({ message })
+  }
+
+  useEffect(() => {
+    const leave = () => finish('Start over to pair a device.')
+    addEventListener('pagehide', leave)
+    return () => {
+      removeEventListener('pagehide', leave)
+      clear()
+    }
+  }, [])
+
+  async function poll(path, data, field) {
+    for (let i = 0; i < 120; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      if (!active.current) return
+      const result = await post(path, data)
+      if (result[field]) return result
+    }
+    throw Error('Pairing timed out. Start over on your computer.')
+  }
+
+  async function scan() {
+    const id = fragment.get('channel_id')
+    const key = fragment.get('channel_key')
+    if (!id || !key) throw Error('Scan a new code using Ready to Scan in Firefox Settings.')
+    const { ticket, name, account, ios } = await post('/pair/join', {
+      id,
+      key,
+      query: location.search,
+    })
+    const number = await comparisonNumber(key, ios)
+    if (!active.current) return
+    setScreen({
+      number,
+      message: 'Check that this number matches the one on your computer, then approve there.',
+    })
+    const result = await poll('/pair/receive', { id, ticket }, 'code')
+    if (!active.current) return
+    setScreen({
+      number,
+      message: `Your computer approved Sync for ${name}. Continue only if you matched the numbers on your own devices.`,
+      label: 'Finish signing in',
+      async confirm() {
+        if (!(await firefox('can_link_account', account, ios.platform))?.ok)
+          throw Error('Firefox cancelled sign-in.')
+        if (!active.current) return
+        await deliver(account, result.sessionToken, result.code, ios.state, ios.platform, 'pairing')
+        finish('Sent to Firefox. Check your Sync settings.')
+      },
+    })
+  }
+
+  async function show() {
+    const match = /^(\d{13})-([\w-]{86})$/.exec(recovery.current.value.trim())
+    if (!match) throw Error('Paste your full saved recovery key.')
+    const { proof, kid, k } = await derive(match)
+    const { id, key } = await post('/pair/start', { proof, kid })
+    if (!active.current) return
+    recovery.current.value = ''
+    await QRCode.toCanvas(
+      canvas.current,
+      `${location.origin}/pair#channel_id=${id}&channel_key=${key}`,
+      {
+        width: 320,
+      },
+    )
+    if (!active.current) return
+    canvas.current.removeAttribute('style')
+    setScreen({
+      qr: true,
+      message: 'In Firefox on your iPhone, choose Ready to Scan. This code expires in two minutes.',
+    })
+    timer.current = setTimeout(() => finish('Pairing expired. Start over for a new code.'), 120000)
+    const result = await poll('/pair/status', { id }, 'ios')
+    if (!active.current) return
+    const { ios } = result
+    const number = await comparisonNumber(key, ios)
+    if (!active.current) return
+    setScreen({
+      number,
+      message: 'Only approve if this number matches the one on your iPhone.',
+      label: 'Numbers match · Approve',
+      async confirm() {
+        const jwe = await encrypt(ios, kid, k)
+        if (!active.current) return
+        await post('/pair/approve', { id, challenge: ios.code_challenge, jwe })
+        finish('Approved. Finish signing in on your iPhone.')
+      },
+    })
+  }
+
+  async function run() {
+    if (busy || !active.current) return
+    setBusy(true)
+    setError('')
+    try {
+      await (screen.confirm ?? (phone ? scan : show))()
+    } catch (e) {
+      if (!active.current) return
+      if (!recovery.current || !screen.initial) finish('Start over to pair a device.')
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <p id="qr-step" aria-live="polite">
+        {screen.message}
+      </p>
+      {!phone && (
+        <>
+          <div hidden={!screen.initial}>
+            <label for="recovery">Sync recovery key</label>
+            <input
+              ref={recovery}
+              id="recovery"
+              type="password"
+              autocomplete="off"
+              placeholder="Paste your saved key"
+              readOnly={busy}
+            />
+          </div>
+          <canvas
+            ref={canvas}
+            hidden={!screen.qr}
+            id="qr-image"
+            aria-label="Scan with Firefox for iOS"
+          />
+        </>
+      )}
+      <strong id="qr-number">{screen.number}</strong>
+      {screen.label && (
+        <button type="button" class="af-action" id="qr-action" disabled={busy} onClick={run}>
+          {screen.label}
+        </button>
+      )}
+      <output aria-live="polite">{error}</output>
+    </>
+  )
+}
+
+export function setupQR() {
+  const fragment = new URLSearchParams(location.hash.slice(1))
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  const phone = document.querySelector('#qr-screen').dataset.mode === 'phone'
+  render(<Pairing phone={phone} fragment={fragment} />, document.querySelector('#qr-controls'))
+}

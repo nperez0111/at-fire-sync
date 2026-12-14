@@ -1,0 +1,39 @@
+{
+  "name": "at-firefox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node src/ui/social.mjs && vp build",
+    "dev": "vp dev",
+    "start": "node .output/server/index.mjs",
+    "test": "vp test run",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "test:desktop": "docker build -q -f test/Dockerfile -t at-firefox-desktop . && docker run --rm --network none --shm-size=512m at-firefox-desktop",
+    "check": "tsc --noEmit && vp lint && vp fmt --check"
+  },
+  "dependencies": {
+    "@atproto-labs/fetch-node": "^0.6.1",
+    "@atproto/jwk-jose": "^0.3.0",
+    "@atproto/oauth-client-node": "^0.6.0",
+    "@substrate-system/actor-typeahead": "0.0.4",
+    "h3": "2.1.1",
+    "hono": "^5.0.2",
+    "jose": "^6.1.0",
+    "nitro": "3.0.261211-rc",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@takumi-rs/core": "^2.23.2",
+    "@types/node": "^22",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+    "vite-plus": "1.10.0",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@10.34.10"
+}

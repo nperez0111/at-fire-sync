@@ -1,0 +1,55 @@
+import { defineHandler, type H3Event } from 'nitro'
+import { getCookie } from 'h3'
+import { check, hash, pagePolicy, type Context } from '../core/shared.ts'
+import { service, type Service } from './service.ts'
+import { ProtocolReply, readBody } from './protocol.ts'
+import { failureResponse } from './errors.tsx'
+
+export type RequestContext = Context & Service & { res: ProtocolReply }
+type Endpoint = (context: RequestContext, event: H3Event) => unknown
+
+export function handler(run: Endpoint, storage = false) {
+  return defineHandler(async (event) => {
+    const config = (event.context.service as Service | undefined) ?? (await service())
+    const { db } = config
+    const { req } = event
+    // H3 normalizes event.url for matching. Hawk signs the original encoded target.
+    const url = new URL(req.url)
+    let response: Response
+    try {
+      if (storage && req.method !== 'GET' && req.method !== 'HEAD')
+        check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
+      const browser = hash(getCookie(event, '__Host-session') || '')
+      const res = new ProtocolReply()
+      const result = await run(
+        {
+          ...config,
+          browser,
+          did: db.get('browser:' + browser),
+          url,
+          res,
+          req: {
+            method: req.method,
+            url: url.pathname + url.search,
+            headers: Object.fromEntries(req.headers),
+          },
+          body: await readBody(req, storage),
+        },
+        event,
+      )
+      response = result instanceof Response ? result : res.response(result)
+    } catch (error) {
+      response = failureResponse(error, event)
+    }
+    const { headers } = response
+    headers.set('cache-control', 'no-store')
+    headers.set('referrer-policy', 'same-origin')
+    if (!headers.has('content-security-policy')) headers.set('content-security-policy', pagePolicy)
+    headers.set('x-content-type-options', 'nosniff')
+    headers.set('x-frame-options', 'DENY')
+    headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()')
+    return response
+  })
+}
+
+export const storageHandler = (run: Endpoint) => handler(run, true)

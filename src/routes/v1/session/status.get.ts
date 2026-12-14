@@ -1,0 +1,7 @@
+import { handler } from '../../../http/handler.ts'
+import { requireSession } from '../../../firefox/api.ts'
+import { profile } from '../../../firefox/identity.ts'
+
+export default handler(async (ctx) => {
+  return profile(requireSession(ctx).did)
+})
