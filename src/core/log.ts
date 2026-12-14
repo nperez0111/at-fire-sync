@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { configureSync, getLogger, type LogRecord } from '@logtape/logtape'
+import { getOpenTelemetrySink } from '@logtape/otel'
+import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
+import { resourceFromAttributes } from '@opentelemetry/resources'
+import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 
 // Keep the event vocabulary closed. Never accept free-form URLs, errors or identifiers.
 type Event =
@@ -39,8 +43,41 @@ type Event =
   | { event: 'diagnostics_failed' | 'export_failed' | 'sqlite_maintenance_failed' }
 
 const service = 'at-fire-sync'
-const pending: object[] = []
-let flushing = false
+function telemetry(url: string) {
+  const headers: Record<string, string> = {}
+  const file = process.env.OTEL_AUTH_FILE
+  if (file)
+    headers.authorization =
+      'Basic ' + Buffer.from(readFileSync(file, 'utf8').trim()).toString('base64')
+  if (process.env.OTEL_STREAM) headers['stream-name'] = process.env.OTEL_STREAM
+  const exporter = new OTLPLogExporter({ url, headers, timeoutMillis: 4000 })
+  const provider = new LoggerProvider({
+    resource: resourceFromAttributes({ 'service.name': service }),
+    processors: [
+      new BatchLogRecordProcessor(
+        {
+          export(records, complete) {
+            exporter.export(records, (result) => {
+              if (result.code !== 0) log({ event: 'export_failed' })
+              complete(result)
+            })
+          },
+          forceFlush: () => exporter.forceFlush(),
+          shutdown: () => exporter.shutdown(),
+        },
+        {
+          maxQueueSize: 500,
+          maxExportBatchSize: 100,
+          scheduledDelayMillis: 5000,
+        },
+      ),
+    ],
+  })
+  return getOpenTelemetrySink({ loggerProvider: provider })
+}
+
+const endpoint = process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+const otel = endpoint && process.env.NODE_ENV !== 'test' ? telemetry(endpoint) : undefined
 
 // Only forward our typed payload, never ambient logger context or exception details.
 function write(record: LogRecord) {
@@ -53,8 +90,7 @@ function write(record: LogRecord) {
     ...event,
   }
   console.log(JSON.stringify(entry))
-  if (event.event !== 'export_failed' && process.env.OPENOBSERVE_URL && pending.length < 500)
-    pending.push(entry)
+  if (event.event !== 'export_failed') otel?.({ ...record, properties: { ...event } })
 }
 
 if (process.env.NODE_ENV !== 'test')
@@ -78,35 +114,3 @@ export function log(event: Event) {
         : 'info'
   logger[level](event.event, { payload: event })
 }
-
-async function flush() {
-  if (flushing || !pending.length) return
-  flushing = true
-  const events = pending.splice(0, 100)
-  try {
-    const url = new URL(process.env.OPENOBSERVE_URL!)
-    if (url.protocol !== 'https:' || url.username || url.password) throw Error()
-    const auth = readFileSync(process.env.OPENOBSERVE_AUTH_FILE!, 'utf8').trim()
-    const response = await fetch(url, {
-      method: 'POST',
-      redirect: 'error',
-      signal: AbortSignal.timeout(4000),
-      headers: {
-        authorization: 'Basic ' + Buffer.from(auth).toString('base64'),
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(events),
-    })
-    if (
-      !response.ok ||
-      !(await response.json()).status?.every((s: { failed: number }) => s.failed === 0)
-    )
-      throw Error()
-  } catch {
-    log({ event: 'export_failed' })
-  } finally {
-    flushing = false
-  }
-}
-
-if (process.env.OPENOBSERVE_URL) setInterval(flush, 5000).unref()

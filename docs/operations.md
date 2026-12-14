@@ -138,14 +138,17 @@ growth rather than treating it as a count of pending writes. Check disk space,
 permissions and database health on `sqlite_maintenance_failed`. These are log
 events; notifications require a separate collector and alert rule.
 
-For optional OpenObserve ingestion, use a Compose override to set
-`OPENOBSERVE_URL` to `https://HOST/api/ORG/STREAM/_json` and
-`OPENOBSERVE_AUTH_FILE` to a read-only file mounted inside the container.
-The file should contain `username:password` for an ingestion account and
-be readable by UID 1000. Keep credentials out of the URL and repository.
-Check the destination stream for `service = 'at-fire-sync'`. Export is
-best-effort: the queue holds 500 events and sends up to 100 every five
-seconds. Failed batches are dropped and emit `export_failed` locally.
+To also send logs through LogTape's OpenTelemetry sink, set
+`OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` to the full OTLP/HTTP protobuf logs URL
+(e.g. `https://HOST/api/ORG/v1/logs` for OpenObserve). This replaces the
+old `OPENOBSERVE_URL` JSON exporter. Use HTTPS outside a private network.
+Set `OTEL_STREAM` for OpenObserve's `stream-name` header and `OTEL_AUTH_FILE`
+to a read-only file containing `username:token` for a dedicated ingestion
+account, readable by UID 1000. Keep secrets out of the URL and repository.
+Check for `service_name = 'at-fire-sync'` and `event = 'sqlite'` after a minute.
+The sink exports logs only; `operations` and timings are numeric log fields.
+The best-effort queue holds 500 events, flushing at 100 events or five seconds.
+Failed batches emit `export_failed` locally and are not requeued.
 
 ## Request timings
 
