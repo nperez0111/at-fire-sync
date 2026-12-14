@@ -18,6 +18,9 @@ const description =
 
 function Head({ account, path }: { account: string; path: string }) {
   const home = path === '/'
+  const image = account + '/night-flight.png'
+  const imageAlt =
+    'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
   const label = home
     ? title
     : path === '/setup'
@@ -45,11 +48,14 @@ function Head({ account, path }: { account: string; path: string }) {
       <meta property="og:site_name" content="AT Fire Sync" />
       <meta property="og:title" content={label} />
       <meta property="og:description" content={description} />
-      <meta property="og:image" content={account + '/social.png'} />
+      <meta property="og:image" content={image} />
+      <meta property="og:image:type" content="image/png" />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content="AT Fire Sync. One Firefox. In your orbit." />
+      <meta property="og:image:alt" content={imageAlt} />
       <meta name="twitter:card" content="summary_large_image" />
+      <meta name="twitter:image" content={image} />
+      <meta name="twitter:image:alt" content={imageAlt} />
       <link rel="icon" href="/mark.svg" type="image/svg+xml" />
       <link rel="stylesheet" href="/site.css" />
       <script type="module" src="/setup.js"></script>

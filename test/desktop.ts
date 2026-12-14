@@ -104,7 +104,6 @@ const repository = async () => async (op: string, args: any) => {
         '/setup.js',
         '/site.css',
         '/setup.css',
-        '/space.ttf',
         '/mark.svg',
       ].includes(url.pathname)
     ) {

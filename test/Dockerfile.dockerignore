@@ -5,7 +5,7 @@
 !package.json
 !pnpm-*.yaml
 !public/
-public/social.png
+public/night-flight.png
 !test/
 test/*
 !test/desktop*
