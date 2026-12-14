@@ -1,6 +1,5 @@
 import { Store } from '../core/store.ts'
 import { https } from '../core/validation.ts'
-import { now } from '../core/time.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope, remote } from '../storage/spaces.ts'
 import { dashboard } from '../ui/settings.tsx'
@@ -30,7 +29,7 @@ export async function createService() {
   const db = new Store(process.env.DB || 'unified.sqlite')
   const oauth = await oauthClient(db, origin, scope, process.env.OAUTH_KEY_FILE)
   warmDashboard()
-  setInterval(() => db.db.prepare('DELETE FROM kv WHERE expires<=?').run(now()), 60000).unref()
+  setInterval(() => db.prune(), 60000).unref()
   return {
     getRemote: remote,
     db,

@@ -6,5 +6,5 @@ export function commandPrefix(did: string, id: string) {
 
 export function removeCommands(db: Store, did: string, id: string) {
   const key = commandPrefix(did, id)
-  db.db.prepare('DELETE FROM kv WHERE k>=? AND k<?').run(key, key + ':')
+  db.deleteRange(key, key + ':')
 }

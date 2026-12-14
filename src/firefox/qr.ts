@@ -15,11 +15,9 @@ const qrLifetime = 120
 const newKey = () => Buffer.from(random(), 'hex').toString('base64url')
 
 function sessionEnd({ db }: Context, browser: string) {
-  const row = db.db
-    .prepare('SELECT min(expires) AS expires FROM kv WHERE k IN (?,?)')
-    .get('browser:' + browser, 'unlock:' + browser)
-  check(row && Number(row.expires) > now(), 410)
-  return Number(row.expires)
+  const end = db.earliestExpiry('browser:' + browser, 'unlock:' + browser)
+  check(end > now(), 410)
+  return end
 }
 
 export function startPairing(context: Context) {

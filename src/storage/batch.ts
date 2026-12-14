@@ -14,23 +14,6 @@ type Pending = {
   bytes?: number
 }
 
-function reserve(db: Store, batchKey: string, owner: string, value: Pending) {
-  // Check capacity and reserve the slot atomically, across key generations.
-  const result = db.db
-    .prepare(`INSERT INTO kv(k,v,expires)
-            SELECT ?,?,? WHERE (SELECT count(*) FROM kv WHERE k GLOB ? AND expires>?) < 8
-            AND (SELECT count(*) FROM kv WHERE k GLOB 'batch:*' AND expires>?) < 128`)
-    .run(
-      batchKey,
-      db.vault.seal(batchKey, JSON.stringify(value)),
-      value.expires,
-      owner + '*',
-      now(),
-      now(),
-    )
-  check(result.changes === 1, 429)
-}
-
 export function prepareBatch(
   db: Store,
   store: SyncStore,
@@ -67,7 +50,7 @@ export function prepareBatch(
       records: totalRecords,
       bytes: totalBytes,
     }
-    if (fresh) reserve(db, batchKey, owner, value)
+    if (fresh) check(db.reserveBatch(batchKey, owner, value), 429)
     else db.set(batchKey, value, pending.expires - now())
     return { accepted: { batch: token, success, failed: {} } }
   }

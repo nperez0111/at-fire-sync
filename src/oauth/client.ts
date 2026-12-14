@@ -13,8 +13,7 @@ export function grantStore(db: Store) {
     async del(did: string) {
       // When OAuth refresh detects a revoked grant, end every web session
       // for that DID. A later sign-in must not revive an old cookie.
-      for (const { k } of db.db.prepare("SELECT k FROM kv WHERE k GLOB 'browser:*'").all()) {
-        const key = String(k)
+      for (const key of db.keys('browser:', 'browser;')) {
         if (db.get(key) === did) {
           db.del(key)
           db.del('unlock:' + key.slice(8))

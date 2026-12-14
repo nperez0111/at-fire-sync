@@ -1,7 +1,6 @@
 import { deviceGrant } from '../account/registry.ts'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
-import { now } from '../core/time.ts'
 import { type Context } from '../http/context.ts'
 import { requireDevice } from './api.ts'
 import { commandPrefix } from './command-keys.ts'
@@ -44,18 +43,13 @@ export function invokeCommand(ctx: Context) {
   const sender = deviceId(id)
   const data = { command, payload, sender: devices[sender] ? sender : undefined }
   const key = commandPrefix(did, target)
-  db.db.exec('BEGIN IMMEDIATE')
-  try {
+  db.transaction(() => {
     // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
     const index = (db.get(key) ?? 0) + 1
     db.set(key, index)
     db.set(key + suffix(index), { index, data }, Math.min(ttl, maxTTL))
     if (index > windowSize) db.del(key + suffix(index - windowSize))
-    db.db.exec('COMMIT')
-  } catch (error) {
-    db.db.exec('ROLLBACK')
-    throw error
-  }
+  })
   return { enqueued: true, notified: false }
 }
 
@@ -75,13 +69,8 @@ export function pollCommands(ctx: Context) {
   check(limit <= 100)
   const key = commandPrefix(did, current)
   // FxAccountsCommands requests lastCommandIndex + 1, so index is inclusive.
-  const rows = db.db
-    .prepare('SELECT k,v FROM kv WHERE k>=? AND k<? AND expires>? ORDER BY k LIMIT ?')
-    .all(key + suffix(start), key + ':', now(), limit + 1)
-  const messages = rows
-    .slice(0, limit)
-    .map(({ k, v }) => JSON.parse(db.vault.open(String(k), String(v))))
-  return { index: messages.at(-1)?.index ?? 0, messages, last: !limit || rows.length <= limit }
+  const { values: messages, last } = db.page(key + suffix(start), key + ':', limit)
+  return { index: messages.at(-1)?.index ?? 0, messages, last }
 }
 
 export function notifyDevices(ctx: Context) {

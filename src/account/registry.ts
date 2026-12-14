@@ -18,12 +18,10 @@ export function deviceGrant(db: Store, did: string, id: string): string | undefi
 export function managedDevices(db: Store, did: string) {
   const devices = db.get('devices:' + did) ?? {}
   const prefix = 'device-grant:' + did + ':'
-  for (const { k } of db.db
-    .prepare('SELECT k FROM kv WHERE k>=? AND k<?')
-    .all(prefix, prefix + '~')) {
-    const id = String(k).slice(prefix.length)
+  for (const k of db.keys(prefix, prefix + '~')) {
+    const id = k.slice(prefix.length)
     if (devices[id] || !/^[\w-]{32}$/.test(id)) continue
-    const key = db.get(String(k))
+    const key = db.get(k)
     if (!key || db.get(key)?.did !== did) continue
     const mobile = key.startsWith('ios-refresh:')
     devices[id] = {
