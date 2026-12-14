@@ -339,6 +339,12 @@
 #qr-image {
   border-radius: 12px;
 }
+#qr-screen [role="timer"] {
+  display: inline-block;
+  width: 4ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .af-setup:has(.pair-success) > :is(h1, .af-kicker),
 #qr-screen:has(.pair-success) > p {
   display: none;

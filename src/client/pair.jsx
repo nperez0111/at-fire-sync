@@ -1,12 +1,28 @@
 /** @jsxImportSource hono/jsx/dom */
 import { render, useEffect, useRef, useState } from 'hono/jsx/dom'
-import QRCode from 'qrcode'
+import { encode } from 'uqr'
 import { pairingPolling } from './pair-polling.js'
 import { post } from './form.js'
 import { text, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { supported, unlock } from './passkey.js'
 import { recalled, remember } from './session.js'
+
+function drawQR(canvas, url) {
+  const { data } = encode(url, { ecc: 'M', border: 4 })
+  const ctx = canvas.getContext('2d')
+  // Keep each module on whole pixels and center the code in the canvas.
+  const scale = Math.floor(canvas.width / data.length)
+  const offset = Math.floor((canvas.width - scale * data.length) / 2)
+  ctx.fillStyle = 'white'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = 'black'
+  data.forEach((row, y) => {
+    row.forEach((dark, x) => {
+      if (dark) ctx.fillRect(offset + x * scale, offset + y * scale, scale, scale)
+    })
+  })
+}
 
 async function comparisonNumber(key, flow) {
   const bytes = await crypto.subtle.digest(
@@ -123,7 +139,7 @@ function Pairing({ phone, fragment, username }) {
     if (!polling.active) return
     recovery.current.value = ''
     let key, previous
-    async function update(status) {
+    function update(status) {
       polling.resetCountdown(status, setSeconds, () =>
         finish('Pairing expired. Start over for a new code.'),
       )
@@ -131,20 +147,14 @@ function Pairing({ phone, fragment, username }) {
       if (!next || !polling.active) return
       previous = key
       key = next
-      await QRCode.toCanvas(
-        canvas.current,
-        `${location.origin}/pair#channel_id=${id}&channel_key=${key}`,
-        { width: 320 },
-      )
-      if (!polling.active) return
-      canvas.current.removeAttribute('style')
+      drawQR(canvas.current, `${location.origin}/pair#channel_id=${id}&channel_key=${key}`)
       setScreen({
         qr: true,
         message:
           'On your phone or tablet, open Firefox Settings, tap “Ready to Scan” and scan this QR code.',
       })
     }
-    await update(channel)
+    update(channel)
     const result = await polling.poll('/pair/status', { id }, 'ios', update)
     if (!polling.active) return
     const { ios } = result
@@ -269,6 +279,8 @@ function Pairing({ phone, fragment, username }) {
           )}
           <canvas
             ref={canvas}
+            width="320"
+            height="320"
             hidden={!screen.qr}
             id="qr-image"
             aria-label="Scan with Firefox on your mobile device"
