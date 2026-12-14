@@ -11,14 +11,16 @@ export function resetPage(did: string, csrf: string, confirm: boolean, pending: 
           your provider’s Space permissions and retry. Sync is blocked until the reset finishes.
         </p>
       )}
-      <p>
-        Check your password manager and backups first. We can’t recover your key or decrypt your old
-        data.
-      </p>
+      {!pending && (
+        <p>
+          Have a passkey? <a href="/settings/recovery">Show your recovery key</a> instead of
+          resetting. Check your password manager and backups first.
+        </p>
+      )}
       <p>
         This permanently deletes all Firefox Sync snapshots in your AT Space, including synced
-        bookmarks, passwords, history and tabs. It disconnects every device and browser session on
-        this server. Other AT collections are kept.
+        bookmarks, passwords, history and tabs, plus all passkey backups. It disconnects every
+        device and browser session on this server. Other AT collections are kept.
       </p>
       <p>
         Back up your devices first. Local copies stay on your devices and can sync again when you

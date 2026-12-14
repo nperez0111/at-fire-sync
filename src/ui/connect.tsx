@@ -19,20 +19,17 @@ export function connectAccount(linked: boolean, reset = false): string {
             <button type="button" class="af-action" id="create-passkey" disabled>
               Create passkey
             </button>
-            <p id="fallback-copy" hidden>
+            <details id="fallback-copy" hidden>
+              <summary>Save a backup (optional)</summary>
               <button type="button" class="af-small" id="download-backup">
                 Download recovery key
               </button>{' '}
-              Optional but recommended. Keep this unencrypted file private.
-            </p>
+              Keep this unencrypted file private.
+            </details>
           </div>
         )}
-        <div id="manual-key">
-          <p id="key-instructions">
-            {linked
-              ? 'Paste the recovery key you saved on your first device.'
-              : 'Or use a recovery key instead.'}
-          </p>
+        <details id="manual-key">
+          <summary>Use a recovery key instead</summary>
           <div class="af-row">
             <label for="recovery">Sync recovery key</label>
             {linked ? (
@@ -71,11 +68,11 @@ export function connectAccount(linked: boolean, reset = false): string {
           <button type="button" class="af-action" id="connect">
             Connect this profile
           </button>
-        </div>
+          <p>
+            <a href="/reset">Forgot your recovery key?</a>
+          </p>
+        </details>
         <output aria-live="polite"></output>
-        <p>
-          <a href="/reset">Forgot your recovery key?</a>
-        </p>
       </div>
       <p>
         <a href="/setup" {...newTab}>

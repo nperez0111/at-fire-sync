@@ -59,8 +59,8 @@ export function IOSSetup({ origin }: SetupProps) {
       <p>Go back to the main Firefox Settings screen to leave Advanced Sync Settings.</p>
       <h3>Sign in from Firefox</h3>
       <p>
-        Already syncing? Open <a href="/pair">/pair</a> on your computer, sign in and paste your
-        saved key there. In Firefox on your phone choose <strong>Ready to Scan</strong>, scan the
+        Already syncing? Open <a href="/pair">/pair</a> on your computer, sign in and use a passkey
+        or recovery key. In Firefox on your phone choose <strong>Ready to Scan</strong>, scan the
         code, compare both numbers and approve on your computer. Finish on your phone.
       </p>
       <p>

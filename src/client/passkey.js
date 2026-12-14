@@ -11,13 +11,17 @@ export async function supported() {
 
 // WebAuthn supplies a device-protected secret, not an account login. AT OAuth
 // authenticates the requests. No credential response or PRF output leaves here.
-export async function register(did) {
+export async function register(did, entries = []) {
   const salt = random(32)
   const credential = await navigator.credentials.create({
     publicKey: {
       rp: { name: 'AT Fire Sync' },
       user: { id: random(32), name: `Firefox · ${did.slice(-8)}`, displayName: 'AT Fire Sync' },
       challenge: random(32),
+      excludeCredentials: entries.map(({ envelope }) => ({
+        type: 'public-key',
+        id: decode(envelope.id),
+      })),
       pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })),
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       extensions: { prf: { eval: { first: salt } } },
@@ -28,20 +32,33 @@ export async function register(did) {
   return { id: encode(new Uint8Array(credential.rawId)), salt: encode(salt) }
 }
 
-async function keyFor({ id, salt }) {
+async function keyFor(envelopes) {
+  const prf =
+    envelopes.length === 1
+      ? { eval: { first: decode(envelopes[0].salt) } }
+      : {
+          evalByCredential: Object.fromEntries(
+            envelopes.map(({ id, salt }) => [id, { first: decode(salt) }]),
+          ),
+        }
   const credential = await navigator.credentials.get({
     publicKey: {
       challenge: random(32),
-      allowCredentials: [{ type: 'public-key', id: decode(id) }],
-      extensions: { prf: { eval: { first: decode(salt) } } },
+      allowCredentials: envelopes.map(({ id }) => ({ type: 'public-key', id: decode(id) })),
+      extensions: { prf },
       userVerification: 'required',
       timeout: 60000,
     },
   })
   const secret = credential?.getClientExtensionResults().prf?.results?.first
-  if (credential?.id !== id || secret?.byteLength !== 32) throw Error(unavailable)
+  const envelope = envelopes.find((entry) => entry.id === credential?.id)
+  if (!envelope || secret?.byteLength !== 32) throw Error(unavailable)
   try {
-    return await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt', 'decrypt'])
+    const key = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, [
+      'encrypt',
+      'decrypt',
+    ])
+    return { key, envelope }
   } finally {
     new Uint8Array(secret).fill(0)
   }
@@ -58,15 +75,17 @@ function params(did, { id, salt, iv }) {
 }
 
 export async function wrap(did, registration, recovery) {
-  const key = await keyFor(registration)
+  const { key } = await keyFor([registration])
   const envelope = { ...registration, iv: encode(random(12)) }
   const ciphertext = await crypto.subtle.encrypt(params(did, envelope), key, text.encode(recovery))
   return { ...envelope, ciphertext: encode(new Uint8Array(ciphertext)) }
 }
 
-export async function unlock({ did, envelope }) {
+export async function unlock({ did, entries, envelope: single }) {
   try {
-    const key = await keyFor(envelope)
+    const { key, envelope } = await keyFor(
+      single ? [single] : entries.map((entry) => entry.envelope),
+    )
     const bytes = await crypto.subtle.decrypt(
       params(did, envelope),
       key,

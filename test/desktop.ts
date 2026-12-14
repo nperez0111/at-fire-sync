@@ -116,18 +116,21 @@ const repository = async () => async (op: string, args: any) => {
             ? 'text/css'
             : 'application/octet-stream',
       )
-      if (url.pathname === '/signin.js') {
-        // Simulate a synced PRF credential, leaving browser crypto and WebChannel intact.
+      if (url.pathname === '/signin.js' || url.pathname === '/verify.js') {
+        // Simulate two PRF credentials. Prefer the newest one on the second profile.
         res.write(`
           PublicKeyCredential.getClientCapabilities = async () => ({'extension:prf':true});
-          navigator.credentials.create = async () => ({
-            rawId: new Uint8Array([1]).buffer,
+          navigator.credentials.create = async ({publicKey}) => ({
+            rawId: new Uint8Array([1 + publicKey.excludeCredentials.length]).buffer,
             getClientExtensionResults: () => ({prf:{enabled:true}})
           });
-          navigator.credentials.get = async ({publicKey}) => ({
-            id: 'AQ',
-            getClientExtensionResults: () => ({prf:{results:{first:publicKey.extensions.prf.eval.first.slice().buffer}}})
-          });
+          navigator.credentials.get = async ({publicKey}) => {
+            const id = btoa(String.fromCharCode(...publicKey.allowCredentials.at(-1).id)).replace(/=/g,'');
+            const prf = publicKey.extensions.prf;
+            const input = prf.eval || prf.evalByCredential[id];
+            document.body.dataset.credential = id;
+            return {id, getClientExtensionResults: () => ({prf:{results:{first:input.first.slice().buffer}}})};
+          };
         `)
       }
       return res.end(readFileSync('.output/public' + url.pathname))

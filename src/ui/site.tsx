@@ -205,9 +205,10 @@ export const privacy = String(
       never share it.
     </p>
     <p>
-      If you enable a passkey, your browser encrypts a backup of the key and stores it in your
-      personal Space with the credential ID and encryption parameters. Your passkey secret stays on
-      your device or with your passkey provider. Removing the backup doesn’t delete the passkey.
+      For each passkey, your browser encrypts a copy of the recovery key. Your personal Space stores
+      that copy with the passkey name, credential ID and encryption parameters. Your passkey secret
+      stays on your device or with your passkey provider. Removing the backup doesn’t delete the
+      passkey.
     </p>
     <h2>Disconnecting</h2>
     <p>

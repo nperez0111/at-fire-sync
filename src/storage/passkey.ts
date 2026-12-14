@@ -24,11 +24,62 @@ function envelope(value: any, status: number) {
   return value
 }
 
+const limit = 10
+type Entry = {
+  name: string
+  envelope: { id: string; salt: string; iv: string; ciphertext: string }
+}
+
+function label(value: unknown, status: number) {
+  check(
+    typeof value === 'string' &&
+      value.trim().length > 0 &&
+      value.length <= 48 &&
+      !/[\p{Cc}\p{Cf}]/u.test(value),
+    status,
+  )
+  return value.trim()
+}
+
+function checkList(entries: Entry[], status: number) {
+  const ids = new Set(entries.map((entry) => entry.envelope.id))
+  const names = new Set(entries.map((entry) => entry.name.toLowerCase()))
+  check(
+    entries.length <= limit && ids.size === entries.length && names.size === entries.length,
+    status,
+  )
+}
+
+function readEntries(record: any): Entry[] {
+  if (record === null) return []
+  const value = record?.value
+  check(
+    object(value, ['$type', 'version', 'entries']) &&
+      value.$type === collection &&
+      value.version === 2 &&
+      Array.isArray(value.entries) &&
+      value.entries.length > 0 &&
+      value.entries.length <= limit,
+    503,
+  )
+  const entries: Entry[] = []
+  for (const entry of value.entries) {
+    check(object(entry, ['name', 'envelope']), 503)
+    entries.push({ name: label(entry.name, 503), envelope: envelope(entry.envelope, 503) })
+  }
+  checkList(entries, 503)
+  return entries
+}
+
 export function initialBackup(origin: string, did: string, data: any) {
   check(object(data, ['did', 'envelope']) && data.did === did, 403)
   return {
     rkey: 'passkey-' + hash(origin),
-    value: { $type: collection, version: 1, envelope: envelope(data.envelope, 400) },
+    value: {
+      $type: collection,
+      version: 2,
+      entries: [{ name: 'First passkey', envelope: envelope(data.envelope, 400) }],
+    },
   }
 }
 
@@ -47,22 +98,36 @@ export async function confirmBackup(
     },
     'RecordNotFound',
   )
-  const stored = envelope(record?.value?.envelope, 503)
-  check(record.value.$type === collection && record.value.version === 1, 503)
-  for (const field of Object.keys(backup.value.envelope)) {
-    check(stored[field] === backup.value.envelope[field], 409)
-  }
+  const expected = backup.value.entries[0].envelope
+  const stored = readEntries(record).find((e) => e.envelope.id === expected.id)?.envelope
+  check(
+    stored &&
+      stored.salt === expected.salt &&
+      stored.iv === expected.iv &&
+      stored.ciphertext === expected.ciphertext,
+    409,
+  )
 }
 
-export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove') {
+export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove' | 'rename') {
   const { db, did, browser, req, origin } = ctx
   check(did && browser && req.headers.origin === origin, 403)
   check(req.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json')
   const data = JSON.parse(ctx.body)
   if (action === 'load') check(object(data, []))
   else {
-    check(object(data, ['did', 'kid', 'proof', action === 'save' ? 'envelope' : 'id']))
+    check(
+      object(data, [
+        'did',
+        'kid',
+        'proof',
+        action === 'save' ? 'envelope' : 'id',
+        action === 'remove' ? 'confirmLast' : 'name',
+      ]),
+    )
     check(data.did === did, 403)
+    if (action !== 'remove') data.name = label(data.name, 400)
+    else check(typeof data.confirmLast === 'boolean')
     if (action === 'save') envelope(data.envelope, 400)
     else check(encoded(data.id, 1, 1023))
   }
@@ -82,7 +147,7 @@ export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove')
       if (action === 'load') {
         const space = await call('getSpace', { space: repo.space }, 'SpaceNotFound')
         current()
-        if (space === null) return { did, envelope: null }
+        if (space === null) return { did, entries: [] }
         await personal(async () => space, did)
       } else {
         // Login may bootstrap an empty Space. Wrapping must only verify an existing marker.
@@ -97,27 +162,31 @@ export function passkey(ctx: RequestContext, action: 'load' | 'save' | 'remove')
 
       const record = await call('getRecord', { ...repo, ...key }, 'RecordNotFound')
       current()
-      let stored = null
-      if (record !== null) {
-        const value = record?.value
-        check(
-          object(value, ['$type', 'version', 'envelope']) &&
-            value.$type === collection &&
-            value.version === 1,
-          503,
-        )
-        stored = envelope(value.envelope, 503)
+      const entries = readEntries(record)
+      if (action === 'load') return { did, entries }
+      if (action === 'save') {
+        entries.push({ name: data.name, envelope: data.envelope })
+      } else {
+        const index = entries.findIndex((entry) => entry.envelope.id === data.id)
+        check(index !== -1, 409)
+        if (action === 'rename') entries[index].name = data.name
+        else {
+          // Check the live count under the lock, not the count seen by the settings page.
+          check(entries.length > 1 || data.confirmLast === true, 409)
+          entries.splice(index, 1)
+        }
       }
-      if (action === 'load') return { did, envelope: stored }
-      check(action === 'save' ? !stored : stored?.id === data.id, 409)
-      const write =
-        action === 'save'
-          ? {
-              $type: 'com.atproto.space.applyWrites#create',
-              ...key,
-              value: { $type: collection, version: 1, envelope: data.envelope },
-            }
-          : { $type: 'com.atproto.space.applyWrites#delete', ...key }
+      checkList(entries, 409)
+      const write = entries.length
+        ? {
+            $type:
+              record === null
+                ? 'com.atproto.space.applyWrites#create'
+                : 'com.atproto.space.applyWrites#update',
+            ...key,
+            value: { $type: collection, version: 2, entries },
+          }
+        : { $type: 'com.atproto.space.applyWrites#delete', ...key }
       await call('applyWrites', { ...repo, writes: [write] })
       return { ok: true }
     }),

@@ -82,12 +82,12 @@ function setupLogin() {
   if (passkey) {
     Promise.all([supported(), post('/passkey/load', {})])
       .then(([available, account]) => {
-        if (!account.envelope || !available || recovery.readOnly) return
-        select('#key-instructions').textContent = 'Or paste your saved recovery key.'
+        if (recovery.readOnly) return
+        if (!account.entries.length || !available) return showManual()
         passkey.hidden = false
         passkey.onclick = () => submit(account)
       })
-      .catch(() => {}) // A failed backup lookup must not block manual sign-in.
+      .catch(showManual)
   }
   connect.onclick = () => submit()
   async function submit(accountBackup, enrollment) {
@@ -133,6 +133,8 @@ function setupLogin() {
         else select('#enroll').hidden = true
       }
       clearSecrets()
+      select('#manual-key').hidden = true
+      if (passkey) passkey.hidden = true
       updateActions()
       connect.disabled = true
       if (generate) generate.disabled = true
@@ -161,6 +163,11 @@ function setupLogin() {
   }
 }
 
+function showManual() {
+  select('#manual-key summary').textContent = 'Use a recovery key'
+  select('#manual-key').open = true
+}
+
 async function setupEnrollment(submit) {
   const button = select('#create-passkey')
   const info = select('#enroll-info')
@@ -172,10 +179,11 @@ async function setupEnrollment(submit) {
       info.textContent =
         'This browser doesn’t support passkey encryption. Use a recovery key below.'
       button.hidden = true
+      showManual()
       return
     }
     account = await post('/passkey/load', {})
-    if (account.envelope) {
+    if (account.entries.length) {
       info.textContent = 'A passkey already exists for this account.'
       button.textContent = 'Unlock with passkey'
       button.onclick = () => submit(account)
@@ -185,6 +193,7 @@ async function setupEnrollment(submit) {
   } catch {
     info.textContent = 'Couldn’t check passkey availability. Reload to retry or use a recovery key.'
     button.hidden = true
+    showManual()
     return
   }
   let registration, value, backup
@@ -207,8 +216,7 @@ async function setupEnrollment(submit) {
         value = newKey()
         download.onclick = () => saveKey(value)
         fallback.hidden = false
-        info.textContent =
-          'Confirm your new passkey to encrypt your Sync key. Save a backup now in case you lose access to the passkey.'
+        info.textContent = 'Use your new passkey once more to finish connecting Firefox.'
         button.textContent = 'Confirm passkey and connect'
         return
       }

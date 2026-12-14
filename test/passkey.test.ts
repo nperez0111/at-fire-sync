@@ -13,8 +13,9 @@ const kid = '1700000000000-' + hash('key').slice(0, 22)
 const proof = hash('proof')
 const bytes = (size: number) => Buffer.alloc(size, 255).toString('base64url')
 const envelope = { id: bytes(1), salt: bytes(32), iv: bytes(12), ciphertext: bytes(116) }
-const save = { did, kid, proof, envelope }
-const remove = { did, kid, proof, id: envelope.id }
+const save = { did, kid, proof, envelope, name: 'Laptop' }
+const remove = { did, kid, proof, id: envelope.id, confirmLast: false }
+const rename = { did, kid, proof, id: envelope.id, name: 'Office' }
 
 async function fixture() {
   const db = new Store(':memory:')
@@ -33,6 +34,9 @@ async function fixture() {
         expect(w.collection).toBe(collection)
         if (w.$type === 'com.atproto.space.applyWrites#create') {
           expect(records.has(w.rkey)).toBe(false)
+          records.set(w.rkey, w.value)
+        } else if (w.$type === 'com.atproto.space.applyWrites#update') {
+          expect(records.has(w.rkey)).toBe(true)
           records.set(w.rkey, w.value)
         } else {
           expect(w.$type).toBe('com.atproto.space.applyWrites#delete')
@@ -96,36 +100,71 @@ test('first login commits passkey and generation together, retries only the same
   expect((await finish({ did, envelope })).status).toBe(200)
   expect(writes).toHaveLength(1)
   expect(writes[0]).toHaveLength(2)
-  expect(await (await post('/passkey/load', {})).json()).toEqual({ did, envelope })
+  expect(await (await post('/passkey/load', {})).json()).toEqual({
+    did,
+    entries: [{ name: 'First passkey', envelope }],
+  })
   expect((await finish({ did, envelope })).status).toBe(200)
   expect((await finish({ did, envelope: { ...envelope, id: bytes(2) } })).status).toBe(409)
   expect(writes).toHaveLength(1)
 })
 
-test('one wrapped key per origin, readable before linking and erased with the Space', async () => {
+test('named passkeys are independently managed, origin-bound and erased with the Space', async () => {
   const { db, post, client, records, call } = await fixture()
-  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
-  const other = { ...save, envelope: { ...envelope, id: bytes(1023) } }
+  expect(await (await post('load')).json()).toEqual({ did, entries: [] })
+  const other = { ...save, name: 'Phone', envelope: { ...envelope, id: bytes(1023) } }
   const [first, second] = await Promise.all([post('save', save), post('save', other)])
   expect(await first.json()).toEqual({ ok: true })
-  expect(second.status).toBe(409)
+  expect(second.status).toBe(200)
+  expect((await post('save', { ...save, name: 'Duplicate' })).status).toBe(409)
+  expect((await post('rename', { ...rename, name: 'phone' })).status).toBe(409)
+  expect((await post('rename', rename)).status).toBe(200)
   expect(records.size).toBe(2)
   db.del('link:' + did)
-  expect(await (await post('load')).json()).toEqual({ did, envelope })
+  expect(await (await post('load')).json()).toEqual({
+    did,
+    entries: [
+      { name: 'Office', envelope },
+      { name: 'Phone', envelope: other.envelope },
+    ],
+  })
   const another = client('https://other.example.org')
-  expect(await (await another('load')).json()).toEqual({ did, envelope: null })
+  expect(await (await another('load')).json()).toEqual({ did, entries: [] })
   createLink(db, did, origin, kid, proof)
   expect((await post('remove', { ...remove, id: bytes(2) })).status).toBe(409)
-  expect(await (await post('remove', remove)).json()).toEqual({ ok: true })
-  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
+  const last = { ...remove, id: other.envelope.id }
+  const results = await Promise.all([post('remove', remove), post('remove', last)])
+  expect(results.map((r) => r.status)).toEqual([200, 409])
+  expect(await (await post('load')).json()).toEqual({
+    did,
+    entries: [{ name: 'Phone', envelope: other.envelope }],
+  })
+  expect((await post('remove', { ...last, confirmLast: true })).status).toBe(200)
+  expect(await (await post('load')).json()).toEqual({ did, entries: [] })
   expect((await post('save', other)).status).toBe(200)
   await (await planReset(call, did)).erase()
   expect(records.size).toBe(0)
 })
 
+test('passkey names and list size are bounded', async () => {
+  const { post } = await fixture()
+  for (const name of ['', '   ', 'x'.repeat(49), 'name\n']) {
+    expect((await post('save', { ...save, name })).status).toBe(400)
+  }
+  for (let i = 1; i <= 11; i++) {
+    const result = await post('save', {
+      ...save,
+      name: `Key ${i}`,
+      envelope: { ...envelope, id: bytes(i) },
+    })
+    expect(result.status).toBe(i <= 10 ? 200 : 409)
+  }
+  expect((await (await post('load')).json()).entries).toHaveLength(10)
+})
+
 test('every action requires a current same-origin browser and respects the reset fence', async () => {
   const { db, post } = await fixture()
-  for (const [action, body] of Object.entries({ load: {}, save, remove })) {
+  for (const [action, body] of Object.entries({ load: {}, save, rename, remove })) {
     expect((await post(action, body, { cookie: '' })).status).toBe(403)
     expect((await post(action, body, { origin: 'https://other.example.org' })).status).toBe(403)
     db.set('reset-pending:' + did, true)
@@ -152,7 +191,7 @@ test('writes need matching local and remote proof and cannot bootstrap a generat
     records.set('generation', generation)
   }
   provider.exists = false
-  expect(await (await post('load')).json()).toEqual({ did, envelope: null })
+  expect(await (await post('load')).json()).toEqual({ did, entries: [] })
   expect((await post('save', save)).status).toBe(409)
 })
 
@@ -185,10 +224,10 @@ test('only canonical, exact-size envelopes cross the API in either direction', a
     expect((await post('save', body)).status).toBe(400)
   }
   expect((await post('save', save)).status).toBe(200)
-  const stored = [...records.values()].find((value) => value.envelope)
-  stored.envelope.id = '_x'
+  const stored = [...records.values()].find((value) => value.entries)
+  stored.entries[0].envelope.id = '_x'
   expect((await post('load')).status).toBe(503)
-  stored.envelope.id = envelope.id
-  stored.version = 2
+  stored.entries[0].envelope.id = envelope.id
+  stored.version = 99
   expect((await post('load')).status).toBe(503)
 })

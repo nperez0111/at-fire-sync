@@ -32,7 +32,7 @@ function Profile({ origin }: SetupProps) {
         </li>
       </ol>
       <p class="af-note">
-        Already syncing? <a href="#add">Add another device</a> with your saved recovery key.
+        Already syncing? <a href="#add">Add another device</a> with a passkey or recovery key.
       </p>
     </>
   )
@@ -66,7 +66,7 @@ function AdditionalDevice({ origin }: SetupProps) {
   return (
     <section id="add" class="af-panel" tabIndex={-1}>
       <h2>Pair an iPhone by QR code</h2>
-      <p>Keep your saved key on your computer. You won’t need to type it on the phone.</p>
+      <p>Unlock Sync on your computer without typing a key on the phone.</p>
       <ol>
         <li>
           On your iPhone, follow the first two steps in the <a href="#ios">iOS guide</a> to set the
@@ -77,7 +77,7 @@ function AdditionalDevice({ origin }: SetupProps) {
           <a href="/pair" {...newTab}>
             {origin}/pair
           </a>
-          , sign in with the same AT account and paste your saved recovery key.
+          , sign in with the same AT account and use a passkey or recovery key.
         </li>
         <li>
           Scan the code in Firefox. Approve on the computer only if both numbers match, then finish
@@ -88,8 +88,8 @@ function AdditionalDevice({ origin }: SetupProps) {
         Show QR code on this computer ↗
       </a>
       <p class="af-note">
-        For another computer, start with a <a href="#profile">fresh profile</a> and paste your saved
-        key at sign-in. For manual phone setup, choose <a href="#ios">iOS</a> or{' '}
+        For another computer, start with a <a href="#profile">fresh profile</a> and use a passkey or
+        recovery key. For manual phone setup, choose <a href="#ios">iOS</a> or{' '}
         <a href="#android">Android</a>.
       </p>
     </section>
@@ -138,10 +138,11 @@ function DesktopHelp() {
       <details>
         <summary>I lost my recovery key</summary>
         <p>
-          Check your password manager and backups. AT Fire Sync can’t restore your key. Keep working
-          profiles intact and back up their local data. A new key cannot decrypt old data. If you
-          need to start over, <a href="/signin">sign in</a> and choose “Forgot your recovery key?”.
-          Reset permanently deletes synced data and disconnects all devices on this server.
+          Use a passkey in <a href="/settings">Settings</a> → Passkeys &amp; recovery to view your
+          key. Otherwise check your password manager and backups. Keep working profiles intact and
+          back up their local data. A new key cannot decrypt old data. If you need to start over,{' '}
+          <a href="/signin">sign in</a> and choose “Forgot your recovery key?”. Reset permanently
+          deletes synced data and disconnects all devices on this server.
         </p>
       </details>
     </>

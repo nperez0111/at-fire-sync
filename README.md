@@ -50,13 +50,14 @@ https://at-fire-sync.nickthesick.com
 
 ### Unlock with a passkey
 
-If you started with a recovery key alone, open [Settings](https://at-fire-sync.nickthesick.com/settings)
-→ **Passkeys & recovery**. Enter the saved key, choose **Create passkey**, then
-**Confirm passkey and save**. Use **Test passkey** to verify the backup.
+Open [Passkeys & recovery](https://at-fire-sync.nickthesick.com/settings/recovery)
+to add, rename, test or remove up to 10 passkeys per account on this server.
+Unlock with a passkey to view or download your recovery key. Before removing
+your last passkey, you must enter that key to confirm you have a copy.
 
 On subsequent sign-ins, approve AT access first, then choose **Unlock with passkey**
 on the connection or QR page. The browser uses WebAuthn PRF to wrap the key with
-AES-GCM. One encrypted backup per server origin lives in your personal Space.
+AES-GCM. Each passkey protects a separate copy of the same key in your personal Space.
 Keep the original recovery key for unsupported browsers, moving servers, or loss
 of access to your passkey. A Sync reset deletes the encrypted backups too.
 

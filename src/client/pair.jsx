@@ -26,7 +26,7 @@ function Pairing({ phone, fragment }) {
     initial: true,
     message: phone
       ? 'Only continue if you scanned a code on your own computer.'
-      : 'Enter your saved Sync key here. Your computer encrypts it for the phone so you won’t need to type it there.',
+      : 'Unlock Sync on this computer to show a QR code for your phone.',
     label: phone ? 'Continue' : 'Show QR code',
   })
 
@@ -46,9 +46,9 @@ function Pairing({ phone, fragment }) {
     if (!phone) {
       Promise.all([supported(), post('/passkey/load', {})])
         .then(([available, account]) => {
-          if (active.current && available && account.envelope) setBackup(account)
+          if (active.current) setBackup(available && account.entries.length ? account : false)
         })
-        .catch(() => {}) // Pairing with the manual key still works offline from the vault.
+        .catch(() => setBackup(false))
     }
     const leave = () => finish('Start over to pair a device.')
     addEventListener('pagehide', leave)
@@ -164,22 +164,38 @@ function Pairing({ phone, fragment }) {
       </p>
       {!phone && (
         <>
-          <div hidden={!screen.initial}>
-            {backup && (
-              <button type="button" class="af-action" disabled={busy} onClick={() => run(true)}>
-                Unlock with passkey
-              </button>
-            )}
-            <label for="recovery">Sync recovery key</label>
-            <input
-              ref={recovery}
-              id="recovery"
-              type="password"
-              autocomplete="off"
-              placeholder="Paste your saved key"
-              readOnly={busy}
-            />
-          </div>
+          {screen.initial && (
+            <div>
+              {backup && (
+                <button type="button" class="af-action" disabled={busy} onClick={() => run(true)}>
+                  Unlock with passkey
+                </button>
+              )}
+              <details id="manual-key" open={backup === false}>
+                <summary>
+                  {backup === false ? 'Use a recovery key' : 'Use a recovery key instead'}
+                </summary>
+                <label for="recovery">Sync recovery key</label>
+                <input
+                  ref={recovery}
+                  id="recovery"
+                  type="password"
+                  autocomplete="off"
+                  placeholder="Paste your saved key"
+                  readOnly={busy}
+                />
+                <button
+                  type="button"
+                  class="af-action"
+                  id="qr-action"
+                  disabled={busy}
+                  onClick={() => run()}
+                >
+                  Show QR code
+                </button>
+              </details>
+            </div>
+          )}
           <canvas
             ref={canvas}
             hidden={!screen.qr}
@@ -189,7 +205,7 @@ function Pairing({ phone, fragment }) {
         </>
       )}
       <strong id="qr-number">{screen.number}</strong>
-      {screen.label && (
+      {screen.label && (phone || !screen.initial) && (
         <button
           type="button"
           class="af-action"

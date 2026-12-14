@@ -52,15 +52,15 @@ function FAQ() {
         <details>
           <summary>What happens if I lose my key?</summary>
           <p>
-            We cannot recover it for you. Save the key in a password manager before connecting. If
-            you lose it, keep a connected profile intact and back up your local bookmarks and other
-            data before making changes.
+            If you have a passkey, open <a href="/settings">Settings</a> → Passkeys &amp; recovery
+            to see your recovery key. If you’ve lost both, keep your connected profile intact and
+            back up local data before making changes.
           </p>
         </details>
         <details>
           <summary>Does this work on mobile?</summary>
           <p>
-            Use the same AT handle and recovery key on each device. See the{' '}
+            Use the same AT handle and unlock with a passkey or recovery key. See the{' '}
             <a href="/setup#ios">iPhone and iPad guide</a> or the{' '}
             <a href="/setup#android">Android guide</a>.
           </p>
@@ -81,8 +81,8 @@ function HowItWorks() {
       'Enter your AT handle in Firefox and approve access to your Firefox Space. We’ll set it up automatically.',
     ],
     [
-      'Keep your key',
-      'Save your recovery key in a password manager. Use that same key on your next device.',
+      'Unlock Sync',
+      'Create a passkey and keep a recovery key as a backup. Either can unlock your next device.',
     ],
   ]
   return (

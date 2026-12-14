@@ -36,6 +36,10 @@ export async function post(path, data) {
   })
   if (path.startsWith('/pair/') && !r.ok && r.status !== 409)
     throw Error('Pairing expired or unavailable. Start over at /pair on your computer.')
+  if (r.status === 409 && path.startsWith('/passkey/'))
+    throw Error(
+      'Couldn’t update passkeys. Check for duplicate names or credentials and reload to see the latest list.',
+    )
   if (r.status === 409)
     throw Error('Recovery key does not match. Paste the original key saved for this AT account.')
   if (r.status === 401 || r.status === 403)

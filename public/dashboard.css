@@ -130,6 +130,92 @@
 .account-info form {
   margin-top: 1rem;
 }
+.sheet.security {
+  max-width: 42rem;
+  margin-block: 2rem 4rem;
+  overflow-wrap: anywhere;
+}
+.security section,
+.security dialog {
+  margin-top: 1rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.65rem);
+}
+.security dialog {
+  width: min(92%, 28rem);
+  margin: auto;
+}
+.security dialog::backdrop {
+  background: #041d2099;
+}
+.security h2,
+.security form,
+.security fieldset,
+.security ul {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.security p {
+  margin: 0.8rem 0;
+}
+.security p:empty {
+  margin: 0;
+}
+.security li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  gap: 0.4rem;
+  padding-block: 0.65rem;
+}
+.security bdi {
+  flex: 1;
+  font-weight: 600;
+}
+.security button:not([hidden]) {
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+  margin: 0.2rem 0.25rem 0.2rem 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.security li button:not([hidden]) {
+  margin: 0;
+  padding-inline: 0.55rem;
+  background: transparent;
+  border-color: transparent;
+}
+.security [id^='remove-passkey-']:not([hidden]),
+.security #save-passkey.danger {
+  color: var(--error);
+}
+.security #save-passkey:not(.danger),
+.security #reveal-key {
+  color: var(--inverse);
+  background: var(--teal);
+}
+.security button:not([hidden]):enabled:hover {
+  border-color: currentColor;
+  box-shadow: 0 0 0 2px var(--line);
+}
+.security #revealed-key {
+  display: block;
+  padding: 1rem;
+  background: var(--soft);
+  border-radius: 0.6rem;
+  user-select: all;
+}
+@media (max-width: 560px) {
+  .security bdi {
+    flex-basis: 100%;
+  }
+}
 @media (max-width: 860px) {
   .dashboard #overview {
     grid-template-columns: minmax(0, 1fr);

@@ -319,6 +319,11 @@
 .af-setup summary {
   cursor: pointer;
 }
+.af-setup .af-panel details {
+  border: 0;
+  padding: 1.25rem 0 0;
+  font-size: 0.94rem;
+}
 .af-setup details[open] summary {
   margin-bottom: 1rem;
 }

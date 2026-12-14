@@ -50,6 +50,29 @@ def check_handle_picker(m):
     """, script_timeout=5000)
     print("PASS: disconnect and confirmation at phone width")
 
+def check_passkeys(m):
+    m.navigate(origin+"/settings/recovery")
+    def wait(expr):
+        for _ in range(60):
+            if m.execute_script("return "+expr):return
+            time.sleep(.1)
+        raise AssertionError(expr)
+    wait("document.querySelector('#test-passkey-0')")
+    m.find_element("id","add-passkey").click()
+    m.find_element("id","passkey-name").send_keys("Spare")
+    for label in ["Continue","Create passkey","Confirm passkey and save"]:
+        wait(f"document.querySelector('#save-passkey:enabled')?.textContent === '{label}'")
+        m.find_element("id","save-passkey").click()
+    wait("document.querySelector('#test-passkey-1:enabled')")
+    m.find_element("id","test-passkey-0").click()
+    wait("document.querySelector('#passkey-result').textContent.includes('correct Sync key')")
+    m.find_element("css selector","#recovery-options summary").click()
+    m.find_element("id","reveal-key").click()
+    wait("document.querySelector('#revealed-key').textContent.length === 100 && document.body.dataset.credential === 'Ag'")
+    m.find_element("id","hide-key").click()
+    wait("!document.querySelector('#revealed-key').textContent")
+    print("PASS: second passkey added, first tested, recovery key unlocked with second and cleared")
+
 def run_profile(recovery=None):
     with tempfile.TemporaryDirectory() as profile:
         db="sql:"+profile
@@ -74,18 +97,21 @@ def run_profile(recovery=None):
             m.navigate(url)
             assert m.execute_script("return location.origin")==origin
             if not recovery:
+                assert not m.find_element("id","recovery").is_displayed()
+                m.find_element("css selector","#manual-key summary").click()
                 m.find_element("id","generate").click()
                 assert m.execute_script("return document.querySelector('#connect').disabled")
                 m.find_element("id","key-saved").click()
                 assert m.execute_script("return !document.querySelector('#connect').disabled")
                 m.execute_script("const f=document.querySelector('#recovery');f.value='';f.dispatchEvent(new Event('input'))")
                 m.find_element("id","create-passkey").click()
-                assert m.find_element("id","download-backup").is_displayed()
+                assert not m.find_element("id","download-backup").is_displayed()
                 m.find_element("id","create-passkey").click()
             else:
                 for _ in range(50):
                     if m.find_element("id","unlock-passkey").is_displayed():break
                     time.sleep(.1)
+                assert not m.find_element("id","recovery").is_displayed()
                 m.find_element("id","unlock-passkey").click()
             for _ in range(100):
                 message=m.execute_script("return document.querySelector('output').textContent")
@@ -94,7 +120,9 @@ def run_profile(recovery=None):
             assert message.startswith("Firefox accepted"),message
             print(message)
             if not recovery:
+                check_passkeys(m)
                 m.navigate(origin+"/pair")
+                m.find_element("css selector","#manual-key summary").click()
                 m.find_element("id","qr-action").click()
                 for _ in range(20):
                     if m.execute_script("return document.querySelector('#qr-controls output').textContent.includes('saved recovery key')"):break
