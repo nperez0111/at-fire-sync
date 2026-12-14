@@ -39,54 +39,25 @@ function Profile({ origin }: SetupProps) {
 }
 
 function Configure({ origin }: SetupProps) {
-  const config = `user_pref("identity.fxaccounts.autoconfig.uri", ${JSON.stringify(origin)});\n`
   return (
     <>
-      <p>
-        Download a settings file for the new profile. It sets only the account address to{' '}
-        <strong>{origin}</strong>.
-      </p>
-      <a
-        class="af-action"
-        download="user.js"
-        href={'data:text/plain;charset=utf-8,' + encodeURIComponent(config)}
-      >
-        Download user.js
-      </a>
       <ol>
         <li>
-          Open <code>about:profiles</code>. Under AT Fire Sync, open the{' '}
-          <strong>Root Directory</strong> <span id="folder-action"></span> (not the Local
-          Directory).
+          In your new Firefox profile, open this address in another tab. Accept the warning if
+          prompted.
+          <Value id="config" text="about:config" />
         </li>
         <li>
-          Quit Firefox completely. Move the download into that folder as <code>user.js</code>. If
-          that file already exists, use manual setup below instead of replacing it.
+          Search for this preference:
+          <Value id="pref" text="identity.fxaccounts.autoconfig.uri" />
         </li>
         <li>
-          Relaunch the AT Fire Sync profile. Firefox reads this file at every startup. To undo,
-          remove the file while Firefox is closed, then restart and reset the preference below.
+          Click the pencil to edit. If the preference is missing, select <strong>String</strong> and
+          click <strong>+</strong>. Paste this address and press <strong>Enter</strong> to save:
+          <Value id="account" text={origin} />
         </li>
       </ol>
-      <details>
-        <summary>Set the address manually with about:config</summary>
-        <ol>
-          <li>
-            In the new profile, open this address in another tab and accept the warning:
-            <Value id="config" text="about:config" />
-          </li>
-          <li>
-            Search for this exact preference:
-            <Value id="pref" text="identity.fxaccounts.autoconfig.uri" />
-          </li>
-          <li>
-            Click the pencil to edit. If missing, select <strong>String</strong> and click{' '}
-            <strong>+</strong>. Paste this account address and click the checkmark:
-            <Value id="account" text={origin} />
-          </li>
-        </ol>
-        <p class="af-note">Use the account address exactly as shown, without a trailing slash.</p>
-      </details>
+      <p class="af-note">Use the address exactly as shown, without a trailing slash.</p>
     </>
   )
 }
@@ -150,7 +121,7 @@ function DesktopHelp() {
       <details>
         <summary>Firefox opens Mozilla or doesn’t respond</summary>
         <p>
-          Stop before signing in. Check the <a href="#configure">manual setup preference</a> in the
+          Stop before signing in. Check the <a href="#configure">about:config preference</a> in the
           fresh desktop profile, restart Firefox and start sign-in again from Settings → Sync.
           Opening the account URL directly skips Firefox’s setup.
         </p>

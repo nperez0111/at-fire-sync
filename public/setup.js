@@ -25,14 +25,6 @@ if (wizard) {
   const ios =
     /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
   const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#profile'
-  const action = /Macintosh/.test(userAgent)
-    ? 'Show in Finder'
-    : /Windows/.test(userAgent)
-      ? 'Open Folder'
-      : /Linux/.test(userAgent)
-        ? 'Open Directory'
-        : ''
-  if (action) wizard.querySelector('#folder-action').textContent = `using ${action}`
   function showStep(focus) {
     if (focus && location.hash === '#main') return
     const hash = location.hash || preferred
