@@ -11,19 +11,24 @@ function Brand() {
   )
 }
 const title = 'AT Fire Sync — Sync Firefox with your AT Protocol Space'
-const description =
+const siteDescription =
   'Sync Firefox bookmarks, tabs, history and passwords through your own AT Protocol Space. AT Fire Sync is open source and you can host it yourself.'
 
 type PageProps = { origin: string; path: string; dashboard: boolean }
 
 function Head({ origin, path, dashboard }: PageProps) {
   const home = path === '/'
-  const image = origin + '/night-flight.png'
-  const imageAlt =
-    'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
+  const guide = path === '/setup'
+  const description = guide
+    ? 'Follow the pictures to connect Firefox to AT Fire Sync on your computer, iPhone, iPad or Android device. Get help if you get stuck.'
+    : siteDescription
+  const image = origin + (guide ? '/setup-guide.png' : '/night-flight.png')
+  const imageAlt = guide
+    ? 'AT Fire Sync setup guide for Firefox on desktop, iPhone, iPad and Android.'
+    : 'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
   const label = home
     ? title
-    : path === '/setup'
+    : guide
       ? 'Set up Firefox Sync | AT Fire Sync'
       : path === '/privacy'
         ? 'Privacy | AT Fire Sync'

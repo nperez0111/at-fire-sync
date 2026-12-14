@@ -112,7 +112,9 @@ test('only public guides share compressed HTML, independent of browser and query
     assert.match(response.headers.get('vary')!, /accept-encoding/i)
     const text = gunzipSync(await response.arrayBuffer()).toString()
     assert.ok(text.includes(`rel="canonical" href="${origin}${path}"`))
-    assert.ok(text.includes(`property="og:image" content="${origin}/night-flight.png"`))
+    const image = origin + (path === '/setup' ? '/setup-guide.png' : '/night-flight.png')
+    assert.ok(text.includes(`property="og:image" content="${image}"`))
+    assert.ok(text.includes(`name="twitter:image" content="${image}"`))
     assert.equal(text, await (await app.request(path)).text())
     assert.doesNotMatch(text, /private-state|did:plc:/)
   }
