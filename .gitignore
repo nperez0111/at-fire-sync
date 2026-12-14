@@ -13,5 +13,5 @@ dist/
 .vite/
 coverage/
 public/night-flight.png
-public/setup-guide.png
+public/setup-*.png
 public/site.css

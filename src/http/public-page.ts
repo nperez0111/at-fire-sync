@@ -3,7 +3,10 @@ import { page } from '../ui/site.tsx'
 import type { RequestContext } from './context.ts'
 
 // Only informational pages: no cookies, query strings or user data in the template.
-export function publicPage(path: '/' | '/setup' | '/privacy', content: (origin: string) => string) {
+export function publicPage(
+  path: '/' | '/setup' | '/setup/ios' | '/setup/android' | '/privacy',
+  content: (origin: string) => string,
+) {
   let cached: { origin: string; html: string; gzip: Buffer } | undefined
   return ({ origin, req }: RequestContext) => {
     if (cached?.origin !== origin) {

@@ -109,7 +109,8 @@ const ios =
 const preferred = ios ? '#ios' : /Android/.test(userAgent) ? '#android' : '#configure'
 const start = document.querySelector('#start')
 if (start) {
-  const link = document.querySelector(`.platforms a[href="/setup${preferred}"]`)
+  const href = preferred === '#configure' ? '/setup#configure' : '/setup/' + preferred.slice(1)
+  const link = document.querySelector(`.platforms a[href="${href}"]`)
   if (link) {
     start.href = link.href
     start.querySelector('strong').textContent =
@@ -125,10 +126,21 @@ if (wizard) {
   const links = wizard.querySelectorAll('nav a')
   function showStep(focus) {
     if (focus && location.hash === '#main') return
-    const hash = location.hash || preferred
+    const route = location.pathname.split('/')[2]
+    const hash = location.hash || (route ? '#' + route : preferred)
     const current =
       steps.find((step) => step.id === hash.slice(1)) || wizard.querySelector(preferred)
     const selected = current.closest('[data-guide]')
+    const id = selected.dataset.guide
+    const platform = { ios: 'iOS', android: 'Android' }[id]
+    const title = platform ? `Set up Firefox Sync on ${platform}` : 'Set up Firefox Sync'
+    wizard.querySelector('h1').textContent = title
+    document.title = title + ' | AT Fire Sync'
+    // Share previews only see the path. Keep the fragment for step navigation.
+    const path = platform ? '/setup/' + id : '/setup'
+    if (location.hash && location.pathname !== path) {
+      history.replaceState(null, '', path + location.search + location.hash)
+    }
     for (const guide of guides) guide.hidden = guide !== selected
     for (const device of devices) {
       if (device.hash === '#' + selected.dataset.guide) device.setAttribute('aria-current', 'page')

@@ -75,8 +75,8 @@ function FAQ() {
           <summary>Does this work on mobile?</summary>
           <p>
             Use the same Atmosphere account and unlock with a passkey or recovery key. See the{' '}
-            <a href="/setup#ios">iPhone and iPad guide</a> or the{' '}
-            <a href="/setup#android">Android guide</a>.
+            <a href="/setup/ios">iPhone and iPad guide</a> or the{' '}
+            <a href="/setup/android">Android guide</a>.
           </p>
         </details>
       </div>
@@ -139,7 +139,7 @@ export function Home() {
               ['ios', 'iOS', 'M9 1.5h6q3 0 3 3v15q0 3-3 3H9q-3 0-3-3v-15q0-3 3-3M11 19.5h2'],
               ['android', 'Android', 'M2 17a10 10 0 0 1 20 0ZM7 8 4 3m13 5 3-5M7 13h.2M17 13h.2'],
             ].map(([id, name, path]) => (
-              <a href={'/setup#' + id}>
+              <a href={id === 'configure' ? '/setup#configure' : '/setup/' + id}>
                 <svg aria-hidden="true" viewBox="0 0 24 24">
                   <path d={path} />
                 </svg>

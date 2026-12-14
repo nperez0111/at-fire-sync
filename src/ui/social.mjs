@@ -121,3 +121,10 @@ await card('setup-guide', guide, [
   text('Firefox Sync', 288, 86, '#ff985c'),
   text('Desktop\u2002·\u2002Android\u2002·\u2002iOS', 438, 36, '#c6d3ff'),
 ])
+for (const platform of ['iOS', 'Android']) {
+  await card(`setup-${platform.toLowerCase()}`, guide, [
+    text('Set up', 172, 82),
+    text('Firefox Sync', 260, 82, '#ff985c'),
+    text(`on ${platform}`, 354, 72),
+  ])
+}

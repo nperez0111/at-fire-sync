@@ -18,18 +18,23 @@ type PageProps = { origin: string; path: string; dashboard: boolean }
 
 function Head({ origin, path, dashboard }: PageProps) {
   const home = path === '/'
-  const guide = path === '/setup'
+  const platform = path === '/setup/ios' ? 'iOS' : path === '/setup/android' ? 'Android' : ''
+  const guide = path === '/setup' || platform !== ''
+  const guideTitle = platform ? `Set up Firefox Sync on ${platform}` : 'Set up Firefox Sync'
   const description = guide
     ? 'Follow the pictures to connect Firefox to AT Fire Sync on your computer, iPhone, iPad or Android device. Get help if you get stuck.'
     : siteDescription
-  const image = origin + (guide ? '/setup-guide.png' : '/night-flight.png')
-  const imageAlt = guide
-    ? 'AT Fire Sync setup guide for Firefox on desktop, iPhone, iPad and Android.'
-    : 'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
+  const image =
+    origin + (guide ? `/setup-${platform.toLowerCase() || 'guide'}.png` : '/night-flight.png')
+  const imageAlt = platform
+    ? guideTitle
+    : guide
+      ? 'AT Fire Sync setup guide for Firefox on desktop, iPhone, iPad and Android.'
+      : 'AT Fire Sync. One Firefox. In your orbit. A fox in a spacesuit floats above Earth.'
   const label = home
     ? title
     : guide
-      ? 'Set up Firefox Sync | AT Fire Sync'
+      ? `${guideTitle} | AT Fire Sync`
       : path === '/privacy'
         ? 'Privacy | AT Fire Sync'
         : dashboard
@@ -91,7 +96,7 @@ function Header({ path, dashboard }: Pick<PageProps, 'path' | 'dashboard'>) {
         <Brand />
       </a>
       <nav aria-label="Main">
-        <a href="/setup" aria-current={path === '/setup' ? 'page' : undefined}>
+        <a href="/setup" aria-current={path.startsWith('/setup') ? 'page' : undefined}>
           Setup
         </a>
         <a href="/privacy" aria-current={path === '/privacy' ? 'page' : undefined}>

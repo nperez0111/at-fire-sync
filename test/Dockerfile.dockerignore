@@ -7,7 +7,7 @@
 !patches/
 !public/
 public/night-flight.png
-public/setup-guide.png
+public/setup-*.png
 public/site.css
 !test/
 test/*

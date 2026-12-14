@@ -106,13 +106,23 @@ test('signed conditional and newline responses preserve wire metadata and bodies
 test('only public guides share compressed HTML, independent of browser and query', async () => {
   const { app, db } = fixture()
   const headers = { 'accept-encoding': 'gzip, br', cookie: browserCookie(db, did) }
-  for (const path of ['/', '/setup', '/privacy']) {
+  for (const path of ['/', '/setup', '/setup/ios', '/setup/android', '/privacy']) {
     const response = await app.request(path + '?state=private-state', { headers })
     assert.equal(response.headers.get('content-encoding'), 'gzip')
     assert.match(response.headers.get('vary')!, /accept-encoding/i)
     const text = gunzipSync(await response.arrayBuffer()).toString()
     assert.ok(text.includes(`rel="canonical" href="${origin}${path}"`))
-    const image = origin + (path === '/setup' ? '/setup-guide.png' : '/night-flight.png')
+    const device = path.split('/')[2]
+    const image =
+      origin + (path.startsWith('/setup') ? `/setup-${device || 'guide'}.png` : '/night-flight.png')
+    if (device) {
+      const platform = device === 'ios' ? 'iOS' : 'Android'
+      assert.ok(
+        text.includes(
+          `property="og:title" content="Set up Firefox Sync on ${platform} | AT Fire Sync"`,
+        ),
+      )
+    }
     assert.ok(text.includes(`property="og:image" content="${image}"`))
     assert.ok(text.includes(`name="twitter:image" content="${image}"`))
     assert.equal(text, await (await app.request(path)).text())
