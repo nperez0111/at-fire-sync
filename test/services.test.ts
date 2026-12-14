@@ -52,6 +52,49 @@ function fixture() {
     }
   return { db, call, app, signed, fail: () => (outage = true) }
 }
+test('browser renewal and page capabilities are independent', async () => {
+  const { app, db } = fixture()
+  testDevice(db, origin, did, kid)
+  const headers = { cookie: browserCookie(db, did) }
+  for (const [path, renew, capability] of [
+    ['/signin', false, 'picker'],
+    ['/setup', false, 'default'],
+    ['/connect', true, 'key'],
+    ['/pair', true, 'key'],
+    ['/pair/supp', false, 'key'],
+    ['/settings/clients', true, 'default'],
+    ['/settings/recovery', true, 'default'],
+  ] as const) {
+    const response = await app.request(path, { headers })
+    assert.equal(response.status, 200, path)
+    assert.equal(response.headers.has('set-cookie'), renew, path)
+    const policy = response.headers.get('content-security-policy')!
+    assert.equal(policy.includes('typeahead.waow.tech'), capability === 'picker', path)
+    assert.equal(policy.includes("form-action 'none'"), capability === 'key', path)
+  }
+})
+
+test('signed conditional and newline responses preserve wire metadata and bodies', async () => {
+  const { signed, db } = fixture()
+  const request = signed(testDevice(db, origin, did, kid)())
+  const path = '/storage/tabs'
+  const modified = await request(path + '/one', 'PUT', '{"payload":"ok"}').run()
+  const list = request(path)
+  list.headers.set('accept', 'application/newlines')
+  assert.equal(await list.run(), '"one"\n')
+  assert.equal(list.response!.headers.get('x-weave-records'), '1')
+  const stale = request(path, 'DELETE')
+  stale.headers.set('x-if-unmodified-since', '0')
+  await assert.rejects(stale.run(), { status: 412 })
+  assert.equal(stale.response!.headers.get('x-last-modified'), modified.toFixed(2))
+  assert.equal(await stale.response!.text(), '0')
+  const unchanged = request(path)
+  unchanged.headers.set('x-if-modified-since', modified.toFixed(2))
+  await unchanged.run()
+  assert.equal(unchanged.response!.status, 304)
+  assert.equal(unchanged.response!.body, null)
+})
+
 test('only public guides share compressed HTML, independent of browser and query', async () => {
   const { app, db } = fixture()
   const headers = { 'accept-encoding': 'gzip, br', cookie: browserCookie(db, did) }
