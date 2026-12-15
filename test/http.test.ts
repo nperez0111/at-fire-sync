@@ -1,11 +1,54 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { AtprotoHandleResolverNode } from '@atproto/oauth-client-node'
 import { test, expect, vi } from 'vitest'
 import { testApp } from './app.ts'
 import { oauthClient } from '../src/oauth/client.ts'
 import { scope } from '../src/space/personal.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
+
+test('login distinguishes an unresolved handle from a temporary lookup failure in one SDK pass', async () => {
+  const db = new Store(':memory:')
+  const origin = 'https://sync.example.org'
+  const resolve = vi.spyOn(AtprotoHandleResolverNode.prototype, 'resolve').mockResolvedValue(null)
+  try {
+    const oauth = await oauthClient(db, origin, scope)
+    const app = testApp(db, origin, { oauth })
+    const submit = (handle: string, target: string, accept = 'text/html') =>
+      app.request('/login', {
+        method: 'POST',
+        headers: { origin, accept },
+        body: `handle=${handle}&return=${target}`,
+      })
+    const missing = await submit('@Firefox.bookhive.social', '/pair')
+    expect(resolve).toHaveBeenCalledTimes(1)
+    expect(missing.status).toBe(400)
+    expect(missing.headers.has('retry-after')).toBe(false)
+    expect(missing.headers.has('set-cookie')).toBe(false)
+    expect(missing.headers.get('cache-control')).toBe('no-store')
+    const html = await missing.text()
+    expect(html).toContain('Check the spelling')
+    expect(html).toContain('value="firefox.bookhive.social"')
+    expect(html).toContain('name="return" value="/pair"')
+
+    resolve.mockRejectedValueOnce(new Error('private upstream details'))
+    const failed = await submit('offline.example.org', 'https://evil.example')
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(failed.status).toBe(503)
+    expect(failed.headers.get('retry-after')).toBe('10')
+    const retry = await failed.text()
+    expect(retry).toContain('Try again shortly')
+    expect(retry).not.toMatch(/Check the spelling|private upstream details|evil\.example/)
+
+    const json = await submit('missing.example.org', '/settings', 'application/json')
+    expect(json.status).toBe(400)
+    expect(await json.json()).toBe(0)
+  } finally {
+    resolve.mockRestore()
+    await db.close()
+  }
+})
 
 test('OAuth redirects bind the callback to its browser and preserve the settings destination', async () => {
   const db = new Store(':memory:')

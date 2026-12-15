@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@atproto-labs/fetch-node": "^0.6.1",
+    "@atproto-labs/identity-resolver": "^0.5.1",
     "@atproto/jwk-jose": "^0.3.0",
     "@atproto/oauth-client-node": "^0.6.0",
     "@logtape/logtape": "^2.4.3",

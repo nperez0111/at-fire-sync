@@ -1,3 +1,5 @@
+import { IdentityResolverError } from '@atproto-labs/identity-resolver'
+import { OAuthResolverError } from '@atproto/oauth-client-node'
 import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import { getCookie, type H3Event } from 'h3'
@@ -18,12 +20,16 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
   const handle = form.get('handle')?.trim().replace(/^@/, '').toLowerCase()
   check(handle && handle.length <= 253 && /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(handle))
   const flow = random()
+  const mobile = form.get('mobile') || undefined
+  const requested = form.get('return')
+  const target =
+    !mobile &&
+    (requested === '/settings' || requested === '/settings/clients' || requested === '/pair')
+      ? requested
+      : undefined
   await db.transaction(async () => {
     await db.set(keys.loginStart(hash(flow)), Date.now(), 600)
-    const mobile = form.get('mobile')
-    const target = form.get('return') || ''
-    if (!mobile && ['/settings', '/settings/clients', '/pair'].includes(target))
-      await db.set(keys.returnTo(hash(flow)), target, 600)
+    if (target) await db.set(keys.returnTo(hash(flow)), target, 600)
     if (mobile) {
       check(mobile.length <= 8192)
       await db.set(
@@ -33,7 +39,26 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
       )
     }
   })
-  const dest = await oauth.authorize(handle, { scope, state: flow })
+  let dest: URL
+  try {
+    dest = await oauth.authorize(handle, { scope, state: flow })
+  } catch (error) {
+    if (!(error instanceof OAuthResolverError)) throw error
+    // Discovery also wraps provider and transport failures. Only a failed
+    // identity check without an underlying error points to the handle.
+    const unresolved = error.cause instanceof IdentityResolverError && error.cause.cause == null
+    if (!event.req.headers.get('accept')?.includes('text/html')) {
+      if (unresolved) throw new Failure(400)
+      throw error
+    }
+    const response = render(
+      login(target, mobile, { handle, unresolved }),
+      'picker',
+      unresolved ? 400 : 503,
+    )
+    if (!unresolved) response.headers.set('retry-after', '10')
+    return response
+  }
   return redirectWithCookie(event, '__Host-flow', flow, dest.href)
 }
 
