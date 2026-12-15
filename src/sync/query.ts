@@ -60,26 +60,23 @@ export function listQuery(q: URLSearchParams) {
 export async function listRecords(
   { req, res, url }: Pick<RequestContext, 'req' | 'res' | 'url'>,
   col: Collection,
-  ids: string[] | undefined,
-  visible: (item: Item) => boolean,
   { min, max = Infinity, offset, limit, sort }: NonNullable<ReturnType<typeof listQuery>>,
   scan?: AsyncIterable<Item>,
 ) {
   const full = url.searchParams.has('full')
   const lines = req.headers.accept === 'application/newlines'
-  const indexed = sort === 'index'
+  const head = req.method === 'HEAD'
+  const indexed = !head && sort === 'index'
   // Only an explicit ID list needs to be put into timestamp order locally.
   const source =
     scan ??
     Object.values(col.items)
-      .filter(
-        (i) => visible(i) && i.modified > min && i.modified < max && (!ids || ids.includes(i.id)),
-      )
+      .filter((i) => i.modified > min && i.modified < max)
       .sort(
         (a, b) =>
           (a.modified - b.modified || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
       )
-  const spool = new Spool()
+  const spool = head ? undefined : new Spool()
   let seen = 0
   try {
     for await (const item of source) {
@@ -87,7 +84,8 @@ export async function listRecords(
       seen++
       if (!indexed && seen <= offset) continue
       // One extra live row proves the next offset exists.
-      if (!indexed && spool.count === limit) break
+      if (!indexed && seen - offset > limit) break
+      if (!spool) continue
       const body = JSON.stringify(full ? output(item) : item.id)
       if (indexed) spool.add(body, item.sortindex ?? -1000000000, item.id)
       else spool.add(body)
@@ -97,13 +95,9 @@ export async function listRecords(
     res.setHeader('X-Weave-Records', count)
     if (seen - offset > limit) res.setHeader('X-Weave-Next-Offset', offset + limit)
     if (lines) res.setHeader('content-type', 'application/newlines')
-    if (req.method === 'HEAD') {
-      spool.close()
-      return res.end()
-    }
-    res.end(spool.body(indexed ? offset : 0, count, lines, res.signal))
+    res.end(spool?.body(indexed ? offset : 0, count, lines, res.signal))
   } catch (error) {
-    spool.close()
+    spool?.close()
     throw error
   }
 }

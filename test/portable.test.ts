@@ -4,12 +4,12 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { test } from 'vitest'
 // @ts-expect-error Browser entrypoint is plain JS.
 import { derive } from '../src/client/keys.js'
-import { hash, mac, random, sessionKeys } from '../src/core/crypto.ts'
-import { now } from '../src/core/time.ts'
+import { hash, random, sessionKeys } from '../src/core/crypto.ts'
 import { desktopClient } from '../src/firefox/identity.ts'
 import { grantStore } from '../src/oauth/client.ts'
 import { pageHeaders, result } from './app.ts'
 import { did, installation } from './desktop-space.ts'
+import { hawkAuthorization } from './hawk.ts'
 
 type Server = Awaited<ReturnType<typeof installation>>
 const recovery = () => '1700000000000-' + randomBytes(64).toString('base64url')
@@ -59,13 +59,7 @@ async function storage(
 ) {
   const method = payload ? 'PUT' : 'GET'
   const path = `/1.5/${token.uid}/storage/crypto/keys`
-  const ts = now()
-  const nonce = random()
-  const signature = mac(
-    token.key,
-    `hawk.1.header\n${ts}\n${nonce}\n${method}\n${path}\n${new URL(origin).hostname}\n443\n\n\n`,
-  )
-  const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+  const authorization = hawkAuthorization(token, method, path, { host: new URL(origin).hostname })
   return result(
     await app.request(path, {
       method,

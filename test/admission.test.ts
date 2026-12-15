@@ -1,13 +1,12 @@
 import { expect, test } from 'vitest'
 import type { H3Event } from 'h3'
 import type { Service } from '../src/app/service.ts'
-import { mac, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
-import { now } from '../src/core/time.ts'
 import { gate, source } from '../src/http/admission.ts'
 import { readBody } from '../src/http/protocol.ts'
 import { browserCookie, testApp, testDevice } from './app.ts'
-import { space } from './benchmark.ts'
+import { hawkAuthorization } from './hawk.ts'
+import { space } from './space.ts'
 
 const origin = 'https://sync.example.org'
 
@@ -149,13 +148,7 @@ test('signed Sync requests back off for excess collections but still admit metad
     const issue = await testDevice(db, origin, did, kid)
     const auth = await issue()
     const path = `/1.5/${auth.uid}/${resource}`
-    const nonce = random()
-    const ts = now()
-    const signature = mac(
-      auth.key,
-      `hawk.1.header\n${ts}\n${nonce}\nGET\n${path}\nsync.example.org\n443\n\n\n`,
-    )
-    const authorization = `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    const authorization = hawkAuthorization(auth, 'GET', path, { host: 'sync.example.org' })
     return app.request(path, { headers: { authorization } })
   }
   const pending = ['a', 'b', 'c'].map((suffix) => read(suffix))

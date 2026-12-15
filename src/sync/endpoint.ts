@@ -1,4 +1,5 @@
 import type { H3Event } from 'nitro'
+import { withSyncLock } from '../account/transaction.ts'
 import { check } from '../core/validation.ts'
 import { hawk } from '../core/hawk.ts'
 import { storageHandler } from '../http/handler.ts'
@@ -34,7 +35,7 @@ async function execute(c: RequestContext, event: H3Event, run: (resource: Resour
   })
   const queued = performance.now()
   if (c.timings) c.timings.auth = queued - started
-  return db.locked('sync:' + signed.did, async () => {
+  return withSyncLock(db, signed.did, async () => {
     if (c.timings) c.timings.queue = performance.now() - queued
     const user = await verify(id)
     check(user.key === signed.key, 401)

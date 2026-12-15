@@ -10,6 +10,9 @@ function fixture() {
   const reads: string[] = []
   const retired: string[] = []
   const io: ChunkIO = {
+    checkRef(ref) {
+      assert.match(ref, /^\d{66}$/)
+    },
     async get(ref) {
       reads.push(ref)
       const raw = chunks.get(ref)
@@ -141,6 +144,17 @@ test('multi-level edits copy one path, preserve snapshots and collapse back to i
   assert.equal(chunks.size, size)
   assert.deepEqual(retired.sort(), refs.sort())
   assert.deepEqual(await tree(remaining).edit([[0, null]]), { inline: [] })
+})
+
+test('rejects extra root fields and invalid references before reading', () => {
+  const { tree, reads } = fixture()
+  for (const root of [
+    { inline: [], extra: true },
+    { ref: '0'.repeat(66), height: 1, extra: true },
+  ])
+    assert.throws(() => tree(root), { status: 503 })
+  assert.throws(() => tree({ ref: 'bad', height: 1 }), /match/)
+  assert.deepEqual(reads, [])
 })
 
 test('rejects invalid rows, malformed chunks, inconsistent child totals and oversized entries', async () => {

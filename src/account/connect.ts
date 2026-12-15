@@ -1,4 +1,4 @@
-import { accountTransaction } from './transaction.ts'
+import { accountTransaction, withSyncLock } from './transaction.ts'
 import { browserLifetime } from './browser.ts'
 import { keys } from '../core/keys.ts'
 import * as v from 'valibot'
@@ -57,67 +57,65 @@ export async function finishLogin(context: RequestContext) {
   })
   if (flow.mobile) check(data.challenge === flow.mobile.code_challenge, 403)
   const { kid, challenge, jwe, proof } = parse(loginData, data)
-  return db.locked(keys.link(did), async () => {
+  return withSyncLock(db, did, async () => {
     check(
       (await db.get(keys.browser(browser))) === did && !(await db.get(keys.resetPending(did))),
       403,
     )
     const old = await checkLink(db, did, origin, kid, proof)
-    return db.locked('sync:' + did, async () => {
-      const call = await context.getRemote(context.oauth, did)
-      try {
-        await verifyGeneration(call, did, kid, proof, old ? 'existing' : 'initialize')
-      } catch (error) {
-        // The generation proof matched, but a retained Space was absent from
-        // the offline migration inventory. No link, device or proof is saved.
-        if (!old && error instanceof UnsupportedFormat && error.format === 2)
-          await accountTransaction(db, did, async () => {
-            if (
-              (await db.get(keys.browser(browser))) !== did ||
-              (await db.get(keys.resetPending(did)))
-            )
-              return
-            await db.set(
-              keys.retainedSpace(did),
-              {
-                did,
-                kid,
-                origin,
-                generation: generationDigest(did, kid, proof),
-              },
-              86400,
-            )
+    const call = await context.getRemote(context.oauth, did)
+    try {
+      await verifyGeneration(call, did, kid, proof, old ? 'existing' : 'initialize')
+    } catch (error) {
+      // The generation proof matched, but a retained Space was absent from
+      // the offline migration inventory. No link, device or proof is saved.
+      if (!old && error instanceof UnsupportedFormat && error.format === 2)
+        await accountTransaction(db, did, async () => {
+          if (
+            (await db.get(keys.browser(browser))) !== did ||
+            (await db.get(keys.resetPending(did)))
+          )
+            return
+          await db.set(
+            keys.retainedSpace(did),
+            {
+              did,
+              kid,
+              origin,
+              generation: generationDigest(did, kid, proof),
+            },
+            86400,
+          )
+        })
+      // Another instance may have initialized the Space since setup rendered.
+      if (error instanceof RecoveryKeyMismatch)
+        await accountTransaction(db, did, async () => {
+          if ((await db.get(keys.browser(browser))) === did)
+            await db.set(keys.existing(did), true, 600)
+        })
+      throw error
+    }
+    // Logout or grant removal may have happened during remote verification.
+    // Keep local issuance atomic from this check through browser unlock.
+    return accountTransaction(db, did, async () => {
+      check(
+        (await db.get(keys.browser(browser))) === did && !(await db.get(keys.resetPending(did))),
+        403,
+      )
+      const active = old ?? (await createLink(db, did, origin, kid, proof))
+      if (!old) await db.del(keys.retainedSpace(did))
+      const authorization = { did, binding: hash(active.secret), challenge, jwe }
+      const result = flow.mobile
+        ? await nativeCode(db, {
+            ...authorization,
+            scope: flow.mobile.scope,
+            clientId: flow.mobile.clientId,
           })
-        // Another instance may have initialized the Space since setup rendered.
-        if (error instanceof RecoveryKeyMismatch)
-          await accountTransaction(db, did, async () => {
-            if ((await db.get(keys.browser(browser))) === did)
-              await db.set(keys.existing(did), true, 600)
-          })
-        throw error
-      }
-      // Logout or grant removal may have happened during remote verification.
-      // Keep local issuance atomic from this check through browser unlock.
-      return accountTransaction(db, did, async () => {
-        check(
-          (await db.get(keys.browser(browser))) === did && !(await db.get(keys.resetPending(did))),
-          403,
-        )
-        const active = old ?? (await createLink(db, did, origin, kid, proof))
-        if (!old) await db.del(keys.retainedSpace(did))
-        const authorization = { did, binding: hash(active.secret), challenge, jwe }
-        const result = flow.mobile
-          ? await nativeCode(db, {
-              ...authorization,
-              scope: flow.mobile.scope,
-              clientId: flow.mobile.clientId,
-            })
-          : await desktopCode(db, authorization)
-        const session = hash(sessionKeys(result.sessionToken).id)
-        await db.set(keys.onboarding(browser), { did, session }, 600)
-        await db.del(keys.setupDraft(browser))
-        return { ...result, wrappingKey: await sessionKey(context, true) }
-      })
+        : await desktopCode(db, authorization)
+      const session = hash(sessionKeys(result.sessionToken).id)
+      await db.set(keys.onboarding(browser), { did, session }, 600)
+      await db.del(keys.setupDraft(browser))
+      return { ...result, wrappingKey: await sessionKey(context, true) }
     })
   })
 }

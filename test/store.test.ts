@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { Store } from '../src/core/store.ts'
+import { reserveBatch } from '../src/sync/batch.ts'
 
 test('each store disables trusted schema and reuses statements across rollback', async () => {
   const store = new Store(':memory:')
@@ -103,10 +104,10 @@ test('batch reservations rebind the owner and count a rejected reservation as su
   try {
     const batch = { expires: Math.floor(Date.now() / 1000) + 60 }
     for (let i = 0; i < 8; i++) {
-      expect(await store.reserveBatch(`batch:a:${i}`, 'batch:a:', batch)).toBe(true)
+      expect(await reserveBatch(store, `batch:a:${i}`, 'batch:a:', batch)).toBe(true)
     }
-    expect(await store.reserveBatch('batch:a:8', 'batch:a:', batch)).toBe(false)
-    expect(await store.reserveBatch('batch:b:0', 'batch:b:', batch)).toBe(true)
+    expect(await reserveBatch(store, 'batch:a:8', 'batch:a:', batch)).toBe(false)
+    expect(await reserveBatch(store, 'batch:b:0', 'batch:b:', batch)).toBe(true)
     expect(store.takeMetrics()).toMatchObject({ operations: 10, failures: 0 })
   } finally {
     await store.close()

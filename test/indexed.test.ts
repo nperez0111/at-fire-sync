@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { IndexedCollection, validateDescriptor, type Descriptor } from '../src/space/indexed.ts'
-import { chunkBytes, compare, key } from '../src/space/pages.ts'
+import { chunkBytes } from '../src/space/chunks.ts'
+import { compare, key } from '../src/space/pages.ts'
 import type { Item } from '../src/space/snapshot.ts'
 
 async function collect<T>(stream: AsyncIterable<T>) {

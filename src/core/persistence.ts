@@ -85,6 +85,11 @@ export class SQLite {
 
   locked = locked
 
+  // BEGIN IMMEDIATE already serializes writers, regardless of key.
+  transaction<T>(run: (db: Database) => Promise<T>) {
+    return this.session((db) => db.transaction().execute(run))
+  }
+
   async close() {
     // The handle is opened before Kysely initializes, even for an unused store.
     await this.session(async () => this.db.close())
@@ -168,6 +173,25 @@ export class Postgres {
     await this.init()
     this.checkLock()
     return run(this.database)
+  }
+
+  transaction<T>(run: (db: Database) => Promise<T>, key?: string) {
+    const execute = () =>
+      this.session((db) =>
+        db
+          .transaction()
+          .setIsolationLevel('read committed')
+          .execute(async (trx) => {
+            if (key !== undefined) {
+              // Same namespace as session locks, but release atomically with commit/rollback.
+              await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(trx)
+              this.checkLock()
+            }
+            return run(trx)
+          }),
+      )
+    // Queue before taking a data connection, including under Sync or SDK locks.
+    return key === undefined ? execute() : locked('postgres:' + key, execute)
   }
 
   // Queue same-key callers before they can exhaust the separate lock pool.

@@ -1,7 +1,7 @@
 import { keys } from '../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
-import { hash, mac, random } from '../src/core/crypto.ts'
+import { hash } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
 import { deviceId } from '../src/firefox/grants.ts'
@@ -11,6 +11,7 @@ import { trackGrant } from '../src/firefox/registry.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
 import * as spaces from '../src/space/publish.ts'
 import { browserCookie, testApp } from './app.ts'
+import { hawkAuthorization } from './hawk.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://storage.example.org'
@@ -74,13 +75,7 @@ for (const path of [
     const token = await issueForDevice({ db, origin }, link, root)
     function write() {
       const url = `/1.5/${token.uid}/storage/tabs/a`
-      const ts = now()
-      const nonce = random()
-      const signature = mac(
-        token.key,
-        `hawk.1.header\n${ts}\n${nonce}\nPUT\n${url}\nstorage.example.org\n443\n\n\n`,
-      )
-      const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+      const authorization = hawkAuthorization(token, 'PUT', url)
       return app.request(url, {
         method: 'PUT',
         headers: { authorization },
@@ -94,8 +89,7 @@ for (const path of [
     const open = vi.spyOn(spaces, 'open').mockResolvedValue({
       state: { modified: 0, collections: {} },
       time: now(),
-      summary: () => ({ bytes: 0, collections: {} }),
-      owner: did,
+      summary: { bytes: 0, collections: {} },
       selectedName: undefined,
       revision: '',
       summaryScope: 'none',

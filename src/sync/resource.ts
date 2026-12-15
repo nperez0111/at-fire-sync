@@ -1,10 +1,10 @@
 import * as v from 'valibot'
 import { check, Failure } from '../core/validation.ts'
 import type { Context, RequestContext } from '../http/context.ts'
-import { recordId, type Item, type Selection } from '../space/snapshot.ts'
+import { recordId, type Selection } from '../space/snapshot.ts'
 import type { Space } from './execute.ts'
 import { listQuery, preconditions } from './query.ts'
-import { index, isVisible } from './records.ts'
+import { index } from './records.ts'
 import { limits } from './limits.ts'
 import { batchRevision, upload } from './batch.ts'
 
@@ -56,18 +56,8 @@ export async function plan(
     selection.collection = name
     if (ids) selection.ids = ids
   }
-  if (query && !ids) {
-    if (req.method === 'GET') selection.stream = true
-    selection.newer = query.min
-    selection.older = query.max
-    // One extra visible row determines whether the client needs another page.
-    const needed = query.offset + query.limit + 1
-    if (query.sort === 'newest' && Number.isSafeInteger(needed)) selection.limit = needed
-  }
-  if (req.method === 'DELETE' && selection.collection) {
-    if (selection.ids) selection.deleteOnly = true
-    else selection.clear = true
-  }
+  if (query && !ids) selection.stream = true
+  if (req.method === 'DELETE' && selection.collection && !selection.ids) selection.clear = true
   // Only a record-level precondition needs a row. A rejected collection
   // request still opens the metadata so headers and diagnostics are complete.
   if (selection.collection && !id) {
@@ -86,13 +76,11 @@ export function resource(
   const { res } = c
   const { state } = store
   const time = store.time
-  const visible = (item: Item) => isVisible(item, time)
   const col = state.collections[index(name)] ?? {
-    modified: name ? (store.summary(time).collections[name]?.modified ?? 0) : 0,
+    modified: name ? (store.summary.collections[name]?.modified ?? 0) : 0,
     items: {},
   }
-  const row = col.items[index(id)]
-  const item = row && visible(row) ? row : undefined
+  const item = col.items[index(id)]
   const ts = id ? (item?.modified ?? 0) : name ? col.modified : state.modified
   const modified = (t: number) => res.setHeader('X-Last-Modified', t.toFixed(2))
   modified(ts)
@@ -104,7 +92,7 @@ export function resource(
     return
   }
   check(!ids || ids.length <= limits.max_post_records)
-  return { c, store, name, id, info, col, item, time, visible, ids, query, request, modified }
+  return { c, store, name, id, info, col, item, time, ids, query, request, modified }
 }
 
 export type Resource = NonNullable<ReturnType<typeof resource>>

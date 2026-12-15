@@ -2,16 +2,48 @@ import { check, Failure } from '../core/validation.ts'
 import { keys } from '../core/keys.ts'
 import { hash, random } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
-import type { BatchVersion, Store } from '../core/store.ts'
+import type { Store } from '../core/store.ts'
 import type { Context } from '../http/context.ts'
 import { index, parseRecords, type Update } from './records.ts'
 import type { Space } from './execute.ts'
 import { limits } from './limits.ts'
 
-type Pending = BatchVersion & {
+type Pending = {
+  owner: string
+  expires: number
+  revision: string
+  version: string
+  seal?: string
   updates: Record<string, Update>
   records: number
   bytes: number
+}
+
+// Count all key rotations for this owner and all users in the same insert.
+export function reserveBatch(db: Store, key: string, owner: string, value: { expires: number }) {
+  const end = (prefix: string) => prefix.slice(0, -1) + ';'
+  return db.insertBounded(key, value, value.expires, [
+    [owner, end(owner), 8],
+    [keys.batchPrefix, end(keys.batchPrefix), 128],
+  ])
+}
+
+function compareBatch(db: Store, key: string, expected: Pending, next?: Pending) {
+  const { owner, revision, version, expires, seal } = expected
+  return db.compareAndSwap<Pending>(
+    key,
+    expires,
+    (current) =>
+      !!version &&
+      key.startsWith(owner) &&
+      current?.owner === owner &&
+      current.revision === revision &&
+      current.version === version &&
+      current.expires === expires &&
+      current.seal === seal &&
+      (next ? next.version !== version : !!seal),
+    next,
+  )
 }
 
 export function batchRevision(revision: string, modified: number) {
@@ -73,23 +105,20 @@ export async function prepareBatch(
   const totalRecords = (pending?.records ?? 0) + (pending?.seal ? 0 : records.length)
   const totalBytes = (pending?.bytes ?? 0) + (pending?.seal ? 0 : bytes)
   check(totalRecords <= limits.max_total_records && totalBytes <= limits.max_total_bytes, 413)
-  const expected = {
+  const value: Pending = {
     owner,
     revision,
     expires: pending?.expires ?? now() + 7200,
     version: random(),
     seal,
-  }
-  const value: Pending = {
-    ...expected,
     updates: pending?.seal ? pending.updates : updates,
     records: totalRecords,
     bytes: totalBytes,
   }
-  if (pending) check(await db.compareBatch(batchKey, pending, value), 412)
-  else check(await db.reserveBatch(batchKey, owner, value), 429)
+  if (pending) check(await compareBatch(db, batchKey, pending, value), 412)
+  else check(await reserveBatch(db, batchKey, owner, value), 429)
   db.lockSignal()
-  check(expected.expires > now())
+  check(value.expires > now())
   if (!commit) {
     return { accepted: { batch: token, success, failed: {} } }
   }
@@ -97,7 +126,7 @@ export async function prepareBatch(
     updates: value.updates,
     batchKey,
     cleanup: async () => {
-      await db.compareBatch(batchKey, expected)
+      await compareBatch(db, batchKey, value)
     },
   }
 }

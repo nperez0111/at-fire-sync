@@ -31,6 +31,29 @@ test('empty root stays inline, malformed or oversized roots fail before traversa
   expect(() => decodeManifest(oversized, hash(oversized))).toThrow()
 })
 
+test('nested roots and inline totals are checked before any reads', async () => {
+  const items = { ':a': { id: 'a', payload: 'row', modified: 1, expires: 3 } }
+  const { data, digest } = await buildSnapshot({
+    modified: 1,
+    collections: { ':tabs': { modified: 1, items } },
+  })
+  const reads: string[] = []
+  const io = new Chunks(async (ref) => reads.push(ref))
+  for (const mismatch of [
+    { ids: { inline: [['a', 2]] } },
+    { pages: { inline: [] } },
+    { expiry: { inline: [[[3, 'a'], 2]] } },
+    { ids: { ref: 'bad', height: 1 } },
+    { expiry: { inline: [], extra: true } },
+  ]) {
+    const root = decodeManifest(data, digest)
+    if (!('inline' in root.collections)) throw new Error('expected inline root')
+    Object.assign(root.collections.inline[0][1], mismatch)
+    expect(() => new Index(io, root, -1)).toThrow('503')
+  }
+  expect(reads).toEqual([])
+})
+
 test('offline round trip includes expired items; summaries use bare names and live bytes', async () => {
   const items = Object.fromEntries(
     Array.from({ length: 300 }, (_, i) => [

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { credential } from '../src/firefox/tokens.ts'
 import { Failure } from '../src/core/validation.ts'
-import { hash, mac, random } from '../src/core/crypto.ts'
-import { now } from '../src/core/time.ts'
+import { hash, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { type Context } from '../src/http/context.ts'
 import { open } from '../src/space/publish.ts'
 import { remote } from '../src/space/remote.ts'
-import { space } from './benchmark.ts'
+import { space } from './space.ts'
 import { result, testApp, testDevice } from './app.ts'
+import { hawkAuthorization } from './hawk.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
@@ -30,13 +30,7 @@ async function fixture(db = new Store(':memory:'), owner = 'alice', namespace = 
   async function run(path: string, method = 'GET', data?: unknown, headers = {}) {
     const token = await issue()
     const full = '/1.5/' + token.uid + path
-    const nonce = random(),
-      ts = now()
-    const signature = mac(
-      token.key,
-      `hawk.1.header\n${ts}\n${nonce}\n${method}\n${full}\nstorage.example.org\n443\n\n\n`,
-    )
-    const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    const authorization = hawkAuthorization(token, method, full)
     return result(
       await app.request(full, {
         method,

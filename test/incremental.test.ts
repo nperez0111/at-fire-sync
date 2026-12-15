@@ -1,4 +1,4 @@
-import { marker } from './generation.ts'
+import { publication as fixture, type Write } from './space.ts'
 import assert from 'node:assert/strict'
 import { deflateRawSync } from 'node:zlib'
 import { test } from 'vitest'
@@ -7,52 +7,7 @@ import { hash, random } from '../src/core/crypto.ts'
 import { Chunks } from '../src/space/chunks.ts'
 import { buildSnapshot, decodeManifest, verifySnapshot } from '../src/space/manifest.ts'
 import { pack, readPage, validatePage } from '../src/space/pages.ts'
-import { initialWrites, open, readSnapshot } from '../src/space/publish.ts'
-import { type Selection, type Snapshot } from '../src/space/snapshot.ts'
-
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-function fixture() {
-  const kid = random()
-  const key = 'head-' + hash(kid)
-  const records = new Map<string, any>()
-  for (const { rkey, value } of initialWrites(kid)) records.set(rkey, value)
-  const reads: string[] = []
-  const writes: any[] = []
-  const call = async (op: string, args: any) => {
-    if (op === 'getSpace')
-      return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-    if (op === 'getRecord') {
-      reads.push(args.rkey)
-      if (args.rkey === 'generation') return marker(did, kid)
-      return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
-    }
-    assert.equal(op, 'applyWrites')
-    assert.ok(Buffer.byteLength(JSON.stringify(args)) <= 1_000_000)
-    assert.ok(args.writes.length <= 200)
-    for (const w of args.writes)
-      if (w.$type.endsWith('#create') === records.has(w.rkey)) throw new Failure(503)
-    writes.push(...args.writes)
-    for (const w of args.writes) {
-      if (w.value) records.set(w.rkey, w.value)
-      else records.delete(w.rkey)
-    }
-  }
-  const cold = async () => (await readSnapshot(async (k) => records.get(k), key)).state
-  const load = (request = call, selection?: Selection) =>
-    open(request, did, kid, marker(did, kid).value.digest, selection)
-  function guard() {
-    const head = records.get(key)
-    const current = `guard-${hash(kid)}-${head.prefix}`
-    assert.deepEqual(
-      [...records.keys()].filter((k) => k.startsWith('guard-')),
-      [current],
-    )
-    assert.equal(records.get(current).version, head.version)
-    assert.equal(records.get(key + '-1').version, 1)
-    return current
-  }
-  return { key, records, reads, writes, call, cold, load, guard }
-}
+import { type Snapshot } from '../src/space/snapshot.ts'
 
 function profile(count: number): Snapshot {
   const items = Object.fromEntries(
@@ -71,40 +26,40 @@ function profile(count: number): Snapshot {
 }
 
 test('large profiles: warm reads fetch only the marker and head; edits reuse immutable chunks', async () => {
-  const { load, cold, reads, writes, records, key, guard } = fixture()
+  const { load, cold, reads, batches, records, key, guard } = fixture()
   const first = await load()
   Object.assign(first.state, profile(26))
   await first.commit()
   const initial = guard()
   assert.deepEqual(await cold(), first.state)
-  reads.length = writes.length = 0
-  const edit = await load(undefined, { collection: 'tabs', ids: ['a'] })
+  reads.length = batches.length = 0
+  const edit = await load({ collection: 'tabs', ids: ['a'] })
   assert.deepEqual(reads, ['generation', key])
   edit.state.collections[':tabs'].items[':a'].payload = 'new'
   assert.deepEqual((await load()).state, first.state)
-  await edit.commit()
+  await edit.commit(1, new Map([['a', edit.state.collections[':tabs'].items[':a']]]))
   assert.notEqual(guard(), initial)
-  assert.equal(writes.filter((w) => w.value?.content).length, 1)
-  assert.equal(writes.filter((w) => !w.value && w.rkey.startsWith('chunk-')).length, 1)
+  assert.equal(batches.flat().filter((w) => w.value?.content).length, 1)
+  assert.equal(batches.flat().filter((w) => !w.value && w.rkey.startsWith('chunk-')).length, 1)
   first.state.collections[':tabs'].items[':a'].payload = 'new'
   assert.deepEqual(await cold(), first.state)
-  const change = await load(undefined, { collection: 'history', ids: ['0'] })
-  writes.length = 0
+  const change = await load({ collection: 'history', ids: ['0'] })
+  batches.length = 0
   const row = change.state.collections[':history'].items[':0']
   row.payload = '!' + row.payload.slice(1)
-  await change.commit()
-  const created = writes.filter((w) => w.value?.content).length
+  await change.commit(1, new Map([['0', row]]))
+  const created = batches.flat().filter((w) => w.value?.content).length
   assert.ok(created > 0 && created < 26)
   first.state.collections[':history'].items[':0'].payload = row.payload
   assert.deepEqual(await cold(), first.state)
-  const clear = await load(undefined, { clear: true })
-  await clear.commit()
+  const clear = await load({ clear: true })
+  await clear.commit(2)
   assert.deepEqual((await cold()).collections, {})
   assert.deepEqual(new Set(records.keys()), new Set([key, key + '-1', guard()]))
 })
 
 test('unsupported heads fail before fetching chunks or writing', async () => {
-  const { load, key, records, reads, writes } = fixture()
+  const { load, key, records, reads, batches } = fixture()
   const { data } = await buildSnapshot(profile(0))
   records.set(key, {
     format: 999,
@@ -115,7 +70,7 @@ test('unsupported heads fail before fetching chunks or writing', async () => {
   })
   await assert.rejects(load(), { status: 409 })
   assert.deepEqual(reads, ['generation', key])
-  assert.deepEqual(writes, [])
+  assert.deepEqual(batches, [])
 })
 
 test('invalid roots and inline collection descriptors fail before any chunk read', async () => {
@@ -182,14 +137,14 @@ test('manifest publication is atomic and a lost publish response is reconciled',
   const first = await load()
   Object.assign(first.state, profile(0))
   await first.commit()
-  const failed = await load(async (op, args) => {
+  const failed = await load(undefined, async (op, args) => {
     if (op === 'applyWrites') throw new Failure(503)
     return call(op, args)
   })
   failed.state.collections[':tabs'].items[':a'].payload = 'new'
   await assert.rejects(failed.commit(), { status: 503 })
   assert.deepEqual(await cold(), first.state)
-  const retry = await load(async (op, args) => {
+  const retry = await load(undefined, async (op, args) => {
     const result = await call(op, args)
     if (op === 'applyWrites') throw new Failure(503)
     return result
@@ -209,7 +164,7 @@ test('interrupted staging cleans only its own keys and competing publishes stay 
   const before = new Map(records)
   const previous = guard()
   let batches = 0
-  const interrupted = await load(async (op, args) => {
+  const interrupted = await load(undefined, async (op, args) => {
     const result = await call(op, args)
     if (op === 'applyWrites' && ++batches === 2) throw new Failure(503)
     return result
@@ -285,13 +240,11 @@ test('a superseded lost response never collects chunks inherited by a later comm
   const initial = await load()
   Object.assign(initial.state, profile(0))
   await initial.commit()
-  const writer = await load(async (op, args) => {
+  const writer = await load(undefined, async (op, args) => {
     const result = await call(op, args)
-    if (op === 'applyWrites' && args.writes.some((w: any) => w.rkey === key)) {
-      const successor = await load(undefined, { collection: 'tabs', ids: ['a'] })
-      successor.state.modified = 2
-      successor.state.collections[':tabs'].modified = 2
-      await successor.commit()
+    if (op === 'applyWrites' && (args.writes as Write[]).some((w) => w.rkey === key)) {
+      const successor = await load({ collection: 'tabs', ids: ['a'] })
+      await successor.commit(2, new Map())
       throw new Failure(503)
     }
     return result
@@ -306,17 +259,17 @@ test(
   'profiles beyond 32 MiB publish in bounded batches and remain readable',
   { timeout: 30000 },
   async () => {
-    const { load, cold, writes, guard } = fixture()
+    const { load, cold, batches, guard } = fixture()
     const first = await load()
     Object.assign(first.state, profile(0))
     await first.commit()
-    writes.length = 0
+    batches.length = 0
     const next = await load()
     Object.assign(next.state, profile(170))
     await next.commit()
     assert.ok(next.usage.bytes > 32 * 1024 * 1024)
     assert.ok(next.usage.manifest <= next.usage.manifestLimit)
-    assert.ok(writes.filter((w) => w.value?.content).length > 200)
+    assert.ok(batches.flat().filter((w) => w.value?.content).length > 200)
     guard()
     assert.deepEqual(await cold(), next.state)
   },

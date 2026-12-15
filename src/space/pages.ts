@@ -1,10 +1,9 @@
 import * as v from 'valibot'
 import { check, json, parse } from '../core/validation.ts'
-import { checkRef } from './chunks.ts'
+import { checkRef, chunkBytes } from './chunks.ts'
 import { item, maxPayloadBytes, recordId, timestamp, type Item } from './snapshot.ts'
 import type { ChunkIO, Stats } from './tree.ts'
 
-export const chunkBytes = 48000
 export type Key = [number, string]
 export type Page = Stats & { first: Key; length: number; chunks: string[]; expires?: number }
 

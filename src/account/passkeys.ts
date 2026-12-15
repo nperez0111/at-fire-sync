@@ -7,6 +7,7 @@ import { verifyGeneration } from '../space/generation.ts'
 import { credentialId, label, envelope, openPasskeys } from '../space/passkeys.ts'
 import { isPersonal, ref } from '../space/personal.ts'
 import { checkPage } from './page-binding.ts'
+import { withSyncLock } from './transaction.ts'
 
 const link = { did: v.string(), kid: v.string(), proof: v.string() }
 const request = v.variant('action', [
@@ -39,37 +40,35 @@ export async function passkey(
       check((await checkLink(db, did, origin, data.kid, data.proof))?.did === did, 409)
   }
 
-  return db.locked(keys.link(did), () =>
-    db.locked('sync:' + did, async () => {
+  return withSyncLock(db, did, async () => {
+    await current()
+    const call = await ctx.getRemote(ctx.oauth, did)
+    let verified
+    if (action === 'load') {
+      const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
       await current()
-      const call = await ctx.getRemote(ctx.oauth, did)
-      let verified
-      if (action === 'load') {
-        const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
-        await current()
-        if (space === null) return { did, entries: [] }
-        check(isPersonal(space, did), 403)
-      } else {
-        verified = await verifyGeneration(call, did, data.kid, data.proof, 'existing')
-      }
+      if (space === null) return { did, entries: [] }
+      check(isPersonal(space, did), 403)
+    } else {
+      verified = await verifyGeneration(call, did, data.kid, data.proof, 'existing')
+    }
 
-      const { entries, commit } = await openPasskeys(call, did, origin, verified)
-      await current()
-      if (action === 'load') return { did, entries }
-      if (action === 'save') {
-        entries.push({ name: data.name, envelope: data.envelope })
-      } else {
-        const index = entries.findIndex((entry) => entry.envelope.id === data.id)
-        check(index !== -1, 409)
-        if (action === 'rename') entries[index].name = data.name
-        else {
-          // Check the live count under the lock, not the count seen by the settings page.
-          check(entries.length > 1 || data.confirmLast === true, 409)
-          entries.splice(index, 1)
-        }
+    const { entries, commit } = await openPasskeys(call, did, origin, verified)
+    await current()
+    if (action === 'load') return { did, entries }
+    if (action === 'save') {
+      entries.push({ name: data.name, envelope: data.envelope })
+    } else {
+      const index = entries.findIndex((entry) => entry.envelope.id === data.id)
+      check(index !== -1, 409)
+      if (action === 'rename') entries[index].name = data.name
+      else {
+        // Check the live count under the lock, not the count seen by the settings page.
+        check(entries.length > 1 || data.confirmLast === true, 409)
+        entries.splice(index, 1)
       }
-      await commit()
-      return { ok: true }
-    }),
-  )
+    }
+    await commit()
+    return { ok: true }
+  })
 }

@@ -3,7 +3,7 @@ import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
 import { keys } from '../core/keys.ts'
 import { linked, type NativeGrant } from './grants.ts'
-import { revokeSession } from './registry.ts'
+import { revokeMobileSession } from './registry.ts'
 
 export function bearerId({ req }: Context) {
   const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '')
@@ -37,7 +37,7 @@ export async function destroyToken({ db, body }: Context, includeDesktop: boolea
   if (typeof refresh_token === 'string') {
     const id = hash(refresh_token)
     const grant = await db.get(keys.mobileRefresh(id))
-    if (grant) await revokeSession(db, grant.did, id, true)
+    if (grant) await revokeMobileSession(db, grant.did, id)
   } else if (typeof token === 'string') {
     const id = hash(token)
     const key = keys.mobileAccess(id)

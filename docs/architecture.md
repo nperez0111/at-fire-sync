@@ -74,7 +74,9 @@ generation and the head on every request. Cached immutable chunks only
 accelerate a read once those checks pass. An uncertain publication must be
 reconciled before retiring any prior content.
 
-Take the link lock before the Sync lock when both are needed. Reset verifies
+Sync, link changes, reset and device revocation share one lock per DID. Take
+that lock before starting a short account transaction. On PostgreSQL the
+transaction releases its own advisory lock at commit or rollback. Reset verifies
 fresh consent and the inventory revision, persists the local fence and revokes
 credentials before deletion, deletes the generation last, and clears the fence
 only after verifying the collection is empty. See [operations](operations.md)

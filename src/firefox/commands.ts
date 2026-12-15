@@ -1,10 +1,10 @@
 import * as v from 'valibot'
-import { deviceGrant, withGrant } from './registry.ts'
+import { deviceGrant } from './registry.ts'
 import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
-import { requireDevice } from './auth.ts'
+import { requireDevice, withDevice } from './auth.ts'
 import { keys } from '../core/keys.ts'
-import { deviceId, grantKey, linked } from './grants.ts'
+import { deviceId } from './grants.ts'
 import { deviceIdSchema as device } from './identity.ts'
 
 // FxA pushbox caps TTLs at 28 days. Keep a bounded replay window as well:
@@ -63,33 +63,27 @@ function deviceError(errno: 123 | 157) {
 const suffix = (index: number) => String(index).padStart(16, '0')
 
 export async function invokeCommand(ctx: Context) {
-  const { did, id, grant: mobile } = await requireDevice(ctx)
-  const { db } = ctx
-  const { target, command, payload, ttl } = parse(invocation, ctx.body)
-  return withGrant(
-    db,
-    grantKey(id, !!mobile),
-    async () => {
-      const devices = await db.get(keys.devices(did))
-      const recipient = devices?.[target]
-      if (!recipient) return deviceError(123)
-      const root = await deviceGrant(db, did, target)
-      const grant = root && (await db.get(root))
-      if (grant?.did !== did || !(await linked(db, grant))) return deviceError(123)
-      if (!Object.hasOwn(recipient.availableCommands ?? {}, command)) return deviceError(157)
+  return withDevice(ctx, async (id, { did, binding }) => {
+    const { db } = ctx
+    const { target, command, payload, ttl } = parse(invocation, ctx.body)
+    const devices = await db.get(keys.devices(did))
+    const recipient = devices?.[target]
+    if (!recipient) return deviceError(123)
+    const root = await deviceGrant(db, did, target)
+    const grant = root && (await db.get(root))
+    if (grant?.did !== did || grant.binding !== binding) return deviceError(123)
+    if (!Object.hasOwn(recipient.availableCommands ?? {}, command)) return deviceError(157)
 
-      const sender = deviceId(id)
-      const data = { command, payload, sender: devices[sender] ? sender : undefined }
-      const key = keys.commands(did, target)
-      // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
-      const index = ((await db.get(key)) ?? 0) + 1
-      await db.set(key, index)
-      await db.set(key + suffix(index), { index, data }, Math.min(ttl, maxTTL))
-      if (index > windowSize) await db.del(key + suffix(index - windowSize))
-      return { enqueued: true, notified: false }
-    },
-    did,
-  )
+    const sender = deviceId(id)
+    const data = { command, payload, sender: devices[sender] ? sender : undefined }
+    const key = keys.commands(did, target)
+    // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
+    const index = ((await db.get(key)) ?? 0) + 1
+    await db.set(key, index)
+    await db.set(key + suffix(index), { index, data }, Math.min(ttl, maxTTL))
+    if (index > windowSize) await db.del(key + suffix(index - windowSize))
+    return { enqueued: true, notified: false }
+  })
 }
 
 export async function pollCommands(ctx: Context) {

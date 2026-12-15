@@ -6,11 +6,13 @@ import { once } from 'node:events'
 import { Pool } from 'pg'
 import { revokeAccount } from '../src/account/revoke.ts'
 import { accountTransaction } from '../src/account/transaction.ts'
-import { mac, random } from '../src/core/crypto.ts'
+import { random } from '../src/core/crypto.ts'
+import { hawkAuthorization } from './hawk.ts'
 import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
 import { Failure } from '../src/core/validation.ts'
+import { reserveBatch } from '../src/sync/batch.ts'
 import { testApp, testDevice } from './app.ts'
 import { initialized, marker } from './generation.ts'
 import { batchRaces } from './batch-races.ts'
@@ -57,7 +59,7 @@ async function handle(request: Request | 'init' | 'consume' | 'increment' | 'res
   if (request === 'consume') return { status: 200, body: (await db.consume('ticket')) ?? null }
   if (request === 'reserve') {
     const owner = keys.batch('quota', '')
-    const reserved = await db.reserveBatch(owner + random(), owner, { expires: now() + 60 })
+    const reserved = await reserveBatch(db, owner + random(), owner, { expires: now() + 60 })
     return { status: 200, body: reserved }
   }
   if (request === 'increment') {
@@ -105,6 +107,34 @@ async function nestedLocks() {
   const [, saved] = await Promise.all(refreshes)
   assert.deepEqual(events, ['first', 'other', 'saved', 'second'])
   assert.equal(saved, true)
+}
+
+async function accountLocks(admin: Pool) {
+  const available = async () => {
+    const { rows } = await admin.query(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS ok',
+      [keys.at(did)],
+    )
+    return rows[0].ok
+  }
+  for (const rollback of [false, true]) {
+    const attempt = accountTransaction(db, did, async () => {
+      assert.equal(await available(), false)
+      await db.set('account-write', rollback)
+      // The advisory lock must belong to the writer, not another pool session.
+      const { rows } = await admin.query(`
+        SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 1 AND granted
+        INTERSECT
+        SELECT pid FROM pg_locks WHERE relation = 'kv'::regclass AND mode = 'RowExclusiveLock'
+      `)
+      assert.equal(rows.length, 1)
+      if (rollback) throw new Error('rollback account')
+    })
+    if (rollback) await assert.rejects(attempt, /rollback account/)
+    else await attempt
+    assert.equal(await available(), true)
+    assert.equal(await db.get('account-write'), false)
+  }
 }
 
 async function concurrentResets() {
@@ -175,13 +205,7 @@ async function run() {
     function signed(query = '', records?: string[]) {
       const method = records ? 'POST' : 'GET'
       const path = `/1.5/${token.uid}/storage/tabs${query}`
-      const ts = now()
-      const nonce = random()
-      const signature = mac(
-        token.key,
-        `hawk.1.header\n${ts}\n${nonce}\n${method}\n${path}\nstorage.example.org\n443\n\n\n`,
-      )
-      const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+      const authorization = hawkAuthorization(token, method, path)
       const body = records && JSON.stringify(records.map((id) => ({ id, payload: id })))
       return { path, method, authorization, body }
     }
@@ -227,6 +251,7 @@ async function run() {
       assert.equal(response.status, 503)
     }
     try {
+      await accountLocks(admin)
       await loseLock('getSpace', signed(query, ['stale']), async () => {
         assert.equal((await peer(signed(query, ['b']))).status, 202)
       })

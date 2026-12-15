@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { hash } from '../src/core/crypto.ts'
 import type { Collection } from '../src/space/snapshot.ts'
-import { counters, space } from './benchmark.ts'
+import { counters, space } from './space.ts'
 
 const accounts = Number(process.env.ACCOUNTS ?? 4)
 const rows = Number(process.env.HISTORY_ROWS ?? 12000)
@@ -67,14 +67,17 @@ for (const phase of [
     clients.map(async ({ did, load }) => {
       if (phase === 'metadata') {
         const store = await load({})
-        assert.equal(store.summary(store.time).collections.history.count, rows)
+        assert.equal(store.summary.collections.history.count, rows)
         return
       }
       if (phase.startsWith('recent')) {
-        const store = await load({ collection: 'history', limit: recent, time: Date.now() / 1000 })
-        const items = store.state.collections[':history'].items
-        for (let i = rows - recent; i < rows; i++)
-          assert.equal(items[':' + i].payload, payload(did, i, 1))
+        const store = await load({ collection: 'history', stream: true })
+        let seen = 0
+        for await (const row of store.scan({ reverse: true, limit: recent })) {
+          assert.equal(row.payload, payload(did, rows - ++seen, 1))
+          if (seen === recent) break
+        }
+        assert.equal(seen, recent)
         return
       }
       if (phase === 'scattered') {
@@ -104,9 +107,8 @@ for (const phase of [
       const item = history.items[':' + middle]
       assert.equal(item.payload, payload(did, middle, phase === 'edit' ? 1 : 2))
       if (phase === 'edit') {
-        store.state.modified = history.modified = item.modified = rows + 1
-        item.payload = payload(did, middle, 2)
-        await store.commit()
+        const row = { ...item, modified: rows + 1, payload: payload(did, middle, 2) }
+        await store.commit(rows + 1, new Map([[row.id, row]]))
       }
     }),
   )
@@ -123,8 +125,8 @@ for (const phase of [
 
 // Bypass the cache and check every persisted row outside measured phases.
 for (const { did, verify } of clients) {
-  const { state, version } = await verify()
-  assert.equal(version, 2)
+  const { state, head } = await verify()
+  assert.equal(head.version, 2)
   const { items } = state.collections[':history']
   assert.equal(Object.keys(items).length, rows)
   for (let i = 0; i < rows; i++) {

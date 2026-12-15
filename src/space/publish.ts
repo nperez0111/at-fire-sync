@@ -1,7 +1,8 @@
 import * as v from 'valibot'
 import { check, jsonObject } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
-import { validate, type Item, type Selection, type Snapshot, type Summary } from './snapshot.ts'
+import { timestamp, type Item, type Selection, type Snapshot, type Summary } from './snapshot.ts'
+import { IndexedCollection } from './indexed.ts'
 import { decodeManifest, Index, manifestBytes } from './manifest.ts'
 import { Chunks } from './chunks.ts'
 import { checkFormat } from './format.ts'
@@ -23,22 +24,9 @@ const headSchema = v.object({
 
 type SummaryScope = 'full' | 'modified' | 'single' | 'none'
 
-async function single(index: Index, name: string, modified: number): Promise<Summary> {
-  const stats = await (await index.collection(name)).stats()
+async function single(col: IndexedCollection, name: string, modified: number): Promise<Summary> {
+  const stats = await col.stats()
   return { bytes: stats.bytes, collections: { [name]: { modified, ...stats } } }
-}
-
-async function selectedRows(view: Index, name: string, selection: Selection) {
-  const col = await view.collection(name)
-  const { ids, newer, older, limit } = selection
-  if (ids) return col.getMany(ids)
-  const rows = new Map<string, Item>()
-  if (limit === 0) return rows
-  for await (const row of col.scan({ newer, older, limit, reverse: limit !== undefined })) {
-    rows.set(row.id, row)
-    if (rows.size === limit) break
-  }
-  return rows
 }
 
 export async function readSnapshot(
@@ -68,78 +56,31 @@ export async function readSnapshot(
   let state: Snapshot = { modified: index.modified, collections: {} }
   let summary: Summary = { bytes: 0, collections: {} }
   let summaryScope: SummaryScope = 'none'
-  let original = new Map<string, Item>()
+  let col: IndexedCollection | undefined
   if (!selection) {
     state = await view.materialize()
     summary = await new Index(chunks, index, time).summary()
     summaryScope = 'full'
   } else if (name) {
-    const items: Record<string, Item> = {}
-    if (descriptor) state.collections[':' + name] = { modified, items }
-    if (!skipped && !selection.clear) summaryScope = 'single'
-    if (descriptor && summaryScope === 'single') {
-      summary = await single(view, name, modified)
-      if (!selection.stream) original = await selectedRows(view, name, selection)
-      // Callers may edit a row in place, including its TTL alone.
-      for (const [id, row] of original) items[':' + id] = { ...row }
+    if (!skipped && !selection.clear) {
+      summaryScope = 'single'
+      col = new IndexedCollection(chunks, descriptor, time)
+    }
+    if (descriptor) {
+      const items: Record<string, Item> = {}
+      state.collections[':' + name] = { modified, items }
+      if (col) {
+        summary = await single(col, name, modified)
+        if (selection.ids)
+          for (const [id, row] of await col.getMany(selection.ids)) items[':' + id] = row
+      }
     }
   } else if (!selection.clear && !skipped) {
     const modifiedOnly = selection.info === 'collections'
     summary = await view.summary(modifiedOnly)
     summaryScope = modifiedOnly ? 'modified' : 'full'
   }
-  return {
-    head,
-    version,
-    prefix,
-    revision,
-    index,
-    view,
-    time,
-    chunks,
-    state,
-    original,
-    skipped,
-    summary,
-    summaryScope,
-    bytes: summary.bytes,
-  }
-}
-
-async function prepare(snapshot: Awaited<ReturnType<typeof readSnapshot>>, scope?: Selection) {
-  const { state, view, index, original } = snapshot
-  if (!scope) return view.replace(state)
-  validate(state)
-  const { collection: name, ids } = scope
-  check(
-    !scope.stream &&
-      scope.limit === undefined &&
-      scope.newer === undefined &&
-      scope.older === undefined &&
-      state.modified >= index.modified,
-    503,
-  )
-  if (scope.clear) {
-    check(!ids, 503)
-    return view.clear(name, state.modified)
-  }
-  check(name, 503)
-  const col = state.collections[':' + name]
-  if (!col) {
-    // A delete by ID on a missing collection only touches the global time.
-    check(ids && !(await view.descriptor(name)), 503)
-    return { ...index, modified: state.modified }
-  }
-  const keys = ids
-    ? new Set(ids)
-    : new Set([...original.keys(), ...Object.keys(col.items).map((k) => k.slice(1))])
-  const edits = new Map<string, Item | null>()
-  for (const id of keys) {
-    const row = col.items[':' + id]
-    if (JSON.stringify(original.get(id)) !== JSON.stringify(row)) edits.set(id, row ?? null)
-  }
-  const updated = await view.edit(name, edits, col.modified)
-  return { ...updated, modified: state.modified }
+  return { head, revision, index, view, time, chunks, state, col, skipped, summary, summaryScope }
 }
 
 export async function open(
@@ -165,42 +106,61 @@ export async function open(
     requireGeneration(call, did, generation),
     scope,
   )
-  const { head, state, time, version, chunks, view, revision } = snapshot
+  const { head, state, time, chunks, view, revision, index, col } = snapshot
+  const name = scope?.collection
+  const missing = name && !state.collections[':' + name]
   let { summary, summaryScope } = snapshot
   const usage = {
     bytes: summary.bytes,
     manifest: Buffer.byteLength(head.manifest),
     manifestLimit: manifestBytes,
   }
-  async function* scan(options: {
-    newer?: number
-    older?: number
-    reverse?: boolean
-    limit?: number
-  }) {
-    check(scope?.collection && scope.stream && !snapshot.skipped, 503)
-    yield* (await view.collection(scope.collection)).scan(options)
+  async function* scan(options: Parameters<IndexedCollection['scan']>[0]) {
+    check(scope?.stream && col, 503)
+    yield* col.scan(options)
+  }
+  // Only an unscoped import replaces state. Scoped writes never diff a partial snapshot.
+  async function prepare(modified?: number, edits?: Map<string, Item | null>) {
+    if (!scope) {
+      check(modified === undefined && !edits, 503)
+      return view.replace(state)
+    }
+    check(!scope.stream && v.is(timestamp, modified) && modified >= index.modified, 503)
+    if (scope.clear) {
+      check(!scope.ids && !edits, 503)
+      return view.clear(name, modified)
+    }
+    check(name && scope.ids && edits, 503)
+    const allowed = new Set(scope.ids)
+    let deleting = edits.size > 0
+    for (const [id, row] of edits) {
+      check(allowed.has(id), 503)
+      if (row !== null) deleting = false
+    }
+    // Deleting IDs from a missing collection advances only the global clock.
+    if (missing && deleting) return { ...index, modified }
+    return view.edit(name, new Map(edits), modified)
   }
   let attempted = false
-  async function commit() {
+  async function commit(modified?: number, edits?: Map<string, Item | null>) {
     check(
-      !attempted && !scope?.readOnly && !snapshot.skipped && Number.isSafeInteger(version + 1),
+      !attempted && !scope?.readOnly && !snapshot.skipped && Number.isSafeInteger(head.version + 1),
       503,
     )
     attempted = true
-    const updated = await prepare(snapshot, scope)
+    const updated = await prepare(modified, edits)
     // Resolve every fallible stats read against the pending tree before the
     // transaction. Summaries are pinned to this request's TTL cutoff.
     const pending = new Index(chunks, updated, time)
-    const name = scope?.collection
     const descriptor = name ? await pending.descriptor(name) : undefined
     const totals = name
       ? descriptor
-        ? await single(pending, name, descriptor.modified)
+        ? await single(new IndexedCollection(chunks, descriptor, time), name, descriptor.modified)
         : { bytes: 0, collections: {} }
       : await pending.summary()
     const detached = !scope || scope.clear ? view.refs(name) : undefined
     usage.manifest = await publish(call, did, key, get, head, updated, chunks, detached)
+    state.modified = updated.modified
     usage.bytes = totals.bytes
     summary = totals
     summaryScope = name ? 'single' : 'full'
@@ -209,13 +169,14 @@ export async function open(
     state,
     time,
     scan,
-    summary: (_at: number) => summary,
+    get summary() {
+      return summary
+    },
     get summaryScope() {
       return summaryScope
     },
     commit,
-    owner: did,
-    selectedName: scope?.collection,
+    selectedName: name,
     usage,
     revision,
   }

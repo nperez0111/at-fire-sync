@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
 import { displayName, syncUsername } from '../src/account/handle.ts'
+import { hash } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
 import { markChecked, recentlyChecked } from '../src/oauth/checks.ts'
@@ -231,6 +233,7 @@ test('fresh sign-in resolves a handle during preflight and skips a second restor
   } as unknown as Service['oauth']
   try {
     await db.set('state:fixture', { appState: 'flow' })
+    await db.set(keys.loginFlow(hash('flow')), { started: Date.now() })
     await db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
     const response = await app.request('/callback?state=fixture', {

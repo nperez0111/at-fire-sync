@@ -139,22 +139,21 @@ export function grantStore(db: Store) {
 }
 
 async function signingKey(db: Store) {
-  await db.locked(keys.oauthSigningKey, () =>
-    db.transaction(async () => {
-      if (await db.get(keys.oauthSigningKey)) return
-      if (await db.hasRecords())
-        throw new Error('Existing database is missing its OAuth signing key')
-      const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-      const jwk = {
-        ...privateKey.export({ format: 'jwk' }),
-        kid: 'sync-1',
-        key_ops: ['sign'],
-        alg: 'ES256',
-      }
-      await db.set(keys.oauthSigningKey, jwk, 'permanent')
-    }),
-  )
-  return JoseKey.fromJWK(await db.get(keys.oauthSigningKey))
+  const key = await db.transaction(async () => {
+    const current = await db.get(keys.oauthSigningKey)
+    if (current) return current
+    if (await db.hasRecords()) throw new Error('Existing database is missing its OAuth signing key')
+    const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const jwk = {
+      ...privateKey.export({ format: 'jwk' }),
+      kid: 'sync-1',
+      key_ops: ['sign'],
+      alg: 'ES256',
+    }
+    await db.set(keys.oauthSigningKey, jwk, 'permanent')
+    return jwk
+  }, keys.oauthSigningKey)
+  return JoseKey.fromJWK(key)
 }
 
 export async function oauthClient(

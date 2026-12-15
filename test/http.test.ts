@@ -53,6 +53,7 @@ test('login distinguishes an unresolved handle from a temporary lookup failure i
 test('OAuth redirects bind the callback to its browser and preserve the settings destination', async () => {
   const db = new Store(':memory:')
   const origin = 'https://sync.example.org'
+  let callbacks = 0
   try {
     const oauth = {
       async authorize(_handle: string, { state }: { state: string }) {
@@ -60,6 +61,7 @@ test('OAuth redirects bind the callback to its browser and preserve the settings
         return new URL('https://provider.example.org/authorize')
       },
       callback() {
+        callbacks++
         return { session: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } }
       },
     } as unknown as Service['oauth']
@@ -78,6 +80,8 @@ test('OAuth redirects bind the callback to its browser and preserve the settings
     expect(callback.status).toBe(303)
     expect(callback.headers.get('location')).toBe('/settings/clients')
     expect(callback.headers.get('set-cookie')).toMatch(/^__Host-session=/)
+    expect((await app.request(path, { headers: { cookie } })).status).toBe(403)
+    expect(callbacks).toBe(1)
   } finally {
     await db.close()
   }

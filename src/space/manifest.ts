@@ -3,8 +3,14 @@ import * as v from 'valibot'
 import { hash } from '../core/crypto.ts'
 import { check, Failure, jsonObject } from '../core/validation.ts'
 import { checkRef, Chunks } from './chunks.ts'
-import { directory } from './directory.ts'
-import { IndexedCollection, validateDescriptor, type Descriptor } from './indexed.ts'
+import {
+  checkName,
+  directory,
+  validateDescriptor,
+  validationIO,
+  type Descriptor,
+} from './directory.ts'
+import { IndexedCollection } from './indexed.ts'
 import { timestamp, validate, type Item, type Snapshot, type Summary } from './snapshot.ts'
 import { Tree, type ChunkIO, type Root } from './tree.ts'
 
@@ -18,45 +24,33 @@ export function emptyManifest(): Manifest {
   return { modified: 0, collections: { inline: [] } }
 }
 
-function checkName(name: string) {
-  check(typeof name === 'string' && /^[\w.-]{1,32}$/.test(name), 503)
-}
-
 function compare(a: string, b: string) {
   checkName(a)
   checkName(b)
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-function collections(io: ChunkIO, { modified, collections: root }: Manifest) {
-  check(v.is(timestamp, modified) && v.is(jsonObject, root), 503)
-  if ('inline' in root) check(Object.keys(root).length === 1, 503)
-  else {
-    check(Object.keys(root).length === 2, 503)
-    checkRef(root.ref)
-  }
-  return new Tree<string, Descriptor>(
+function collections(io: ChunkIO, index: Manifest) {
+  check(v.is(jsonObject, index) && Object.keys(index).length === 2, 503)
+  const { modified, collections: root } = index
+  check(v.is(timestamp, modified), 503)
+  const tree = new Tree<string, Descriptor>(
     io,
     root,
     compare,
     ({ count, bytes }) => ({ count, bytes }),
     (name, descriptor) => {
-      checkName(name)
       validateDescriptor(name, descriptor)
       check(descriptor.modified <= modified, 503)
     },
     inlineBytes,
   )
-}
-
-// Tree construction validates the entire inline root without following links.
-function checkManifest(index: Manifest) {
-  check(v.is(jsonObject, index) && Object.keys(index).length === 2, 503)
-  collections(new Chunks(async () => null), index)
+  if ('ref' in root && io.checkRef !== checkRef) checkRef(root.ref)
+  return tree
 }
 
 export function encodeManifest(index: Manifest) {
-  checkManifest(index)
+  collections(validationIO, index)
   const raw = JSON.stringify(index)
   check(Buffer.byteLength(raw) <= rootBytes, 413)
   const data = deflateRawSync(raw).toString('base64')
@@ -73,7 +67,7 @@ export function decodeManifest(data: string, digest: string): Manifest {
     const text = raw.toString()
     check(Buffer.from(text).equals(raw), 503)
     const index = JSON.parse(text)
-    checkManifest(index)
+    collections(validationIO, index)
     return index
   } catch {
     throw new Failure(503)
