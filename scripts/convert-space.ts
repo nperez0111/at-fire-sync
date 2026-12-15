@@ -51,6 +51,25 @@ export async function convert(
     ...(value && { value: { $type: collection, ...value } }),
   })
   const apply = (writes: ReturnType<typeof write>[]) => call('applyWrites', { ...repo, writes })
+  async function retire(ids: string[], refs: Map<string, string>) {
+    const active = new Set(refs.values())
+    check(
+      ids.every((id) => !active.has(id)),
+      409,
+    )
+    // Keep the journal intact until all batches finish. A lost delete response
+    // can then be retried without trying to remove already missing records.
+    const remaining = []
+    for (let i = 0; i < ids.length; i += 6) {
+      const batch = ids.slice(i, i + 6)
+      const present = await Promise.all(batch.map(chunk))
+      for (const [j, id] of batch.entries())
+        if (present[j]) remaining.push(write('delete', prefix + id))
+      if (remaining.length >= 80) await apply(remaining.splice(0, 80))
+    }
+    if (remaining.length) await apply(remaining)
+    await db.del(journal)
+  }
   await requireGeneration(call, did, generation)
   const head: Head | null = await get(key)
   let plan: Journal | undefined = await db.get(journal)
@@ -83,8 +102,8 @@ export async function convert(
       ])
       check(same(await get(key), previous), 503)
     }
-    // Never delete data during rollback.
-    await db.del(journal)
+    const restored = await legacy(previous.manifest, previous.digest, chunk)
+    await retire(plan.uploads, restored.refs)
     return 'rolled-back'
   }
   if (head.format === 3) {
@@ -99,20 +118,7 @@ export async function convert(
     }
     if (mode !== 'cleanup') return 'verified'
     check(plan.verified && head.version >= plan.target.version, 409)
-    const active = new Set(current.refs.values())
-    check(
-      plan.retired.every((id) => !active.has(id)),
-      409,
-    )
-    // Missing records on retry mean a previous delete may have committed.
-    while (plan.retired.length) {
-      const remaining = []
-      for (const id of plan.retired.splice(0, 80))
-        if (await chunk(id)) remaining.push(write('delete', prefix + id))
-      if (remaining.length) await apply(remaining)
-      await db.set(journal, plan, 'permanent')
-    }
-    await db.del(journal)
+    await retire(plan.retired, current.refs)
     return 'cleaned'
   }
   check(

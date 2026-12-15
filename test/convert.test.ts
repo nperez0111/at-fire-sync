@@ -101,12 +101,21 @@ test('lost staging response resumes without duplicate chunks; stale grants canno
 test('rollback preserves the old manifest and refuses to discard subsequent Sync writes', async () => {
   const { db, call, records, key, link } = fixture()
   const old = records.get(key)
+  const chunks = () => [...records.keys()].filter((id) => id.startsWith('chunk-')).sort()
+  const original = chunks()
   await convert(db, call, link, 'apply')
   const target = records.get(key)
   records.set(key, { ...target, version: 11 })
   await expect(convert(db, call, link, 'rollback')).rejects.toThrow()
   records.set(key, target)
+  const lost: Call = async (...args) => {
+    const result = await call(...args)
+    if (args[0] === 'applyWrites' && chunks().length === original.length) throw Error('lost')
+    return result
+  }
+  await expect(convert(db, lost, link, 'rollback')).rejects.toThrow('lost')
   expect(await convert(db, call, link, 'rollback')).toBe('rolled-back')
+  expect(chunks()).toEqual(original)
   expect(records.get(key)).toMatchObject({ format: 2, version: 11, manifest: old.manifest })
   expect(await convert(db, call, link, 'check')).toBe('ready')
   await db.close()
