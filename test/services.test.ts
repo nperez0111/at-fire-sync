@@ -10,9 +10,10 @@ import { personal } from '../src/space/personal.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { credential, issueForDevice } from '../src/firefox/tokens.ts'
 import { Failure } from '../src/core/validation.ts'
-import { hash, mac, random, sessionKeys } from '../src/core/crypto.ts'
+import { hash, random, sessionKeys } from '../src/core/crypto.ts'
 import { now } from '../src/core/time.ts'
 import { Store } from '../src/core/store.ts'
+import { hawkAuthorization } from './hawk.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
@@ -39,14 +40,8 @@ function fixture() {
   const signed = (auth: Awaited<ReturnType<typeof issueForDevice>>) =>
     function request(path: string, method = 'GET', body = '') {
       const full = '/1.5/' + auth.uid + path
-      const nonce = random(),
-        ts = now()
-      const signature = mac(
-        auth.key,
-        `hawk.1.header\n${ts}\n${nonce}\n${method}\n${full}\nstorage.example.org\n443\n\n\n`,
-      )
       const headers = new Headers({
-        authorization: `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`,
+        authorization: hawkAuthorization(auth, method, full),
       })
       return {
         headers,
@@ -299,12 +294,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   assert.equal(access.keys_jwe, 'encrypted')
   const credentials = sessionKeys(login.sessionToken)
   const ts = now()
-  const nonce = random()
-  const signature = mac(
-    credentials.key,
-    `hawk.1.header\n${ts}\n${nonce}\nGET\n/v1/session/status\nstorage.example.org\n443\n\n\n`,
-  )
-  const hawk = `Hawk id="${credentials.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+  const hawk = hawkAuthorization(credentials, 'GET', '/v1/session/status', { ts })
   await assert.rejects(get('/v1/session/status', hawk), { status: 401 })
   await assert.rejects(exchange(verifier), { status: 401 })
   const bearer = 'Bearer ' + access.access_token

@@ -10,18 +10,44 @@ async function request(
   scan: AsyncIterable<Item>,
   accept = 'application/json',
   res = new ProtocolReply(),
+  method = 'GET',
 ) {
   const url = new URL('https://example.org/storage/history?' + query)
   await listRecords(
-    { req: { method: 'GET', headers: { accept } }, res, url },
+    { req: { method, headers: { accept } }, res, url },
     { items: {}, modified: 100 },
-    undefined,
-    () => true,
     listQuery(url.searchParams)!,
     scan,
   )
   return res.response()
 }
+
+test('HEAD counts without serializing or sorting even for a large index listing', async () => {
+  let seen = 0
+  async function* rows() {
+    for await (const row of history(30000)) {
+      seen++
+      yield {
+        ...row,
+        get payload(): string {
+          throw new Error('serialized HEAD')
+        },
+      }
+    }
+  }
+  const response = await request(
+    'full&sort=index&offset=2&limit=3',
+    rows(),
+    'application/newlines',
+    undefined,
+    'HEAD',
+  )
+  assert.equal(seen, 6)
+  assert.equal(response.headers.get('x-weave-records'), '3')
+  assert.equal(response.headers.get('x-weave-next-offset'), '5')
+  assert.equal(response.headers.get('content-type'), 'application/newlines')
+  assert.equal(response.body, null)
+})
 
 async function* history(count: number, payload = '') {
   for (let i = count; i; i--) yield { id: String(i).padStart(12, '0'), modified: i, payload }

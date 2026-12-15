@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { desktopCode } from '../src/firefox/codes.ts'
 import { sessionKeys } from '../src/core/crypto.ts'
 import { hash } from '../src/core/crypto.ts'
@@ -113,16 +113,26 @@ test('disconnect is available before Firefox registers a device', async () => {
   })
   const grant = hash(sessionKeys(sessionToken).id)
   const id = hash(grant).slice(0, 32)
+  const other = 'session:other'
+  await db.set('device-grant:' + did + ':' + 'b'.repeat(32), other)
+  await db.set(other, { did, binding: hash('private-secret') })
+  const reads = vi.spyOn(db, 'get')
   const html = await (await app.request('/settings', { headers })).text()
+  expect(reads.mock.calls.filter(([key]) => key === 'session:' + grant)).toHaveLength(1)
+  expect(reads.mock.calls.some(([key]) => key.startsWith('device-grant:'))).toBe(false)
   expect(html).toContain('Unregistered Firefox session')
   expect(html).not.toContain(grant)
   expect(html).toContain(id)
+  reads.mockClear()
+  const scan = vi.spyOn(db, 'scan')
   const response = await app.request('/settings/disconnect', {
     method: 'POST',
     headers,
     body: new URLSearchParams({ id }),
   })
   expect(response.status).toBe(303)
+  expect(scan).not.toHaveBeenCalled()
+  expect(reads).not.toHaveBeenCalledWith(other)
   expect(await db.get('session:' + grant)).toBeUndefined()
   await db.close()
 })

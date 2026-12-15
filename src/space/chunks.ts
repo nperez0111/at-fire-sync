@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { check } from '../core/validation.ts'
 import type { ChunkIO } from './tree.ts'
 
-const chunkBytes = 48000
+export const chunkBytes = 48000
 const cache = new Map<string, string>()
 let cached = 0
 

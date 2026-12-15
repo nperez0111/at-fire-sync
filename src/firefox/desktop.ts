@@ -5,12 +5,16 @@ import { hash, random } from '../core/crypto.ts'
 import { hawk } from '../core/hawk.ts'
 import { keys } from '../core/keys.ts'
 import { type Context } from '../http/context.ts'
-import { type Store } from '../core/store.ts'
 import { desktopClient, syncScope as sync } from './identity.ts'
-import { issueAccess } from './grants.ts'
+import { issueAccess, type DesktopGrant } from './grants.ts'
 
-export async function authenticateSession({ req, db, origin, body }: Context) {
+export async function withDesktop<T>(
+  { req, db, origin, body }: Context,
+  run: (id: string, session: DesktopGrant) => Promise<T>,
+) {
   const typed = /^Bearer fxs_([0-9a-f]{64})$/.exec(req.headers.authorization || '')
+  // Claim the nonce independently of any rollback, then recheck the proof under lock.
+  let proof: DesktopGrant | undefined
   const id = hash(
     typed
       ? typed[1]
@@ -20,27 +24,32 @@ export async function authenticateSession({ req, db, origin, body }: Context) {
           body,
           db,
           async (raw) => {
-            const key = (await db.get(keys.session(hash(raw))))?.key
-            check(key, 401)
-            return Buffer.from(key, 'hex')
+            proof = await db.get(keys.session(hash(raw)))
+            check(proof?.key, 401)
+            return Buffer.from(proof.key, 'hex')
           },
           true,
         ),
   )
-  return withGrant(db, keys.session(id), async (session) => {
-    check(!('sessionId' in session), 401)
-    // ESR uses Hawk; newer clients reuse its public identifier as a bearer token.
-    // Never allow switching schemes after the first authenticated request.
-    const scheme = typed ? 'bearer' : 'hawk'
-    if (!session.scheme) {
-      session.scheme = scheme
-      if (typed) delete session.key
-      await db.set(keys.session(id), session, deviceLifetime)
-    }
-    check(session.scheme === scheme, 401)
-    await renewGrant(db, id, session)
-    return { id, user: session.did }
-  })
+  return withGrant(
+    db,
+    keys.session(id),
+    async (session) => {
+      check(!('sessionId' in session) && (typed || session.key === proof?.key), 401)
+      // ESR uses Hawk; newer clients reuse its public identifier as a bearer token.
+      // Never allow switching schemes after the first authenticated request.
+      const scheme = typed ? 'bearer' : 'hawk'
+      if (!session.scheme) {
+        session.scheme = scheme
+        if (typed) delete session.key
+        await db.set(keys.session(id), session, deviceLifetime)
+      }
+      check(session.scheme === scheme, 401)
+      await renewGrant(db, id, session)
+      return run(id, session)
+    },
+    proof?.did,
+  )
 }
 
 const tokenRequest = v.variant('grant_type', [
@@ -57,9 +66,10 @@ const tokenRequest = v.variant('grant_type', [
   }),
 ])
 
-export async function desktopToken(db: Store, id: string, input: unknown) {
-  const data = parse(tokenRequest, input)
-  return withGrant(db, keys.session(id), async () => {
+export async function desktopToken(ctx: Context) {
+  const { db } = ctx
+  return withDesktop(ctx, async (id) => {
+    const data = parse(tokenRequest, JSON.parse(ctx.body))
     if (data.grant_type === 'authorization_code') {
       const code = await db.consume(keys.code(hash(data.code)))
       check(code?.id === id && code.challenge === hash(data.code_verifier), 401)

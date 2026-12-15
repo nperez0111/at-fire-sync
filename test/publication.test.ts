@@ -1,58 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash, random } from '../src/core/crypto.ts'
+import { hash } from '../src/core/crypto.ts'
 import { Failure } from '../src/core/validation.ts'
-import { initialWrites, open, readSnapshot } from '../src/space/publish.ts'
+import { initialWrites } from '../src/space/publish.ts'
 import type { Call } from '../src/space/remote.ts'
-import type { Selection, Snapshot } from '../src/space/snapshot.ts'
-import { marker } from './generation.ts'
-
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-type Write = ReturnType<typeof initialWrites>[number]
-
-function fixture() {
-  const kid = random()
-  const key = 'head-' + hash(kid)
-  const generation = marker(did, kid).value
-  const records = new Map<string, any>()
-  for (const w of initialWrites(kid)) records.set(w.rkey, w.value)
-  const batches: Write[][] = []
-  const reads: string[] = []
-  const guard = () => `guard-${hash(kid)}-${records.get(key).prefix}`
-  const call: Call = async (op, args) => {
-    if (op === 'getSpace')
-      return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-    if (op === 'getRecord') {
-      const id = String(args.rkey)
-      reads.push(id)
-      const value = id === 'generation' ? generation : records.get(id)
-      return value ? { value } : null
-    }
-    assert.equal(op, 'applyWrites')
-    const writes = args.writes as Write[]
-    assert.ok(Buffer.byteLength(JSON.stringify(args)) <= 1_000_000)
-    assert.ok(writes.length <= 200)
-    assert.equal(new Set(writes.map((w) => w.rkey)).size, writes.length)
-    for (const w of writes)
-      if (records.has(w.rkey) === w.$type.endsWith('#create')) throw new Failure(503)
-    batches.push(writes)
-    for (const { rkey, value } of writes) {
-      if (value) records.set(rkey, value)
-      else records.delete(rkey)
-    }
-  }
-  const load = (selection?: Selection, request = call) =>
-    open(request, did, kid, generation.digest, selection)
-  const cold = async () => (await readSnapshot(async (id) => records.get(id), key)).state
-  function uncached() {
-    const copy = fixture()
-    copy.records.clear()
-    for (const [id, value] of records)
-      copy.records.set(id.replace(key.slice(5), copy.key.slice(5)), value)
-    return copy
-  }
-  return { kid, key, guard, records, batches, reads, call, load, cold, uncached }
-}
+import type { Snapshot } from '../src/space/snapshot.ts'
+import { publication as fixture, type Write } from './space.ts'
 
 function profile(count = 2): Snapshot {
   const items = Object.fromEntries(
@@ -84,7 +37,7 @@ test('a reset between generation and head reads cannot reopen an empty writable 
 })
 
 test('one random guard fences stale writers even if version and digest are reused', async () => {
-  const { kid, key, guard, records, batches, call, load } = fixture()
+  const { kid, key, guard, records, batches, load } = fixture()
   const sentinel = records.get(key + '-1')
   const old = guard()
   const stale = await load()
@@ -97,7 +50,8 @@ test('one random guard fences stale writers even if version and digest are reuse
   assert.equal(records.get(key + '-1'), sentinel)
   // Simulate resetting and reinitializing the same account before a stale write.
   records.clear()
-  await call('applyWrites', { writes: initialWrites(kid) })
+  const fresh = initialWrites(kid)
+  for (const w of fresh) records.set(w.rkey, w.value)
   assert.notEqual(guard(), old)
   await assert.rejects(stale.commit(), { status: 503 })
   assert.equal([...records.keys()].filter((id) => id.startsWith('guard-')).length, 1)
@@ -152,9 +106,7 @@ test('a superseding selective write can inherit staged chunks after a lost respo
     const result = await call(op, args)
     if (op === 'applyWrites' && (args.writes as Write[]).some((w) => w.rkey === key)) {
       const newer = await load({ collection: 'history', ids: [] })
-      newer.state.modified = 20
-      newer.state.collections[':history'] = { modified: 20, items: {} }
-      await newer.commit()
+      await newer.commit(20, new Map())
       throw new Failure(503)
     }
     return result
@@ -175,24 +127,26 @@ test('selection pins TTL stats, streams on demand and edits only requested IDs',
   assert.equal((await load({ info: 'collections' })).summaryScope, 'modified')
   const all = await load({ time: 10 })
   assert.equal(all.summaryScope, 'full')
-  assert.equal(all.summary(10).bytes, 3)
+  assert.equal(all.summary.bytes, 3)
   const stream = await load({ collection: 'tabs', stream: true, time: 10 })
   assert.deepEqual(stream.state.collections[':tabs'].items, {})
   const rows = []
   for await (const row of stream.scan({ reverse: true })) rows.push(row)
   assert.deepEqual(rows, [first.state.collections[':tabs'].items[':1']])
-  await assert.rejects(stream.commit(), { status: 503 })
+  await assert.rejects(stream.commit(3, new Map()), { status: 503 })
+  const invalid = await load({ collection: 'tabs', ids: ['1'] })
+  await assert.rejects(invalid.commit(3, new Map([['0', null]])), { status: 503 })
   const edit = await load({ collection: 'tabs', ids: ['1'], time: 9 })
   assert.equal(edit.summaryScope, 'single')
   const col = edit.state.collections[':tabs']
   col.items[':1'].payload = 'edited'
   col.items[':0'] = { id: '0', modified: 2, payload: 'unselected' }
   batches.length = 0
-  await edit.commit()
+  await edit.commit(2, new Map([['1', col.items[':1']]]))
   assert.equal(batches.length, 1)
   assert.ok(batches[0].some((w) => w.rkey.startsWith('chunk-') && !w.value))
-  assert.equal(edit.summary(9).bytes, 9)
-  assert.deepEqual(Object.keys(edit.summary(9).collections), ['tabs'])
+  assert.equal(edit.summary.bytes, 9)
+  assert.deepEqual(Object.keys(edit.summary.collections), ['tabs'])
   const saved = await cold()
   assert.deepEqual(
     saved.collections[':tabs'].items[':0'],
@@ -215,13 +169,13 @@ test('modified-only and point requests skip unrelated spilled expiry indexes', a
   await initial.commit()
   const cold = uncached()
   const modified = await cold.load({ info: 'collections', time: 250 })
-  assert.equal(modified.summary(250).collections.history.modified, 1)
+  assert.equal(modified.summary.collections.history.modified, 1)
   const edit = await cold.load({ collection: 'tabs', ids: ['1'], time: 250 })
   edit.state.collections[':tabs'].items[':1'].payload = 'edited'
-  await edit.commit()
+  await edit.commit(2, new Map([['1', edit.state.collections[':tabs'].items[':1']]]))
   assert.equal(cold.reads.filter((id) => id.startsWith('chunk-')).length, 1)
   const counts = await cold.load({ info: 'collection_counts', time: 250 })
-  assert.equal(counts.summary(250).collections.history.count, 249)
+  assert.equal(counts.summary.collections.history.count, 249)
   assert.ok(cold.reads.filter((id) => id.startsWith('chunk-')).length > 1)
 })
 
@@ -240,7 +194,7 @@ test('wipe streams more than 2,000 detached chunks in bounded batches', async ()
   const { load, records, batches, cold } = client.uncached()
   const chunks = () => [...records.keys()].filter((id) => id.startsWith('chunk-'))
   assert.ok(chunks().length > 2000)
-  await (await load({ clear: true })).commit()
+  await (await load({ clear: true })).commit(2)
   assert.equal(batches[1].length, 200)
   assert.deepEqual(chunks(), [])
   assert.deepEqual((await cold()).collections, {})
@@ -264,8 +218,7 @@ test('wipe publishes before any subtree traversal and retirement failure is harm
     return result
   })
   assert.equal(wipe.summaryScope, 'none')
-  wipe.state.modified = 9
-  await wipe.commit()
+  await wipe.commit(9)
   assert.deepEqual(reads, ['generation', key])
   assert.ok(published && cleanup)
   assert.equal(wipe.summaryScope, 'full')

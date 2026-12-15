@@ -1,27 +1,31 @@
-import { grantKey, linked } from './grants.ts'
+import { grantKey, linked, type DesktopGrant, type NativeGrant } from './grants.ts'
 import { keys } from '../core/keys.ts'
 import type { Link } from './link.ts'
 import { check } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
-import { authenticateSession } from './desktop.ts'
+import { withDesktop } from './desktop.ts'
+import { withGrant } from './registry.ts'
 import { bearerId, mobileRefresh, mobileSession } from './mobile.ts'
 
-export async function desktopSession(context: Context) {
-  const { id, user } = await authenticateSession(context)
-  const data = context.body ? JSON.parse(context.body) : {}
-  return { id, did: user, data, grant: undefined }
-}
+const desktopSession = async (id: string, { did }: DesktopGrant) => ({ id, did, grant: undefined })
 
 export async function requireSession(context: Context) {
-  return (await mobileSession(context)) ?? desktopSession(context)
+  return (await mobileSession(context)) ?? withDesktop(context, desktopSession)
 }
 
 export async function requireDevice(context: Context) {
   check(!(await mobileSession(context)), 403)
-  const mobile = await mobileRefresh(context)
-  if (mobile) return mobile
-  const { id, user } = await authenticateSession(context)
-  return { id, did: user, grant: undefined }
+  return (await mobileRefresh(context)) ?? withDesktop(context, desktopSession)
+}
+
+export async function withDevice<T>(
+  context: Context,
+  run: (id: string, grant: DesktopGrant | NativeGrant) => Promise<T>,
+) {
+  check(!(await mobileSession(context)), 403)
+  const id = bearerId(context)
+  if (!id) return withDesktop(context, run)
+  return withGrant(context.db, keys.mobileRefresh(id), (grant) => run(id, grant))
 }
 
 type Access = {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash, mac, random } from '../src/core/crypto.ts'
+import { hash, random } from '../src/core/crypto.ts'
 import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
-import { now } from '../src/core/time.ts'
 import { testApp, testDevice } from './app.ts'
-import { space } from './benchmark.ts'
+import { hawkAuthorization } from './hawk.ts'
+import { space } from './space.ts'
 
 async function fixture() {
   const db = new Store(':memory:')
@@ -51,13 +51,7 @@ async function fixture() {
   ) {
     const token = await issue()
     const path = `/1.5/${token.uid}/storage/history${suffix}`
-    const nonce = random()
-    const ts = now()
-    const signature = mac(
-      token.key,
-      `hawk.1.header\n${ts}\n${nonce}\n${method}\n${path}\nstorage.example.org\n443\n\n\n`,
-    )
-    const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    const authorization = hawkAuthorization(token, method, path)
     return app.request(path, {
       method,
       headers: { authorization, ...headers },
@@ -94,6 +88,20 @@ test('collection preconditions skip payloads and preserve cached diagnostics', a
   }
 })
 
+test('HEAD streams just enough history for count and continuation headers', async () => {
+  const { request, reads, payloads, db } = await fixture()
+  try {
+    const response = await request('?sort=index&full&offset=2&limit=3', {}, undefined, 'HEAD')
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('x-weave-records'), '3')
+    assert.equal(response.headers.get('x-weave-next-offset'), '5')
+    assert.equal(await response.text(), '')
+    assert.equal(payloads.filter((key) => reads.includes(key)).length, 1)
+  } finally {
+    await db.close()
+  }
+})
+
 test('stale batch commits reject a changed revision before reading the ID directory', async () => {
   const { request, records, head, stats, db, verify } = await fixture()
   try {
@@ -123,10 +131,10 @@ test('failed batch cleanup preserves commit success and cannot replay the write'
     const start = await request('?batch=true', {}, [{ id: '5', payload: 'committed' }])
     assert.equal(start.status, 202)
     const { batch } = await start.json()
-    const compareBatch = db.compareBatch.bind(db)
+    const del = db.del.bind(db)
     let attempted = false
-    db.compareBatch = async (key, expected, next) => {
-      if (next) return compareBatch(key, expected, next)
+    db.del = async (key) => {
+      if (!key.startsWith(keys.batchPrefix)) return del(key)
       attempted = true
       throw new Error('cleanup failed')
     }

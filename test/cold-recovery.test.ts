@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash, mac, random, sessionKeys } from '../src/core/crypto.ts'
+import { hash, random, sessionKeys } from '../src/core/crypto.ts'
 import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
 import { desktopClient } from '../src/firefox/identity.ts'
 import type { Collection } from '../src/space/snapshot.ts'
 import { browserCookie, pageHeaders, result, testApp } from './app.ts'
-import { counters, space } from './benchmark.ts'
+import { hawkAuthorization } from './hawk.ts'
+import { counters, space } from './space.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
@@ -68,13 +69,7 @@ async function login(db: Store, app: ReturnType<typeof testApp>) {
   return (suffix: string, data?: object) => {
     const method = data ? 'PUT' : 'GET'
     const path = `/1.5/${token.uid}/storage/history${suffix}`
-    const ts = now()
-    const nonce = random()
-    const signature = mac(
-      token.key,
-      `hawk.1.header\n${ts}\n${nonce}\n${method}\n${path}\nrecovered.example\n443\n\n\n`,
-    )
-    const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    const authorization = hawkAuthorization(token, method, path, { host: 'recovered.example' })
     return app.request(path, {
       method,
       headers: { authorization, accept: data ? 'application/json' : 'application/newlines' },

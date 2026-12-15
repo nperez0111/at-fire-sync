@@ -26,7 +26,7 @@ test.each([did, 'did:plc:other'])(
       expect(draft).toBeTruthy()
       await db.set(keys.unlock(browser), 'short-lived')
       await db.set(keys.state('fixture'), { appState: 'flow' })
-      await db.set(keys.returnTo(hash('flow')), '/settings')
+      await db.set(keys.loginFlow(hash('flow')), { started: Date.now(), target: '/settings' })
       const response = await app.request('/callback?state=fixture', {
         headers: { cookie: cookie + '; __Host-flow=flow' },
       })
@@ -164,8 +164,11 @@ async function callback(respond: (space: string) => Response, grant = scope, flo
   } as unknown as Service['oauth']
   try {
     await db.set('state:fixture', { appState: 'flow' })
-    if (flow === 'mobile') await db.set('mobile-flow:' + hash('flow'), mobile)
-    if (flow === 'pair') await db.set('return:' + hash('flow'), '/pair')
+    await db.set(keys.loginFlow(hash('flow')), {
+      started: Date.now(),
+      mobile: flow === 'mobile' ? mobile : undefined,
+      target: flow === 'pair' ? '/pair' : undefined,
+    })
     const app = testApp(db, origin, { oauth })
     const response = await app.request('/callback?state=fixture', {
       headers: { cookie: '__Host-flow=flow', accept: 'text/html' },

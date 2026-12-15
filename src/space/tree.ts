@@ -1,4 +1,6 @@
-import { check, Failure } from '../core/validation.ts'
+import * as v from 'valibot'
+import { check, Failure, jsonObject } from '../core/validation.ts'
+import { chunkBytes } from './chunks.ts'
 
 export type Stats = { count: number; bytes: number }
 export type Root<K, V> = { inline: [K, V][] } | { ref: string; height: number }
@@ -16,7 +18,6 @@ type Row<K, V> = [K, V] | Link<K>
 type Page<K, V> = { height: number; rows: Row<K, V>[] }
 type Change<K, V> = [K, V | null]
 const target = 28000
-const limit = 48000
 const maxHeight = 32
 
 function add(total: Stats, part: Stats) {
@@ -51,9 +52,9 @@ function split<K, V>({ height, rows }: Page<K, V>): Page<K, V>[] {
     } while (
       end < rows.length &&
       size + sizes[end] / 2 <= goal &&
-      size + sizes[end] + overhead <= limit
+      size + sizes[end] + overhead <= chunkBytes
     )
-    check(size + overhead <= limit, 503)
+    check(size + overhead <= chunkBytes, 503)
     pages.push({ height, rows: rows.slice(start, end) })
     start = end
     remaining -= size
@@ -62,6 +63,7 @@ function split<K, V>({ height, rows }: Page<K, V>): Page<K, V>[] {
 }
 
 export class Tree<K, V> {
+  readonly inline?: Stats & { rows: [K, V][] }
   private readonly io: ChunkIO
   private readonly root: Root<K, V>
   private readonly compare: (a: K, b: K) => number
@@ -83,22 +85,23 @@ export class Tree<K, V> {
     this.measure = measure
     this.validate = validate
     this.inlineBytes = inlineBytes
+    check(v.is(jsonObject, root), 503)
     if ('inline' in root) {
-      check(!('ref' in root) && !('height' in root) && Array.isArray(root.inline), 503)
-      this.inspect({ height: 1, rows: root.inline })
-      check(
-        !root.inline.length || Buffer.byteLength(JSON.stringify(root.inline)) <= inlineBytes,
-        503,
-      )
+      const rows = root.inline
+      check(Object.keys(root).length === 1 && Array.isArray(rows), 503)
+      check(!rows.length || Buffer.byteLength(JSON.stringify(rows)) <= inlineBytes, 503)
+      this.inline = { rows, ...this.inspect({ height: 1, rows }) }
     } else {
       check(
-        typeof root.ref === 'string' &&
+        Object.keys(root).length === 2 &&
+          typeof root.ref === 'string' &&
           root.ref &&
           Number.isInteger(root.height) &&
           root.height >= 1 &&
           root.height <= maxHeight,
         503,
       )
+      io.checkRef?.(root.ref)
     }
   }
 
@@ -125,7 +128,7 @@ export class Tree<K, V> {
 
   private async read(ref: string, height: number, link?: Link<K>): Promise<Page<K, V>> {
     const raw = await this.io.get(ref)
-    check(raw.length <= limit, 503)
+    check(raw.length <= chunkBytes, 503)
     try {
       const text = raw.toString()
       check(Buffer.from(text).equals(raw), 503)
@@ -215,7 +218,7 @@ export class Tree<K, V> {
     const { height, rows } = page
     const { count, bytes } = this.inspect(page)
     const raw = Buffer.from(JSON.stringify([height, rows]))
-    check(raw.length <= limit, 503)
+    check(raw.length <= chunkBytes, 503)
     return [rows[0][0], last(rows.at(-1)!), this.io.put(raw), count, bytes]
   }
 

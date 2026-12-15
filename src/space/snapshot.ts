@@ -59,32 +59,20 @@ export type Item = v.InferOutput<typeof item>
 export type Snapshot = v.InferOutput<typeof snapshot>
 export type Collection = Snapshot['collections'][string]
 // A selection names a single collection (without the internal ':' prefix).
-// An empty selection asks for metadata only. Omit it for a complete snapshot.
+// Only explicit IDs load rows. Use stream for ranges, omit selection for a full snapshot.
 export type Selection = {
   stream?: boolean
   info?: string
   collection?: string
   ids?: string[]
-  newer?: number
-  older?: number
-  limit?: number
   time?: number
   clear?: boolean
   readOnly?: boolean
-  deleteOnly?: boolean
   beforeLoad?: (modified: number, revision: string, globalModified: number) => boolean
 }
 export type Summary = {
   bytes: number
   collections: Record<string, { count: number; bytes: number; modified: number }>
-}
-export type SyncStore = {
-  state: Snapshot
-  time?: number
-  summary?: (time: number) => Summary
-  owner?: string
-  revision?: string
-  commit: () => Promise<void>
 }
 
 function isSnapshot(value: unknown): value is Snapshot {

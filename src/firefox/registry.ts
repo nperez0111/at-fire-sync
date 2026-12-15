@@ -1,4 +1,6 @@
 import * as v from 'valibot'
+import { withSyncLock } from '../account/transaction.ts'
+import type { Device } from '../ui/devices.tsx'
 import { deviceIdSchema } from './identity.ts'
 import { deviceId, grantKey, linked, type DesktopGrant, type NativeGrant } from './grants.ts'
 import { type Store } from '../core/store.ts'
@@ -10,7 +12,7 @@ export const deviceLifetime = 180 * 86400
 
 // Serialize account mutations with Sync, reset and revocation across replicas.
 export function deviceTransaction<T>(db: Store, did: string, run: () => Promise<T>) {
-  return db.locked('sync:' + did, () => db.transaction(run))
+  return withSyncLock(db, did, () => db.transaction(run))
 }
 
 // Authentication may have completed before a concurrent disconnect took the lock.
@@ -48,28 +50,41 @@ export async function deviceGrant(db: Store, did: string, id: string): Promise<s
   return await db.get(keys.deviceGrant(did, id))
 }
 
-export async function managedDevices(db: Store, did: string) {
-  const devices = (await db.get(keys.devices(did))) ?? {}
-  const prefix = keys.deviceGrant(did, '')
-  for (const k of await db.keys(prefix, prefix + '~')) {
-    const id = k.slice(prefix.length)
-    if (devices[id] || !v.is(deviceIdSchema, id)) continue
-    const key = await db.get(k)
-    if (!key || (await db.get(key))?.did !== did) continue
-    const mobile = key.startsWith(keys.mobileRefresh.prefix)
-    devices[id] = {
-      name: `Unregistered Firefox session · ${id.slice(0, 6)}`,
-      type: mobile ? 'mobile' : 'desktop',
-      pending: true,
-    }
+const pendingName = (id: string) => `Unregistered Firefox session · ${id.slice(0, 6)}`
+
+export async function managedDevices(db: Store, did: string, binding?: string) {
+  const devices = new Map<string, Device>()
+  for (const [id, { name, type }] of Object.entries<Device>(
+    (await db.get(keys.devices(did))) ?? {},
+  )) {
+    devices.set(id, { id, name, type })
   }
-  return devices
+  const prefix = keys.deviceGrant(did, '')
+  for await (const { key: k, value: root } of db.scan(prefix, prefix + '~')) {
+    const id = k.slice(prefix.length)
+    if (!v.is(deviceIdSchema, id) || !root) continue
+    const grant = await db.get(root)
+    const owned = grant?.did === did
+    const device = devices.get(id)
+    if (!device && !owned) continue
+    devices.set(id, {
+      ...(device ?? {
+        id,
+        name: pendingName(id),
+        type: root.startsWith(keys.mobileRefresh.prefix) ? 'mobile' : 'desktop',
+        pending: true,
+      }),
+      authorized: !!binding && owned && grant.binding === binding,
+      activity: owned ? await db.get(keys.activity(root)) : undefined,
+    })
+  }
+  return [...devices.values()].sort((a, b) => (b.activity ?? 0) - (a.activity ?? 0))
 }
 
 // Session sign-out knows its root even when the device index is absent.
-export async function revokeSession(db: Store, did: string, grantId: string, mobile: boolean) {
+export async function revokeMobileSession(db: Store, did: string, grantId: string) {
   return deviceTransaction(db, did, () =>
-    revokeDeviceInTransaction(db, did, deviceId(grantId), grantKey(grantId, mobile)),
+    revokeDeviceInTransaction(db, did, deviceId(grantId), { root: keys.mobileRefresh(grantId) }),
   )
 }
 
@@ -79,20 +94,23 @@ export async function revokeDeviceInTransaction(
   db: Store,
   did: string,
   id: string,
-  knownRoot?: string,
+  known?: { root: string; session?: DesktopGrant },
 ) {
-  const root = knownRoot ?? (await deviceGrant(db, did, id))
-  const grant = root && (await db.get(root))
+  const root = known?.root ?? (await deviceGrant(db, did, id))
+  const grant = known?.session ?? (root && (await db.get(root)))
+  const devices = await db.get(keys.devices(did))
+  const device = devices?.[id]
+  check(known || device || grant?.did === did, 404)
   if (root && grant?.did === did) {
     if (grant.sessionId) await db.del(keys.mobileSession(grant.sessionId))
     await db.del(root)
+    await db.del(keys.activity(root))
   }
   await removeCommands(db, did, id)
-  if (root) await db.del(keys.activity(root))
   await db.del(keys.deviceGrant(did, id))
-  const devices = await db.get(keys.devices(did))
-  if (devices?.[id]) {
+  if (device) {
     delete devices[id]
     await db.set(keys.devices(did), devices)
   }
+  return device ? device.name : pendingName(id)
 }

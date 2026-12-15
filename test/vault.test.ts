@@ -6,6 +6,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest'
 import { Vault } from '../src/core/vault.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
+import { reserveBatch } from '../src/sync/batch.ts'
 
 const secret = 'aB'.repeat(32)
 const plain = JSON.stringify({ token: 'private 🔑' })
@@ -37,11 +38,11 @@ test('encrypted reservations and range deletion roll back together across restar
   const db = new Store(file)
   const owner = 'batch:alice:'
   const pending = { expires: now() + 600, updates: { tabs: 'private' } }
-  assert.ok(await db.reserveBatch(owner + 'first', owner, pending))
+  assert.ok(await reserveBatch(db, owner + 'first', owner, pending))
   await assert.rejects(
     db.transaction(async () => {
       await db.deleteRange(owner, owner + '~')
-      assert.ok(await db.reserveBatch(owner + 'second', owner, pending))
+      assert.ok(await reserveBatch(db, owner + 'second', owner, pending))
       throw new Error('interrupted')
     }),
     /interrupted/,

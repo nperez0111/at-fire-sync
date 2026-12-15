@@ -1,7 +1,8 @@
 import * as v from 'valibot'
 import { check } from '../core/validation.ts'
 import { directory, type Descriptor } from './directory.ts'
-import { chunkBytes, compare, key, pack, readPage, type Key, type Page } from './pages.ts'
+import { chunkBytes } from './chunks.ts'
+import { compare, key, pack, readPage, type Key, type Page } from './pages.ts'
 import { item, timestamp, type Item } from './snapshot.ts'
 import type { ChunkIO, Stats } from './tree.ts'
 

@@ -1,4 +1,4 @@
-import { accountTransaction } from './transaction.ts'
+import { accountTransaction, withSyncLock } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import type { H3Event } from 'nitro'
 import { check, Failure } from '../core/validation.ts'
@@ -177,73 +177,69 @@ async function confirm(ctx: RequestContext, event: H3Event, action: Action) {
   }
   check(!data.has('space'))
   check(data.getAll('confirm').length === 1 && data.get('confirm') === 'DELETE')
-  return db.locked(keys.link(did), () =>
-    db.locked('sync:' + did, async () => {
-      await accountTransaction(db, did, async () => {
+  return withSyncLock(db, did, async () => {
+    await accountTransaction(db, did, async () => {
+      check(
+        (await account(ctx)).binding === binding && (await db.consume(key))?.csrf === ticket.csrf,
+        403,
+      )
+      if (!ticket.erase) {
         check(
-          (await account(ctx)).binding === binding && (await db.consume(key))?.csrf === ticket.csrf,
-          403,
+          action === 'delete' && ticket.erase === false && !(await db.get(keys.resetPending(did))),
+          409,
         )
-        if (!ticket.erase) {
-          check(
-            action === 'delete' &&
-              ticket.erase === false &&
-              !(await db.get(keys.resetPending(did))),
-            409,
-          )
-          await revokeAccount(db, did, 'delete')
-        }
-      })
-      if (!ticket.erase) return deleted(false)
-      let plan
-      let target
-      try {
-        plan = await planReset(await ctx.getRemote(oauth, did), did)
-        if (plan.revision !== ticket.revision) {
-          plan.close()
-          return retry(action, { changed: true })
-        }
-        const link = await db.get(keys.link(did))
-        const pending = await db.get(keys.resetPending(did))
-        const expected = link
-          ? { generation: link.generation, owner: hash(link.kid) }
-          : pending === true
-            ? undefined
-            : pending
-        target = await plan.fence(expected)
-      } catch (error) {
-        plan?.close()
-        return retry(action, { error })
+        await revokeAccount(db, did, 'delete')
       }
-      // Commit the fence before the first potentially ambiguous remote mutation.
-      const mobile = await accountTransaction(db, did, async () => {
-        check((await account(ctx)).binding === binding, 403)
-        const mobile = await db.get(keys.mobileBrowser(browser))
-        await revokeAccount(db, did, 'pending')
-        if (target) await db.set(keys.resetPending(did), target.binding)
-        return mobile
-      }).catch((error) => {
+    })
+    if (!ticket.erase) return deleted(false)
+    let plan
+    let target
+    try {
+      plan = await planReset(await ctx.getRemote(oauth, did), did)
+      if (plan.revision !== ticket.revision) {
         plan.close()
-        throw error
-      })
-      try {
-        await plan.erase(target?.binding)
-      } catch {
-        return accountTransaction(
-          db,
-          did,
-          async () => (await session(ctx, event, did, mobile, paths[action])).response,
-        )
+        return retry(action, { changed: true })
       }
-      return accountTransaction(db, did, async () => {
-        await revokeAccount(db, did, action)
-        if (action === 'delete') return deleted(true)
-        const fresh = await session(ctx, event, did, mobile, '/connect')
-        await db.set(keys.resetComplete(fresh.browser), true, 600)
-        return fresh.response
-      })
-    }),
-  )
+      const link = await db.get(keys.link(did))
+      const pending = await db.get(keys.resetPending(did))
+      const expected = link
+        ? { generation: link.generation, owner: hash(link.kid) }
+        : pending === true
+          ? undefined
+          : pending
+      target = await plan.fence(expected)
+    } catch (error) {
+      plan?.close()
+      return retry(action, { error })
+    }
+    // Commit the fence before the first potentially ambiguous remote mutation.
+    const mobile = await accountTransaction(db, did, async () => {
+      check((await account(ctx)).binding === binding, 403)
+      const mobile = await db.get(keys.mobileBrowser(browser))
+      await revokeAccount(db, did, 'pending')
+      if (target) await db.set(keys.resetPending(did), target.binding)
+      return mobile
+    }).catch((error) => {
+      plan.close()
+      throw error
+    })
+    try {
+      await plan.erase(target?.binding)
+    } catch {
+      return accountTransaction(
+        db,
+        did,
+        async () => (await session(ctx, event, did, mobile, paths[action])).response,
+      )
+    }
+    return accountTransaction(db, did, async () => {
+      await revokeAccount(db, did, action)
+      if (action === 'delete') return deleted(true)
+      const fresh = await session(ctx, event, did, mobile, '/connect')
+      await db.set(keys.resetComplete(fresh.browser), true, 600)
+      return fresh.response
+    })
+  })
 }
 
 function deleted(erased: boolean) {

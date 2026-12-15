@@ -323,15 +323,17 @@ test('local deletion removes grants, sessions, caches and settings without Space
   expect(await db.get(keys.display(other))).toBe('@other')
   expect(await db.get(neighbor)).toBe(true)
   await db.set(keys.state('old'), { appState: 'old-flow' })
-  await db.set(keys.loginStart(hash('old-flow')), Date.now() - 1000)
+  await db.set(keys.loginFlow(hash('old-flow')), { started: Date.now() - 1000 })
   expect((await f.request('/callback?state=old', undefined, '__Host-flow=old-flow')).status).toBe(
     403,
   )
   await expect(grantStore(db).set(did, { token: 'stale refresh' })).rejects.toThrow()
   expect(await db.get(keys.at(did))).toBeUndefined()
   await db.set(keys.state('new'), { appState: 'new-flow' })
-  await db.set(keys.loginStart(hash('new-flow')), (await db.get(keys.deletedAt(hash(did)))) + 1)
-  await db.set(keys.returnTo(hash('new-flow')), '/settings')
+  await db.set(keys.loginFlow(hash('new-flow')), {
+    started: (await db.get(keys.deletedAt(hash(did)))) + 1,
+    target: '/settings',
+  })
   const fresh = await f.request('/callback?state=new', undefined, '__Host-flow=new-flow')
   expect(fresh.headers.get('location')).toBe('/settings')
   expect(await db.get(keys.at(did))).toMatchObject({ token: 'fresh' })
@@ -394,7 +396,7 @@ test('reset revokes even unindexed grants, browser flows and queued data; preser
   await createLink(db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
   const old = await browserCookie(db, did, 'another')
   await db.set(keys.state('old'), { appState: 'old-flow' })
-  await db.set(keys.loginStart(hash('old-flow')), Date.now() - 1000)
+  await db.set(keys.loginFlow(hash('old-flow')), { started: Date.now() - 1000 })
   const unaffected = await browserCookie(db, other, 'other')
   await db.set(keys.session('other'), { did: other })
   const owned = {

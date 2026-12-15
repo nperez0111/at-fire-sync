@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { hash, random } from '../src/core/crypto.ts'
 import type { Item, Snapshot } from '../src/space/snapshot.ts'
-import { space } from './benchmark.ts'
+import { space } from './space.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 async function takeIds(rows: AsyncIterable<Item>, limit: number) {
@@ -56,7 +56,7 @@ async function fixture() {
   assert.ok(history.length > 1 && tabs.length > 0)
   async function counts(time: number) {
     const store = await client.load({ info: 'collection_counts', time })
-    return store.summary(time)
+    return store.summary
   }
   return { ...client, state, history, tabs, counts }
 }
@@ -67,7 +67,7 @@ test('cold metadata has global usage, exact expiry and UTF-8 totals without payl
   assert.equal(store.state.modified, 240)
   for (const col of Object.values(store.state.collections)) assert.deepEqual(col.items, {})
   assert.equal(store.usage.bytes, 240 * 4300 + 3)
-  assert.equal(store.summary(499.99).bytes, 240 * 4300 + 3)
+  assert.equal(store.summary.bytes, 240 * 4300 + 3)
   assert.deepEqual(await counts(500), {
     bytes: 225 * 4300 + 3,
     collections: {
@@ -86,14 +86,14 @@ test('cold small edits read only the target and preserve every unrelated page an
   const store = await load({ collection: 'tabs', ids: ['a'], time: 500 })
   const col = store.state.collections[':tabs']
   col.items[':a'].payload = 'edited'
-  store.state.modified = col.modified = col.items[':a'].modified = 241
-  await store.commit()
+  col.modified = col.items[':a'].modified = 241
+  await store.commit(241, new Map([['a', col.items[':a']]]))
   assert.ok(tabs.every((key) => reads.includes(key)))
   assert.ok(history.every((key) => !reads.includes(key)))
   assert.ok(history.every((key) => records.has(key)))
   assert.ok(tabs.every((key) => !records.has(key)))
   assert.ok(stats.writtenBytes > 0 && stats.writtenBytes < 64000)
-  assert.equal(store.summary(500).collections.tabs.bytes, 6)
+  assert.equal(store.summary.collections.tabs.bytes, 6)
   assert.equal((await counts(500)).bytes, 225 * 4300 + 6)
   assert.equal((await counts(600)).bytes, 225 * 4300)
   const saved = await verify()
@@ -137,9 +137,9 @@ test('moving one history row to newest reads and rewrites only local pages', asy
   const store = await load({ collection: 'history', ids: ['113'], time: 241 })
   const col = store.state.collections[':history']
   const row = col.items[':113']
-  store.state.modified = col.modified = row.modified = 241
+  row.modified = 241
   row.payload = 'changed'
-  await store.commit()
+  await store.commit(241, new Map([['113', row]]))
   const pages = reads.filter((key) => history.includes(key))
   assert.ok(pages.length > 0 && pages.length < history.length / 2)
   assert.ok(reads.every((key) => !tabs.includes(key)))
@@ -158,8 +158,7 @@ test('moving one history row to newest reads and rewrites only local pages', asy
 test('wipe retires every chunk without reading payloads', async () => {
   const { load, verify, history, tabs, records, reads } = await fixture()
   const store = await load({ clear: true })
-  store.state.modified = 241
-  await store.commit()
+  await store.commit(241)
   assert.ok([...history, ...tabs].every((key) => !reads.includes(key)))
   assert.ok([...records.keys()].every((key) => !key.startsWith('chunk-')))
   assert.deepEqual((await verify()).state, { modified: 241, collections: {} })
@@ -186,11 +185,15 @@ test('equal timestamps across pages keep newest ID order and selective deletes p
   const history = remove.state.collections[':history']
   for (const id of [':005', ':092']) {
     assert.deepEqual(history.items[id], items[id])
-    delete history.items[id]
     delete items[id]
   }
-  remove.state.modified = history.modified = 2
-  await remove.commit()
+  await remove.commit(
+    2,
+    new Map([
+      ['005', null],
+      ['092', null],
+    ]),
+  )
   assert.ok(reads.length < added.size / 2)
   assert.deepEqual((await verify()).state.collections[':history'].items, items)
 })
@@ -212,8 +215,7 @@ test('multi-batch publication fits PDS JSON and operation limits including the h
   assert.equal(records.get(head).format, 3)
   assert.deepEqual((await verify()).state, store.state)
   const wipe = await load({ clear: true })
-  wipe.state.modified = 2
-  await wipe.commit()
+  await wipe.commit(2)
   assert.deepEqual(
     new Set(records.keys()),
     new Set([head, `${head}-1`, `guard-${head.slice(5)}-${records.get(head).prefix}`]),

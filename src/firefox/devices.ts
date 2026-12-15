@@ -1,6 +1,7 @@
 import * as v from 'valibot'
-import { trackGrant, withGrant } from './registry.ts'
-import { deviceId, grantKey } from './grants.ts'
+import { trackGrant } from './registry.ts'
+import { withDevice } from './auth.ts'
+import { deviceId } from './grants.ts'
 import { keys } from '../core/keys.ts'
 import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
@@ -40,48 +41,41 @@ const commandsSchema = v.pipe(
   v.check((map) => Object.values(map).every((value) => typeof value === 'string')),
 )
 
-export async function updateDevice(
-  { db, body }: Context,
-  did: string,
-  id: string,
-  mobile: boolean,
-) {
-  const current = deviceId(id)
-  const key = keys.devices(did)
-  const data = parse(v.pipe(json, jsonObject), body)
-  check(data.id === undefined || data.id === current)
-  return withGrant(
-    db,
-    grantKey(id, mobile),
-    async () => {
-      const devices = (await db.get(key)) || {}
-      const device = devices[current] || {
-        id: current,
-        name: mobile ? 'Firefox Mobile' : 'Firefox',
-        type: mobile ? 'mobile' : 'desktop',
-        availableCommands: {},
-      }
-      for (const field of ['name', 'type', 'pushCallback', 'pushPublicKey', 'pushAuthKey']) {
-        if (typeof data[field] === 'string') device[field] = data[field]
-        else if (field.startsWith('push') && data[field] === null) delete device[field]
-      }
-      if (data.availableCommands !== undefined) {
-        const commands = parse(commandsSchema, data.availableCommands)
-        device.availableCommands = Object.fromEntries(
-          Object.entries(commands).filter(([name]) =>
-            /^(?!(?:__proto__|constructor|prototype)$)[\w./:-]{1,100}$/.test(name),
-          ),
-        )
-      }
-      device.pushEndpointExpired = false
-      device.lastAccessTime = Date.now()
-      devices[current] = device
-      await trackGrant(db, did, id, mobile)
-      await db.set(key, devices)
-      return device
-    },
-    did,
-  )
+export async function updateDevice(ctx: Context) {
+  const { db, body } = ctx
+  return withDevice(ctx, async (id, grant) => {
+    const { did } = grant
+    const mobile = 'sessionId' in grant
+    const current = deviceId(id)
+    const key = keys.devices(did)
+    const data = parse(v.pipe(json, jsonObject), body)
+    check(data.id === undefined || data.id === current)
+    const devices = (await db.get(key)) || {}
+    const device = devices[current] || {
+      id: current,
+      name: mobile ? 'Firefox Mobile' : 'Firefox',
+      type: mobile ? 'mobile' : 'desktop',
+      availableCommands: {},
+    }
+    for (const field of ['name', 'type', 'pushCallback', 'pushPublicKey', 'pushAuthKey']) {
+      if (typeof data[field] === 'string') device[field] = data[field]
+      else if (field.startsWith('push') && data[field] === null) delete device[field]
+    }
+    if (data.availableCommands !== undefined) {
+      const commands = parse(commandsSchema, data.availableCommands)
+      device.availableCommands = Object.fromEntries(
+        Object.entries(commands).filter(([name]) =>
+          /^(?!(?:__proto__|constructor|prototype)$)[\w./:-]{1,100}$/.test(name),
+        ),
+      )
+    }
+    device.pushEndpointExpired = false
+    device.lastAccessTime = Date.now()
+    devices[current] = device
+    await trackGrant(db, did, id, mobile)
+    await db.set(key, devices)
+    return device
+  })
 }
 
 export async function listDevices({ db }: Context, did: string, id: string, mobile: boolean) {

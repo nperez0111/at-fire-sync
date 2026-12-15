@@ -27,18 +27,11 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
     (requested === '/settings' || requested === '/settings/clients' || requested === '/pair')
       ? requested
       : undefined
-  await db.transaction(async () => {
-    await db.set(keys.loginStart(hash(flow)), Date.now(), 600)
-    if (target) await db.set(keys.returnTo(hash(flow)), target, 600)
-    if (mobile) {
-      check(mobile.length <= 8192)
-      await db.set(
-        keys.mobileFlow(hash(flow)),
-        nativeRequest(new URLSearchParams(Buffer.from(mobile, 'base64url').toString())),
-        600,
-      )
-    }
-  })
+  if (mobile) check(mobile.length <= 8192)
+  const native = mobile
+    ? nativeRequest(new URLSearchParams(Buffer.from(mobile, 'base64url').toString()))
+    : undefined
+  await db.set(keys.loginFlow(hash(flow)), { started: Date.now(), target, mobile: native }, 600)
   let dest: URL
   try {
     dest = await oauth.authorize(handle, { scope, state: flow })
@@ -83,15 +76,15 @@ export async function callback(ctx: RequestContext, event: H3Event) {
     }
   }
   check(valid && state, 403)
-  const started = (await db.consume(keys.loginStart(hash(state)))) ?? 0
+  const pending = await db.consume(keys.loginFlow(hash(state)))
+  check(pending && Number.isSafeInteger(pending.started), 403)
+  const { started, target, mobile } = pending
   const loginFlow: LoginFlow = { started }
   const result = await authorization.run(loginFlow, () => oauth.callback(url.searchParams))
   // The account isn't known at /login. Don't turn an older, still outstanding
   // OAuth flow into a new browser session after that account has been reset.
   const current = () => currentLogin(db, result.session.did, started)
   await current()
-  const target = await db.consume(keys.returnTo(hash(state)))
-  const mobile = await db.consume(keys.mobileFlow(hash(state)))
   // Keep device revocation available even when the PDS is offline.
   if (target !== '/settings' && target !== '/settings/clients') {
     const flow = mobile ? 'mobile' : target === '/pair' ? 'pair' : 'signin'

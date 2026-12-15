@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import type { Service } from '../src/app/service.ts'
+import { hash } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { oauthClient } from '../src/oauth/client.ts'
 import { collection, ref, scope } from '../src/space/personal.ts'
@@ -63,6 +65,7 @@ export async function installation(
   } as unknown as Service['oauth']
   const app = testApp(db, origin, { oauth })
   await db.set('state:fixture', { appState: 'flow' })
+  await db.set(keys.loginFlow(hash('flow')), { started: Date.now() })
   const response = await app.request('/callback?state=fixture', {
     headers: { cookie: '__Host-flow=flow' },
   })

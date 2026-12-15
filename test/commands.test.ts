@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
-import { hash, random } from '../src/core/crypto.ts'
+import { test, vi } from 'vitest'
+import { hash, random, sessionKeys } from '../src/core/crypto.ts'
+import { hawkAuthorization } from './hawk.ts'
 import { keys } from '../src/core/keys.ts'
 import { androidClient, syncScope } from '../src/firefox/identity.ts'
 import { Store } from '../src/core/store.ts'
@@ -53,6 +54,31 @@ function fixture() {
   }
   return { db, client }
 }
+
+test('a failed desktop mutation rolls back scheme selection but consumes the Hawk nonce', async () => {
+  const db = new Store(':memory:')
+  const app = testApp(db, origin)
+  const path = '/v1/account/device'
+  const credentials = sessionKeys(random())
+  const root = keys.session(hash(credentials.id))
+  const grant = { did, key: credentials.key.toString('hex'), binding: hash('secret') }
+  await db.set(keys.link(did), { did, secret: 'secret' })
+  await db.set(root, grant)
+  const post = (authorization: string, body?: string) =>
+    app.request(path, { method: 'POST', headers: { authorization }, body })
+  const hawk = hawkAuthorization(credentials, 'POST', path, { host: new URL(origin).hostname })
+  try {
+    assert.equal((await post(hawk)).status, 400)
+    assert.deepEqual(await db.get(root), grant)
+    assert.equal((await post(hawk)).status, 401)
+    const tx = vi.spyOn(db, 'transaction')
+    assert.equal((await post('Bearer fxs_' + credentials.id, '{}')).status, 200)
+    assert.equal(tx.mock.calls.length, 1)
+    assert.equal((await db.get(root)).scheme, 'bearer')
+  } finally {
+    await db.close()
+  }
+})
 
 test('Send Tab between desktop and mobile: opaque data, sender, replay and inclusive pagination', async () => {
   const { db, client } = fixture()

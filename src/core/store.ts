@@ -2,18 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { sql, type Logger } from 'kysely'
 import { Postgres, SQLite, type Database } from './persistence.ts'
 import { Vault } from './vault.ts'
-import { keys } from './keys.ts'
 import { now } from './time.ts'
 
 const emptyMetrics = () => ({ operations: 0, failures: 0, total_ms: 0, max_ms: 0 })
-
-export type BatchVersion = {
-  owner: string
-  expires: number
-  revision: string // Space base, shared by many pending versions
-  version: string
-  seal?: string
-}
 
 export class Store {
   private metrics = emptyMetrics()
@@ -66,22 +57,18 @@ export class Store {
     if (this.driver instanceof Postgres) this.driver.checkLock()
     return run(tx.db)
   }
-  async transaction<T>(run: () => Promise<T>): Promise<T> {
+  async transaction<T>(run: () => Promise<T>, key?: string): Promise<T> {
     if (this.current.getStore()) throw new Error('Nested transaction')
-    return this.driver.session(async (db) => {
-      let transaction = db.transaction()
-      if (this.backend === 'postgres') transaction = transaction.setIsolationLevel('read committed')
-      return transaction.execute(async (trx) => {
-        const tx = { db: trx, active: true }
-        try {
-          const result = await this.current.run(tx, run)
-          if (this.driver instanceof Postgres) this.driver.checkLock()
-          return result
-        } finally {
-          tx.active = false
-        }
-      })
-    })
+    return this.driver.transaction(async (db) => {
+      const tx = { db, active: true }
+      try {
+        const result = await this.current.run(tx, run)
+        if (this.driver instanceof Postgres) this.driver.checkLock()
+        return result
+      } finally {
+        tx.active = false
+      }
+    }, key)
   }
   get(k: string) {
     return this.read(k, this.backend === 'postgres' && !!this.current.getStore())
@@ -228,38 +215,14 @@ export class Store {
   }
   // The account lock lives on a different connection. Fence stale plans on
   // the data connection, using FOR UPDATE (SQLite: BEGIN IMMEDIATE).
-  async compareBatch(key: string, expected: BatchVersion, next?: BatchVersion) {
+  compareAndSwap<T>(key: string, expires: number, matches: (current: T) => boolean, next?: T) {
     return this.transaction(async () => {
-      const current: BatchVersion | undefined = await this.read(
-        key,
-        this.backend === 'postgres',
-        expected.expires,
-      )
-      if (
-        !current ||
-        !expected.version ||
-        !key.startsWith(expected.owner) ||
-        current.owner !== expected.owner ||
-        current.version !== expected.version ||
-        current.revision !== expected.revision ||
-        current.expires !== expected.expires ||
-        current.seal !== expected.seal ||
-        current.expires <= now()
-      )
-        return false
-      if (!next) {
-        if (!current.seal) return false
+      const current = await this.read(key, this.backend === 'postgres', expires)
+      if (current === undefined || !matches(current) || expires <= now()) return false
+      if (next === undefined) {
         await this.del(key)
         return true
       }
-      if (
-        next.version === current.version ||
-        next.owner !== current.owner ||
-        next.revision !== current.revision ||
-        next.expires !== current.expires ||
-        (current.seal && current.seal !== next.seal)
-      )
-        return false
       return this.query(async (db) => {
         const change = db.updateTable('kv').set({ v: this.vault.seal(key, JSON.stringify(next)) })
         this.lockSignal()
@@ -272,37 +235,39 @@ export class Store {
       })
     })
   }
-  // Both caps must be tested by the insert itself, including across key rotations.
-  async reserveBatch(key: string, owner: string, value: { expires: number }): Promise<boolean> {
+  async insertBounded(
+    key: string,
+    value: unknown,
+    expires: number,
+    limits: [start: string, end: string, max: number][],
+  ): Promise<boolean> {
     if (this.backend === 'postgres' && !this.current.getStore())
-      return this.transaction(() => this.reserveBatch(key, owner, value))
+      return this.transaction(() => this.insertBounded(key, value, expires, limits))
     return this.query(async (db) => {
       // The INSERT needs a fresh READ COMMITTED snapshot after acquiring the lock.
       if (this.backend === 'postgres') await sql`SELECT pg_advisory_xact_lock(17489, 2)`.execute(db)
       const time = now()
-      const count = (prefix: string) =>
-        db
+      const v = this.vault.seal(key, JSON.stringify(value))
+      let row = db.selectNoFrom(({ val }) => [
+        val(key).as('k'),
+        val(v).as('v'),
+        val(expires).as('expires'),
+      ])
+      for (const [start, end, max] of limits) {
+        const count = db
           .selectFrom('kv')
           .select(db.fn.countAll<number>().as('n'))
-          .where('k', '>=', prefix)
-          .where('k', '<', prefix.slice(0, -1) + ';')
+          .where('k', '>=', start)
+          .where('k', '<', end)
           .where('expires', '>', time)
-      const v = this.vault.seal(key, JSON.stringify(value))
+        row = row.where(count, '<', max)
+      }
       this.lockSignal()
-      if (value.expires <= now()) return false
+      if (expires <= now()) return false
       const result = await db
         .insertInto('kv')
         .columns(['k', 'v', 'expires'])
-        .expression(
-          db
-            .selectNoFrom(({ val }) => [
-              val(key).as('k'),
-              val(v).as('v'),
-              val(value.expires).as('expires'),
-            ])
-            .where(count(owner), '<', 8)
-            .where(count(keys.batchPrefix), '<', 128),
-        )
+        .expression(row)
         .executeTakeFirstOrThrow()
       return result.numInsertedOrUpdatedRows === 1n
     })

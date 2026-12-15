@@ -60,9 +60,9 @@ export async function recordSuccess(
 }
 
 // Never fetch unrelated expiration indexes merely to refresh the dashboard.
-function latestUsage(store: Space, previous?: ReturnType<Space['summary']>['collections']) {
+function latestUsage(store: Space, previous?: Space['summary']['collections']) {
   if (store.summaryScope === 'none') return { collections: previous }
-  const { collections } = store.summary(store.time)
+  const { collections } = store.summary
   if (store.summaryScope === 'full') return { collections }
   if (store.summaryScope === 'single') {
     const updated = { ...previous, ...collections }
