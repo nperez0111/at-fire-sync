@@ -36,6 +36,7 @@ function fixture() {
   const records = new Map<string, any>()
   records.set('generation', { $type: collection, version: 1, digest: link.generation })
   records.set('passkey', { unrelated: true })
+  records.set(key + '-9', { $type: collection, version: 9 })
   records.set(key, {
     $type: collection,
     format: 2,
@@ -51,6 +52,8 @@ function fixture() {
       return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
     if (op === 'getRecord')
       return records.has(String(args.rkey)) ? { value: records.get(String(args.rkey)) } : null
+    if (op === 'listRecords')
+      return { records: [...records.keys()].map((rkey) => ({ rkey, collection, cid: 'test' })) }
     expect(op).toBe('applyWrites')
     const writes = args.writes as { rkey: string; $type: string; value: unknown }[]
     for (const w of writes)
@@ -73,6 +76,8 @@ test('one-off conversion preserves every row and timestamp and resumes a lost co
     return result
   }
   await expect(convert(db, lost, link, 'apply')).rejects.toThrow('lost')
+  expect(await convert(db, call, link, 'check')).toBe('pending-verification')
+  await expect(convert(db, call, link, 'cleanup')).rejects.toThrow()
   expect(await convert(db, call, link, 'apply')).toBe('verified')
   expect(records.get(key).version).toBe(10)
   for (const id of before.keys()) expect(records.has(id)).toBe(true)
@@ -106,7 +111,9 @@ test('rollback preserves the old manifest and refuses to discard subsequent Sync
   await convert(db, call, link, 'apply')
   const target = records.get(key)
   records.set(key, { ...target, version: 11 })
+  records.set(key + '-11', { $type: collection, version: 11 })
   await expect(convert(db, call, link, 'rollback')).rejects.toThrow()
+  records.delete(key + '-11')
   records.set(key, target)
   const lost: Call = async (...args) => {
     const result = await call(...args)
@@ -118,6 +125,24 @@ test('rollback preserves the old manifest and refuses to discard subsequent Sync
   expect(chunks()).toEqual(original)
   expect(records.get(key)).toMatchObject({ format: 2, version: 11, manifest: old.manifest })
   expect(await convert(db, call, link, 'check')).toBe('ready')
+  await db.close()
+})
+
+test('reports staging capacity before writes and recovers after quota denial', async () => {
+  const { db, call, records, key, link } = fixture()
+  let report
+  await convert(db, call, link, 'check', (metrics) => {
+    report = metrics
+  })
+  expect(report).toMatchObject({ records: records.size, writeBatches: 3 })
+  const denied: Call = async (...args) => {
+    if (args[0] === 'applyWrites') throw Error('quota')
+    return call(...args)
+  }
+  await expect(convert(db, denied, link, 'apply')).rejects.toThrow('quota')
+  expect(records.get(key).format).toBe(2)
+  expect(await convert(db, call, link, 'check')).toBe('pending')
+  expect(await convert(db, call, link, 'apply')).toBe('converted')
   await db.close()
 })
 

@@ -6,7 +6,8 @@ import type { Link } from '../src/firefox/link.ts'
 import type { Call } from '../src/space/remote.ts'
 import { collection, ref } from '../src/space/personal.ts'
 import { requireGeneration } from '../src/space/generation.ts'
-import { encode, restore } from '../src/space/manifest.ts'
+import { encode, restore, manifestBytes } from '../src/space/manifest.ts'
+import { planReset } from '../src/space/reset.ts'
 import { readSnapshot } from '../src/space/publish.ts'
 import { restore as legacy } from './format-two.ts'
 
@@ -32,6 +33,7 @@ export async function convert(
   call: Call,
   { did, kid, generation }: Pick<Link, 'did' | 'kid' | 'generation'>,
   mode: 'check' | 'apply' | 'cleanup' | 'rollback',
+  report?: (metrics: Record<string, number>) => void,
 ) {
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
@@ -77,6 +79,7 @@ export async function convert(
     check(!plan && !(await get(key + '-1')), 503)
     return 'empty'
   }
+  check((await get(`${key}-${head.version}`))?.version === head.version, 409)
   if (mode === 'rollback') {
     if (!plan) {
       check(head.format === 2, 409)
@@ -114,6 +117,7 @@ export async function convert(
       check(same(head, plan.target), 409)
       const old = await legacy(plan.source.manifest, plan.source.digest, chunk)
       check(same(old.state, current.state), 503)
+      if (mode === 'check') return 'pending-verification'
       if (mode === 'apply') await db.set(journal, { ...plan, verified: true }, 'permanent')
     }
     if (mode !== 'cleanup') return 'verified'
@@ -134,6 +138,29 @@ export async function convert(
   const { data, added } = encode(old.state, new Map())
   const local = await restore(data, hash(data), async (id) => ({ content: added.get(id) }))
   check(same(old.state, local.state), 503)
+  // Use the same non-mutating inventory as reset. Reserve a guard for the
+  // publication and one for rollback, including during interrupted staging.
+  const { records } = await planReset(call, did)
+  const uploads = plan?.uploads ?? [...added.keys()]
+  const missing = uploads.filter((id) => !records.has(prefix + id))
+  const byDigest = new Map([...added].map(([id, content]) => [id.slice(0, 43), content]))
+  const stagingBytes = missing.reduce((sum, id) => {
+    const content = byDigest.get(id.slice(0, 43))
+    check(content, 503)
+    return sum + Buffer.byteLength(content)
+  }, 0)
+  const headroom = 100_000 - records.size - missing.length - 2
+  report?.({
+    records: records.size,
+    headroom,
+    sourceBytes: old.bytes,
+    stagingBytes,
+    stagedChunks: missing.length,
+    writeBatches: Math.ceil(missing.length / 14) + 1,
+    manifestBytes: data.length,
+    manifestFree: manifestBytes - data.length,
+  })
+  check(headroom >= 0 && records.has(key) && records.has('generation'), 413)
   const resume = !!plan
   if (plan) check(same(head, plan.source) && !plan.verified, 409)
   else {
@@ -147,13 +174,12 @@ export async function convert(
         manifest: data,
         digest: hash(data),
       },
-      uploads: [...added.keys()],
+      uploads,
       retired: [...old.refs.values()],
     }
     if (mode === 'apply') check(await db.claim(journal, plan, 'permanent'), 409)
   }
   if (mode === 'check') return resume ? 'pending' : 'ready'
-  const byDigest = new Map([...added].map(([id, content]) => [id.slice(0, 43), content]))
   const batch = []
   for (const id of plan.uploads) {
     const content = byDigest.get(id.slice(0, 43))
