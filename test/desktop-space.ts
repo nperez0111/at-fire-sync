@@ -55,7 +55,7 @@ export async function installation(origin: string, space = '[]', persist?: (data
     },
   } as unknown as Service['oauth']
   const app = testApp(db, origin, { oauth })
-  db.set('state:fixture', { appState: 'flow' })
+  await db.set('state:fixture', { appState: 'flow' })
   const response = await app.request('/callback?state=fixture', {
     headers: { cookie: '__Host-flow=flow' },
   })

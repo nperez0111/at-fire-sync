@@ -7,12 +7,13 @@ import { type Context } from '../http/context.ts'
 import { type Store } from '../core/store.ts'
 import { keyId, secret } from './identity.ts'
 import type { Link } from './link.ts'
+import { withGrant } from './registry.ts'
 
 function numericId(did: string, kid: string) {
   return Buffer.from(hash(did + ':' + kid), 'base64url').readUInt32BE() || 1
 }
 
-export function issueForDevice(
+export async function issueForDevice(
   { db, origin }: Pick<Context, 'db' | 'origin'>,
   link: Link,
   grant: string,
@@ -24,7 +25,15 @@ export function issueForDevice(
   const id = Buffer.from(JSON.stringify([did, kid, now() + duration, random()])).toString(
     'base64url',
   )
-  db.set(keys.hawkGrant(hash(id)), grant, duration)
+  await withGrant(
+    db,
+    grant,
+    async (root) => {
+      check(root.binding === hash(secret), 401)
+      await db.set(keys.hawkGrant(hash(id)), grant, duration)
+    },
+    did,
+  )
   return {
     uid,
     id,
@@ -54,12 +63,12 @@ function parseClaims(id: string, uid: string) {
   return { did, kid }
 }
 
-export function credential(db: Store, origin: string, uid: string, id: string) {
+export async function credential(db: Store, origin: string, uid: string, id: string) {
   const { did, kid } = parseClaims(id, uid)
-  const link = db.get(keys.link(did))
+  const link = await db.get(keys.link(did))
   check(link?.origin === origin && link.kid === kid && v.is(secret, link.secret), 401)
-  const key = db.get(keys.hawkGrant(hash(id)))
-  const grant = key && db.get(key)
+  const key = await db.get(keys.hawkGrant(hash(id)))
+  const grant = key && (await db.get(key))
   check(grant?.did === did && grant.binding === hash(link.secret), 401)
   check(typeof link.generation === 'string', 401)
   return {

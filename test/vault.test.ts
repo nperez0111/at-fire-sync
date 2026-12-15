@@ -32,29 +32,28 @@ test('only accepts cleartext when unconfigured, and rejects encrypted rows witho
   assert.throws(() => disabled.open('a', stored), /DB_ENCRYPTION_KEY/)
 })
 
-test('encrypted reservations and range deletion roll back together across restart', () => {
+test('encrypted reservations and range deletion roll back together across restart', async () => {
   const file = join(dir, 'store.sqlite')
   const db = new Store(file)
   const owner = 'batch:alice:'
   const pending = { expires: now() + 600, updates: { tabs: 'private' } }
-  assert.ok(db.reserveBatch(owner + 'first', owner, pending))
-  assert.throws(
-    () =>
-      db.transaction(() => {
-        db.deleteRange(owner, owner + '~')
-        assert.ok(db.reserveBatch(owner + 'second', owner, pending))
-        throw new Error('interrupted')
-      }),
+  assert.ok(await db.reserveBatch(owner + 'first', owner, pending))
+  await assert.rejects(
+    db.transaction(async () => {
+      await db.deleteRange(owner, owner + '~')
+      assert.ok(await db.reserveBatch(owner + 'second', owner, pending))
+      throw new Error('interrupted')
+    }),
     /interrupted/,
   )
-  db.db.close()
+  await db.close()
   const reopened = new Store(file)
   try {
-    assert.deepEqual(reopened.get(owner + 'first'), pending)
-    assert.deepEqual(reopened.page(owner, owner + '~', 1), { values: [pending], last: true })
-    assert.equal(reopened.get(owner + 'second'), undefined)
+    assert.deepEqual(await reopened.get(owner + 'first'), pending)
+    assert.deepEqual(await reopened.page(owner, owner + '~', 1), { values: [pending], last: true })
+    assert.equal(await reopened.get(owner + 'second'), undefined)
   } finally {
-    reopened.db.close()
+    await reopened.close()
   }
 })
 

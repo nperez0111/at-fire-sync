@@ -1,0 +1,187 @@
+// Run via scripts/test-cluster.sh. Both processes mount the real routes, with only
+// the external Space replaced by a shared fixture.
+import assert from 'node:assert/strict'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { revokeAccount } from '../src/account/revoke.ts'
+import { accountTransaction } from '../src/account/transaction.ts'
+import { mac, random } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
+import { Store } from '../src/core/store.ts'
+import { now } from '../src/core/time.ts'
+import { testApp, testDevice } from './app.ts'
+import { marker } from './generation.ts'
+
+const origin = 'https://storage.example.org'
+const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+const kid = '1700000000000-abcdefghijklmnopqrstuv'
+const url = process.env.DATABASE_URL
+assert.equal(url, 'postgres://postgres@127.0.0.1:5432/cluster_test')
+const db = new Store(url)
+assert.equal(db.backend, 'postgres')
+const app = testApp(db, origin, {
+  getRemote: async (_, account) => {
+    assert.equal(account, did)
+    return async (op, args) => {
+      if (op === 'getSpace')
+        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
+      if (op === 'getRecord') {
+        if (args.rkey === 'generation') return marker(did, kid)
+        return (await db.get('fixture:' + args.rkey)) ?? null
+      }
+      assert.equal(op, 'applyWrites')
+      for (const { rkey, value } of args.writes as { rkey: string; value?: object }[]) {
+        if (value) await db.set('fixture:' + rkey, { value })
+        else await db.del('fixture:' + rkey)
+      }
+    }
+  },
+})
+
+type Request = { path: string; method: string; authorization: string; body?: string }
+async function handle(request: Request | 'init' | 'consume' | 'increment' | 'reserve') {
+  if (request === 'init') {
+    await db.init()
+    return { status: 200, body: process.pid }
+  }
+  if (request === 'consume') return { status: 200, body: (await db.consume('ticket')) ?? null }
+  if (request === 'reserve') {
+    const owner = keys.batch('quota', '')
+    const reserved = await db.reserveBatch(owner + random(), owner, { expires: now() + 60 })
+    return { status: 200, body: reserved }
+  }
+  if (request === 'increment') {
+    for (let i = 0; i < 10; i++) {
+      await db.locked('counter', async () => {
+        await db.set('counter', (await db.get('counter')) + 1)
+      })
+    }
+    return { status: 200, body: null }
+  }
+  const { path, method, authorization, body } = request
+  const response = await app.request(path, { method, headers: { authorization }, body })
+  return { status: response.status, body: await response.text() }
+}
+
+async function concurrentResets() {
+  const owners = ['did:plc:first', 'did:plc:second']
+  for (const owner of owners) {
+    await db.set(keys.browser(owner), owner)
+    await db.set(keys.session(owner), { did: owner })
+  }
+  // Both transactions must already own their rows when the scans begin.
+  // Locking the other account's browser or grant would deadlock PostgreSQL.
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let waiting = 0
+  await Promise.all(
+    owners.map((owner) =>
+      accountTransaction(db, owner, async () => {
+        assert.equal(await db.get(keys.browser(owner)), owner)
+        assert.equal((await db.get(keys.session(owner))).did, owner)
+        if (++waiting === owners.length) release()
+        await ready
+        await revokeAccount(db, owner, 'reset')
+      }),
+    ),
+  )
+  for (const owner of owners) {
+    assert.equal(await db.get(keys.browser(owner)), undefined)
+    assert.equal(await db.get(keys.session(owner)), undefined)
+  }
+}
+
+async function run() {
+  const worker = fork(new URL(import.meta.url))
+  // One outstanding request per process; race the two workers, never two IPC replies.
+  async function peer(request: Parameters<typeof handle>[0]): ReturnType<typeof handle> {
+    const reply = once(worker, 'message', { signal: AbortSignal.timeout(15000) })
+    worker.send(request)
+    return (await reply)[0]
+  }
+  try {
+    await once(worker, 'message', { signal: AbortSignal.timeout(15000) })
+    const [remote] = await Promise.all([peer('init'), db.init()])
+    assert.equal(remote.body, worker.pid)
+    await db.set('counter', 0)
+    await Promise.all([peer('increment'), handle('increment')])
+    assert.equal(await db.get('counter'), 20)
+    await db.set('ticket', 'expired', -1)
+    assert.equal(await db.claim('ticket', 'live', 60), true)
+    const replies = await Promise.all([peer('consume'), handle('consume')])
+    assert.deepEqual(replies.map((r) => r.body).sort(), ['live', null])
+    assert.equal(await db.get('ticket'), undefined)
+    // Exercise the reservation itself without the route's per-account lock.
+    for (let i = 0; i < 7; i++) assert.equal((await handle('reserve')).body, true)
+    const lastSlot = await Promise.all([peer('reserve'), handle('reserve')])
+    assert.deepEqual(lastSlot.map((r) => r.body).sort(), [false, true])
+
+    const issue = await testDevice(db, origin, did, kid)
+    const token = await issue()
+    function signed(query = '', records?: string[]) {
+      const method = records ? 'POST' : 'GET'
+      const path = `/1.5/${token.uid}/storage/tabs${query}`
+      const ts = now()
+      const nonce = random()
+      const signature = mac(
+        token.key,
+        `hawk.1.header\n${ts}\n${nonce}\n${method}\n${path}\nstorage.example.org\n443\n\n\n`,
+      )
+      const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+      const body = records && JSON.stringify(records.map((id) => ({ id, payload: id })))
+      return { path, method, authorization, body }
+    }
+
+    const first = signed()
+    assert.equal((await peer(first)).status, 200)
+    assert.equal((await handle(first)).status, 401)
+    const race = signed()
+    const responses = await Promise.all([peer(race), handle(race)])
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 401])
+
+    const start = await handle(signed('?batch=true', ['a']))
+    assert.equal(start.status, 202)
+    const query = '?batch=' + JSON.parse(start.body).batch
+    assert.equal((await peer(signed(query, ['b']))).status, 202)
+    assert.deepEqual(JSON.parse((await handle(signed())).body), [])
+    assert.equal((await handle(signed(query + '&commit=true', ['c']))).status, 200)
+    assert.deepEqual(JSON.parse((await peer(signed())).body).sort(), ['a', 'b', 'c'])
+    assert.equal((await peer(signed(query + '&commit=true', []))).status, 400)
+
+    // A revocation is invisible to the peer until commit, and rollback restores
+    // both writes even when the transaction spans an asynchronous request.
+    const link = keys.link(did)
+    await assert.rejects(
+      db.transaction(async () => {
+        await db.del(link)
+        assert.equal(await db.get(link), undefined)
+        assert.equal((await peer(signed())).status, 200)
+        await db.set('rollback', true)
+        throw new Error('abort revocation')
+      }),
+      /abort revocation/,
+    )
+    assert.equal(await db.get('rollback'), undefined)
+    assert.equal((await handle(signed())).status, 200)
+    await db.transaction(async () => {
+      await db.del(link)
+    })
+    assert.equal((await peer(signed())).status, 401)
+    await concurrentResets()
+    console.log('PostgreSQL cluster: locking, consume, replay, batch and revocation passed')
+  } finally {
+    worker.kill()
+    await db.close()
+  }
+}
+
+if (process.send) {
+  process.on('message', async (request: Parameters<typeof handle>[0]) => {
+    process.send!(await handle(request))
+  })
+  process.send('ready')
+} else {
+  await run()
+}

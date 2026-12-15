@@ -1,9 +1,11 @@
 # AT Fire Sync
 
-One process serves the website, AT OAuth callback, Firefox account endpoints,
+Each replica serves the website, AT OAuth callback, Firefox account endpoints,
 token server and SyncStorage. Nitro routes are the public interface; Hono JSX
-renders the website. One origin and one SQLite store are shared. Account locks,
-rate limits and outstanding restore checks are process-local.
+renders the website. Use one process with SQLite or several identical processes
+with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
+encryption key and Space type. Admission limits and verified content caches are
+per process; authorization and account serialization must work on every replica.
 
 ## Where changes belong
 
@@ -27,8 +29,10 @@ rate limits and outstanding restore checks are process-local.
   updates are best effort and must never fail a confirmed write.
 - `space/` owns remote transport, personal policy, generation, passkey envelopes,
   snapshot validation, publication and reset inventory. It has no HTTP request,
-  Firefox credential or UI dependencies. `core/store.ts` owns local SQLite
-  queries and encrypted row access.
+  Firefox credential or UI dependencies. `core/store.ts` provides encrypted
+  row access, transactions and locks for both databases. Kysely builds typed
+  queries against one `kv` schema. `core/persistence.ts` owns SQLite statement
+  binding and file serialization, PostgreSQL pools and session advisory locks.
 
 ## Trust boundaries
 
@@ -48,12 +52,18 @@ must never log credentials, recovery material, or Sync payloads.
 
 Local keys are part of the backup format: the vault authenticates the exact key
 as associated data. Device indexes support discovery, not authorization. Reset
-must also invalidate unindexed grants. Keep synchronous SQLite transactions
-separate from remote work.
+must also invalidate unindexed grants. Await all database operations and keep
+transactions separate from remote work. A session lock can span a Space request;
+a transaction should only cover local state transitions.
 
 The personal Space is authoritative for the generation and snapshot. Only
 connection may initialize an empty generation. A missing head with a first
-revision guard is corruption. Stage immutable chunks before publishing the head
+revision guard is corruption. The public lexicon accepts positive format numbers
+so publishing a new version does not invalidate records in existing Spaces.
+The application only reads format 3; it never treats a different version as
+an empty Space. The format 3 head indexes immutable pages by
+collection and modification time. Metadata requests use the head alone after
+checking the policy and generation. Stage new content before publishing the head
 and revision guard atomically; reconcile uncertain writes before cleanup.
 
 Take the link lock before the Sync lock when both are needed. Reset verifies

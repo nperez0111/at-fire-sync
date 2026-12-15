@@ -12,10 +12,10 @@ test('production logs expose SQL timings without leaking keys or values', () => 
       import { Store } from './src/core/store.ts'
       import { maintain } from './src/core/maintenance.ts'
       const store = new Store(':memory:')
-      store.set('private-key', 'private-value')
-      maintain(store, ':memory:')
+      await store.set('private-key', 'private-value')
+      await maintain(store, ':memory:')
       store.db.exec('DROP TABLE kv')
-      maintain(store, ':memory:')
+      await maintain(store, ':memory:')
       `,
     ],
     { encoding: 'utf8', env: { NODE_ENV: 'production' } },

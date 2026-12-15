@@ -37,9 +37,6 @@ export function output({ expires: _expires, ...item }: Item) {
   const json = JSON as JSON & { rawJSON(value: string): unknown }
   return { ...item, modified: json.rawJSON(item.modified.toFixed(2)) }
 }
-export function size(items: Update[]) {
-  return items.reduce((n, i) => n + Buffer.byteLength(i.payload ?? ''), 0)
-}
 export function index(id: string) {
   return ':' + id
 }

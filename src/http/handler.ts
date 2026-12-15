@@ -54,7 +54,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
         else if (sessionPolicy === 'background')
           background = checkBrowser(config, sid, url.pathname).catch(() => {})
       }
-      const did = sid ? db.get(keys.browser(browser)) : undefined
+      const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
       const res = new ProtocolReply()
       const body = await readBody(req, storage)

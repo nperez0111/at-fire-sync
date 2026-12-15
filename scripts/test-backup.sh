@@ -31,10 +31,10 @@ import { keys } from './src/core/keys.ts'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
 const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
-store.set(keys.oauthSigningKey, {
+await store.set(keys.oauthSigningKey, {
   ...privateKey.export({ format: 'jwk' }), kid: 'sync-1', key_ops: ['sign'], alg: 'ES256',
 }, 'permanent')
-store.set('fixture', { value: 'restored' })
+await store.set('fixture', { value: 'restored' })
 store.db.close()
 JS
 "${helper[@]}" -i -v "${source_project}_sync:/data" node:26-alpine \
@@ -55,7 +55,7 @@ import { Store } from './src/core/store.ts'
 const dir = process.argv[2]
 const store = new Store(`${dir}/service.sqlite`)
 store.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0')
-store.set('wal-only', { value: 'committed' })
+await store.set('wal-only', { value: 'committed' })
 for (const suffix of ['', '-wal', '-shm']) {
   copyFileSync(`${dir}/service.sqlite${suffix}`, `${dir}/crash/service.sqlite${suffix}`)
 }
@@ -86,7 +86,7 @@ age -d -i "$AGE_IDENTITY" "$archive" | tar xf - -C "$tmp/cold"
 node --input-type=module - "$tmp/cold/service.sqlite" <<'JS'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
-if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing cold WAL commit')
+if ((await store.get('wal-only'))?.value !== 'committed') throw new Error('Missing cold WAL commit')
 store.db.close()
 JS
 
@@ -128,7 +128,7 @@ node --input-type=module - "$tmp/bad/service.sqlite" <<'JS'
 import { keys } from './src/core/keys.ts'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
-store.del(keys.oauthSigningKey)
+await store.del(keys.oauthSigningKey)
 store.db.close()
 JS
 tar cf - -C "$tmp/bad" service.sqlite | age -r "$AGE_RECIPIENT" > "$tmp/bad.age"
@@ -149,8 +149,8 @@ reject "${tool[@]}" restore "$archive"
 node --input-type=module - "$tmp/service.sqlite" <<'JS'
 import { Store } from './src/core/store.ts'
 const store = new Store(process.argv[2])
-if (store.get('wal-only')?.value !== 'committed') throw new Error('Missing WAL commit')
-if (store.get('fixture')) throw new Error('Missing live WAL deletion')
+if ((await store.get('wal-only'))?.value !== 'committed') throw new Error('Missing WAL commit')
+if (await store.get('fixture')) throw new Error('Missing live WAL deletion')
 store.db.close()
 JS
 echo 'Isolated recovery passed'

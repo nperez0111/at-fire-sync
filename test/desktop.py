@@ -250,7 +250,7 @@ def run_profile(recovery=None, space=None):
                 m.find_element("id","unlock-passkey").click()
             for _ in range(100):
                 message=m.execute_script("return document.querySelector('output').textContent")
-                if message:break
+                if message.startswith("Firefox accepted"):break
                 time.sleep(.25)
             assert message.startswith("Firefox accepted"),message
             print(message)

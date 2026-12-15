@@ -5,12 +5,12 @@ import { keys } from './keys.ts'
 import type { Store } from './store.ts'
 import { now } from './time.ts'
 import { check } from './validation.ts'
-export function hawk(
+export async function hawk(
   req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>,
   origin: string,
   body: string,
   db: Store,
-  lookup: (id: string) => string | Buffer,
+  lookup: (id: string) => Promise<string | Buffer>,
   requireHash = false,
 ) {
   const header = req.headers.authorization ?? ''
@@ -23,7 +23,7 @@ export function hawk(
   }
   const { id, ts, nonce, mac: signature, hash: payload = '', ext = '' } = fields
   check(id && nonce && signature && /^\d+$/.test(ts) && Math.abs(+ts - now()) < 300, 401)
-  const key = lookup(id)
+  const key = await lookup(id)
   const url = new URL(origin)
   const text = [
     'hawk.1.header',
@@ -49,7 +49,6 @@ export function hawk(
     )
   }
   const replay = keys.nonce(hash(JSON.stringify([id, ts, nonce])))
-  check(!db.get(replay), 401)
-  db.set(replay, true, 610)
+  check(await db.claim(replay, true, 610), 401)
   return id
 }

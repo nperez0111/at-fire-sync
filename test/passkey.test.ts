@@ -22,7 +22,7 @@ const rename = { did, kid, proof, id: envelope.id, name: 'Office' }
 async function fixture() {
   const db = new Store(':memory:')
   const records = new Map<string, any>()
-  const provider = { exists: true, onRead: () => {} }
+  const provider = { exists: true, onRead: async () => {} }
   const call: Call = async (op, args: any) => {
     expect(args.space).toBe(ref(did))
     expect(JSON.stringify(args)).not.toContain(proof)
@@ -51,12 +51,12 @@ async function fixture() {
     if (op === 'listRecords')
       return { records: [...records.keys()].map((rkey) => ({ rkey, collection, cid: hash(rkey) })) }
     expect(op).toBe('getRecord')
-    provider.onRead()
+    await provider.onRead()
     return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
   }
   await verifyGeneration(call, did, kid, proof, 'initialize')
-  createLink(db, did, origin, kid, proof)
-  const cookie = browserCookie(db, did)
+  await createLink(db, did, origin, kid, proof)
+  const cookie = await browserCookie(db, did)
   function client(site: string) {
     const app = testApp(db, site, { getRemote: async () => call })
     return (action: string, body: unknown = {}, headers = {}) =>
@@ -82,7 +82,7 @@ test('stale account pages cannot start flows, unlock keys or access passkeys', a
       return call
     },
   })
-  const cookie = browserCookie(db, did)
+  const cookie = await browserCookie(db, did)
   async function rendered(path: string) {
     const page = await (await app.request(path, { headers: { cookie } })).text()
     expect(page).not.toContain(hash('fixture'))
@@ -119,28 +119,28 @@ test('stale account pages cannot start flows, unlock keys or access passkeys', a
     expect((await post(path, body, cookie)).status, path).toBe(403)
   }
   const other = 'did:plc:other'
-  createLink(db, other, origin, kid, proof)
+  await createLink(db, other, origin, kid, proof)
   // Even identical recovery keys must not allow a tab to follow the cookie.
   for (const [account, sid] of [
     [did, 'new-session'],
     [other, 'fixture'],
   ]) {
-    const changed = browserCookie(db, account, sid)
-    db.set(keys.unlock(hash(sid)), 'unlocked', 900)
+    const changed = await browserCookie(db, account, sid)
+    await db.set(keys.unlock(hash(sid)), 'unlocked', 900)
     for (const [path, body, binding] of actions) {
       expect((await post(path, body, changed, binding)).status, path).toBe(403)
     }
-    expect(db.get(keys.unlock(hash(sid)))).toBe('unlocked')
+    expect(await db.get(keys.unlock(hash(sid)))).toBe('unlocked')
   }
   expect(remoteCalls).toBe(0)
-  expect(db.liveKeys([keys.login.kind, keys.qr.kind])).toEqual([])
+  expect(await db.liveKeys([keys.login.kind, keys.qr.kind])).toEqual([])
 })
 
 test('first login creates only the generation, without enrolling a passkey', async () => {
   const { db, records, call } = await fixture()
-  db.del(keys.link(did))
+  await db.del(keys.link(did))
   records.clear()
-  const cookie = browserCookie(db, did)
+  const cookie = await browserCookie(db, did)
   const writes: unknown[] = []
   const remote: Call = async (op, args, missing) => {
     if (op === 'applyWrites') writes.push(args.writes)
@@ -174,7 +174,7 @@ test('named passkeys are independently managed, origin-bound and erased with the
   expect((await post('rename', { ...rename, name: 'phone' })).status).toBe(409)
   expect((await post('rename', rename)).status).toBe(200)
   expect(records.size).toBe(2)
-  db.del(keys.link(did))
+  await db.del(keys.link(did))
   expect(await (await post('load')).json()).toEqual({
     did,
     entries: [
@@ -184,7 +184,7 @@ test('named passkeys are independently managed, origin-bound and erased with the
   })
   const another = client('https://other.example.org')
   expect(await (await another('load')).json()).toEqual({ did, entries: [] })
-  createLink(db, did, origin, kid, proof)
+  await createLink(db, did, origin, kid, proof)
   expect((await post('remove', { ...remove, id: bytes(2) })).status).toBe(409)
   const last = { ...remove, id: other.envelope.id }
   const results = await Promise.all([post('remove', remove), post('remove', last)])
@@ -221,9 +221,9 @@ test('every action requires a current same-origin browser and respects the reset
   for (const [action, body] of Object.entries({ load: {}, save, rename, remove })) {
     expect((await post(action, body, { cookie: '' })).status).toBe(403)
     expect((await post(action, body, { origin: 'https://other.example.org' })).status).toBe(403)
-    db.set(keys.resetPending(did), true)
+    await db.set(keys.resetPending(did), true)
     expect((await post(action, body)).status).toBe(409)
-    db.del(keys.resetPending(did))
+    await db.del(keys.resetPending(did))
   }
 })
 
@@ -233,9 +233,9 @@ test('writes need matching local and remote proof and cannot bootstrap a generat
     if (action === 'remove') expect((await post('save', save)).status).toBe(200)
     expect((await post(action, { ...body, did: 'did:plc:other' })).status).toBe(403)
     expect((await post(action, { ...body, proof: hash('wrong') })).status).toBe(409)
-    db.del(keys.link(did))
+    await db.del(keys.link(did))
     expect((await post(action, body)).status).toBe(409)
-    createLink(db, did, origin, kid, proof)
+    await createLink(db, did, origin, kid, proof)
     const generation = records.get('generation')
     records.set('generation', { ...generation, digest: hash('other') })
     expect((await post(action, body)).status).toBe(409)
@@ -254,7 +254,7 @@ test('logout during remote reads fences writes and disclosure', async () => {
   provider.onRead = () => db.del(keys.browser(hash('fixture')))
   expect((await post('save', save)).status).toBe(403)
   expect(records.size).toBe(1)
-  browserCookie(db, did)
+  await browserCookie(db, did)
   expect((await post('load')).status).toBe(403)
 })
 

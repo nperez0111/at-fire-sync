@@ -1,8 +1,8 @@
+import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import type { H3Event } from 'nitro'
 import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
-import { locked } from '../core/lock.ts'
 import type { RequestContext } from '../http/context.ts'
 import { render, renderPage } from '../http/render.ts'
 import { accountIntro } from '../ui/site.tsx'
@@ -20,9 +20,9 @@ type Action = 'reset' | 'delete'
 const startKeys = { reset: keys.resetStart, delete: keys.deleteStart }
 const paths = { reset: '/reset', delete: '/settings/delete' } as const
 
-function account({ did, db, browser, origin }: RequestContext) {
-  check(did && browser && db.get(keys.browser(browser)) === did, 403)
-  const link = db.get(keys.link(did))
+async function account({ did, db, browser, origin }: RequestContext) {
+  check(did && browser && (await db.get(keys.browser(browser))) === did, 403)
+  const link = await db.get(keys.link(did))
   check(!link || (link.did === did && link.origin === origin), 403)
   return { did, browser, binding: link ? hash(link.secret) : null }
 }
@@ -39,37 +39,43 @@ function form(ctx: RequestContext, expected?: string) {
   return data
 }
 
-function show(ctx: RequestContext, action: Action) {
+async function show(ctx: RequestContext, action: Action) {
   if (!ctx.did) return renderPage(ctx, paths[action], accountIntro(paths[action]))
-  const { did, browser, binding } = account(ctx)
-  const ticket = ctx.db.get(keys.resetAuth(browser))
-  const auth =
-    ticket?.action === action && ticket.did === did && ticket.binding === binding
-      ? ticket
-      : undefined
-  const csrf = auth?.csrf ?? random()
-  if (!auth) ctx.db.set(startKeys[action](browser), csrf, 600)
-  const pending = !!ctx.db.get(keys.resetPending(did))
-  return renderPage(
-    ctx,
-    paths[action],
-    action === 'delete'
-      ? deletePage(did, csrf, pending, auth?.erase)
-      : resetPage(did, csrf, !!auth, pending),
-  )
+  return accountTransaction(ctx.db, ctx.did, async () => {
+    const { did, browser, binding } = await account(ctx)
+    const ticket = await ctx.db.get(keys.resetAuth(browser))
+    const auth =
+      ticket?.action === action && ticket.did === did && ticket.binding === binding
+        ? ticket
+        : undefined
+    const csrf = auth?.csrf ?? random()
+    if (!auth) await ctx.db.set(startKeys[action](browser), csrf, 600)
+    const pending = !!(await ctx.db.get(keys.resetPending(did)))
+    return renderPage(
+      ctx,
+      paths[action],
+      action === 'delete'
+        ? deletePage(did, csrf, pending, auth?.erase)
+        : resetPage(did, csrf, !!auth, pending),
+    )
+  })
 }
 
 async function start(ctx: RequestContext, event: H3Event, action: Action) {
-  const owner = account(ctx)
-  const key = startKeys[action](owner.browser)
-  const data = form(ctx, ctx.db.get(key))
-  const option = data.getAll('space')
-  check(!option.length || (action === 'delete' && option.length === 1 && option[0] === 'erase'))
-  const erase = action === 'reset' || option.length === 1
-  check(erase || !ctx.db.get(keys.resetPending(owner.did)), 409)
-  ctx.db.del(key)
-  const state = (action === 'delete' ? 'reset-delete-' : 'reset-') + random()
-  ctx.db.set(keys.resetFlow(hash(state)), { ...owner, action, erase }, 600)
+  check(ctx.did, 403)
+  const { owner, state } = await accountTransaction(ctx.db, ctx.did, async () => {
+    const owner = await account(ctx)
+    const key = startKeys[action](owner.browser)
+    const data = form(ctx, await ctx.db.get(key))
+    const option = data.getAll('space')
+    check(!option.length || (action === 'delete' && option.length === 1 && option[0] === 'erase'))
+    const erase = action === 'reset' || option.length === 1
+    check(erase || !(await ctx.db.get(keys.resetPending(owner.did))), 409)
+    await ctx.db.del(key)
+    const state = (action === 'delete' ? 'reset-delete-' : 'reset-') + random()
+    await ctx.db.set(keys.resetFlow(hash(state)), { ...owner, action, erase }, 600)
+    return { owner, state }
+  })
   const url = await ctx.oauth.authorize(owner.did, { scope: ctx.scope, state, prompt: 'login' })
   return redirectWithCookie(event, '__Host-flow', state, url.href)
 }
@@ -95,21 +101,31 @@ function retry(action: Action, { error, changed }: { error?: unknown; changed?: 
 
 export async function resetCallback(ctx: RequestContext, event: H3Event, state: string) {
   const { db, oauth } = ctx
-  const { did, browser, binding } = account(ctx)
-  const key = keys.resetFlow(hash(state))
-  const flow = db.get(key)
-  check(flow?.did === did && flow.browser === browser && flow.binding === binding, 403)
-  const { action, erase }: { action: Action; erase: boolean } = flow
-  check(
-    (action === 'reset' && erase === true) || (action === 'delete' && typeof erase === 'boolean'),
-    403,
+  check(ctx.did, 403)
+  const { did, browser, binding, action, erase } = await accountTransaction(
+    db,
+    ctx.did,
+    async () => {
+      const { did, browser, binding } = await account(ctx)
+      const key = keys.resetFlow(hash(state))
+      const flow = await db.get(key)
+      check(flow?.did === did && flow.browser === browser && flow.binding === binding, 403)
+      const { action, erase }: { action: Action; erase: boolean } = flow
+      check(
+        (action === 'reset' && erase === true) ||
+          (action === 'delete' && typeof erase === 'boolean'),
+        403,
+      )
+      await db.del(key)
+      return { did, browser, binding, action, erase }
+    },
   )
-  db.del(key)
   let result
   try {
     result = await authorization.run({ did, browser }, () => oauth.callback(ctx.url.searchParams))
   } catch (error) {
-    if (db.get(keys.browser(browser)) !== did) throw new ResetFailure(action, error, 'expired')
+    if ((await db.get(keys.browser(browser))) !== did)
+      throw new ResetFailure(action, error, 'expired')
     if (ctx.url.searchParams.get('error') === 'access_denied')
       throw new ResetFailure(action, error, 'denied')
     // The SDK may wrap a grant-store rejection. Keep the outer HTTP status.
@@ -118,49 +134,61 @@ export async function resetCallback(ctx: RequestContext, event: H3Event, state: 
     throw new ResetFailure(action, error, mismatch ? 'account' : 'provider')
   }
   if (result.session.did !== did) throw new ResetFailure(action, new Failure(403), 'account')
-  let plan
+  let expectedRevision: string | undefined
   if (erase) {
     try {
       await requireSpaceGrant(result.session)
-      plan = await planReset(await ctx.getRemote(oauth, did), did)
+      const plan = await planReset(await ctx.getRemote(oauth, did), did)
+      expectedRevision = revision(plan.records)
     } catch (error) {
       return retry(action, { error })
     }
   }
-  check(account(ctx).binding === binding, 409)
-  const mobile = db.get(keys.mobileBrowser(browser))
-  clearBrowser(db, browser)
-  const fresh = session(ctx, event, did, mobile, paths[action])
-  db.set(
-    keys.resetAuth(fresh.browser),
-    { did, binding, csrf: random(), action, erase, revision: plan && revision(plan.records) },
-    300,
-  )
-  return fresh.response
+  return accountTransaction(db, did, async () => {
+    check((await account(ctx)).binding === binding, 409)
+    const mobile = await db.get(keys.mobileBrowser(browser))
+    await clearBrowser(db, browser)
+    const fresh = await session(ctx, event, did, mobile, paths[action])
+    await db.set(
+      keys.resetAuth(fresh.browser),
+      { did, binding, csrf: random(), action, erase, revision: expectedRevision },
+      300,
+    )
+    return fresh.response
+  })
 }
 
-function confirm(ctx: RequestContext, event: H3Event, action: Action) {
+async function confirm(ctx: RequestContext, event: H3Event, action: Action) {
   const { db, oauth } = ctx
-  const { did, browser, binding } = account(ctx)
+  const { did, browser, binding } = await account(ctx)
   const key = keys.resetAuth(browser)
-  const ticket = db.get(key)
+  const ticket = await db.get(key)
   const data = form(ctx, ticket?.csrf)
   check(ticket.action === action && ticket.did === did && ticket.binding === binding, 403)
   if (action === 'delete' && data.has('cancel')) {
-    db.del(key)
+    await db.del(key)
     return new Response(null, { status: 303, headers: { location: '/settings' } })
   }
   check(!data.has('space'))
   check(data.getAll('confirm').length === 1 && data.get('confirm') === 'DELETE')
-  return locked(keys.link(did), () =>
-    locked('sync:' + did, async () => {
-      check(account(ctx).binding === binding && db.get(key)?.csrf === ticket.csrf, 403)
-      db.del(key)
-      if (!ticket.erase) {
-        check(action === 'delete' && ticket.erase === false && !db.get(keys.resetPending(did)), 409)
-        revokeAccount(db, did, 'delete')
-        return deleted(false)
-      }
+  return db.locked(keys.link(did), () =>
+    db.locked('sync:' + did, async () => {
+      await accountTransaction(db, did, async () => {
+        check(
+          (await account(ctx)).binding === binding && (await db.consume(key))?.csrf === ticket.csrf,
+          403,
+        )
+        if (!ticket.erase) {
+          check(
+            action === 'delete' &&
+              ticket.erase === false &&
+              !(await db.get(keys.resetPending(did))),
+            409,
+          )
+          await revokeAccount(db, did, 'delete')
+        }
+      })
+      if (!ticket.erase) return deleted(false)
       let plan
       try {
         plan = await planReset(await ctx.getRemote(oauth, did), did)
@@ -168,20 +196,29 @@ function confirm(ctx: RequestContext, event: H3Event, action: Action) {
         return retry(action, { error })
       }
       if (revision(plan.records) !== ticket.revision) return retry(action, { changed: true })
-      check(account(ctx).binding === binding, 403)
-      const mobile = db.get(keys.mobileBrowser(browser))
-      // Persist the fence before the first potentially ambiguous remote mutation.
-      revokeAccount(db, did, 'pending')
+      // Commit the fence before the first potentially ambiguous remote mutation.
+      const mobile = await accountTransaction(db, did, async () => {
+        check((await account(ctx)).binding === binding, 403)
+        const mobile = await db.get(keys.mobileBrowser(browser))
+        await revokeAccount(db, did, 'pending')
+        return mobile
+      })
       try {
         await plan.erase()
-        revokeAccount(db, did, action)
       } catch {
-        return session(ctx, event, did, mobile, paths[action]).response
+        return accountTransaction(
+          db,
+          did,
+          async () => (await session(ctx, event, did, mobile, paths[action])).response,
+        )
       }
-      if (action === 'delete') return deleted(true)
-      const fresh = session(ctx, event, did, mobile, '/connect')
-      db.set(keys.resetComplete(fresh.browser), true, 600)
-      return fresh.response
+      return accountTransaction(db, did, async () => {
+        await revokeAccount(db, did, action)
+        if (action === 'delete') return deleted(true)
+        const fresh = await session(ctx, event, did, mobile, '/connect')
+        await db.set(keys.resetComplete(fresh.browser), true, 600)
+        return fresh.response
+      })
     }),
   )
 }

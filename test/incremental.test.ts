@@ -1,5 +1,6 @@
 import { marker } from './generation.ts'
 import assert from 'node:assert/strict'
+import { deflateRawSync } from 'node:zlib'
 import { test } from 'vitest'
 import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
@@ -23,8 +24,8 @@ function fixture() {
       return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
     }
     assert.equal(op, 'applyWrites')
-    assert.ok(Buffer.byteLength(JSON.stringify(args)) < 1000000)
-    assert.ok(args.writes.length <= 100)
+    assert.ok(Buffer.byteLength(JSON.stringify(args)) <= 1_000_000)
+    assert.ok(args.writes.length <= 200)
     for (const w of args.writes)
       if (w.$type.endsWith('#create') === records.has(w.rkey)) throw new Failure(503)
     writes.push(...args.writes)
@@ -84,29 +85,55 @@ test('large profiles: warm reads fetch only the marker and head; edits reuse imm
 
 test('unsupported heads fail before fetching chunks or writing', async () => {
   const { load, key, records, reads, writes } = fixture()
-  const content = Buffer.from(JSON.stringify(profile(0))).toString('base64')
-  const prefix = random()
-  records.set(key, { prefix, count: 1, version: 4, digest: hash(content) })
-  records.set(prefix + '-0', { content })
-  await assert.rejects(load(), { status: 503 })
+  const { data } = encode(profile(0), new Map())
+  records.set(key, { format: 4, prefix: random(), version: 1, manifest: data, digest: hash(data) })
+  await assert.rejects(load(), { status: 409 })
   assert.deepEqual(reads, ['generation', key])
   assert.deepEqual(writes, [])
 })
 
-test('invalid manifest maps and timestamps fail before any chunk read', async () => {
-  const chunks = [hash('e30=') + '-' + random().slice(0, 22)]
+test('invalid manifest maps, page bounds and expiry totals fail before any chunk read', async () => {
+  const { index } = encode(profile(0), new Map())
+  const col = index.collections[':tabs']
+  const page = col.pages[0]
   for (const collections of [
     [],
-    { ['__proto__']: { modified: 1, chunks } },
-    { ':tabs': { modified: 2, chunks } },
-    { ':tabs': { modified: 1, chunks: [] } },
+    { ['__proto__']: col },
+    { ':tabs': { ...col, modified: 2 } },
+    ...[
+      { chunks: [] },
+      { min: 2 },
+      { max: 2 },
+      { count: 0 },
+      { expires: [{ time: 1, count: 2, bytes: 3 }] },
+      { expires: [{ time: 1, count: 1, bytes: 4 }] },
+    ].map((fields) => ({ ':tabs': { ...col, pages: [{ ...page, ...fields }] } })),
   ]) {
-    const data = JSON.stringify({ modified: 1, collections })
+    const data = deflateRawSync(JSON.stringify({ modified: 1, collections })).toString('base64')
     await assert.rejects(
       restore(data, hash(data), async () => assert.fail('chunk read')),
-      {
-        status: 503,
-      },
+      { status: 503 },
+    )
+  }
+})
+
+test('valid chunk digests cannot hide bad page content or incorrect summaries', async () => {
+  const { index, added } = encode(profile(0), new Map())
+  const page = index.collections[':tabs'].pages[0]
+  const original = added.get(page.chunks[0])!
+  for (const raw of [
+    '{"__proto__":{"id":"a","modified":1,"payload":"x"}}',
+    '[{"id":"a","modified":1,"payload":"x"}]',
+    '{}'.padEnd(48001),
+    Buffer.from(original, 'base64').toString(),
+  ]) {
+    const content = Buffer.from(raw).toString('base64')
+    const ref = hash(content) + '-' + random().slice(0, 22)
+    Object.assign(page, { chunks: [ref], length: Buffer.byteLength(raw), bytes: 1 })
+    const data = deflateRawSync(JSON.stringify(index)).toString('base64')
+    await assert.rejects(
+      restore(data, hash(data), async () => ({ content })),
+      { status: 503 },
     )
   }
 })
@@ -141,7 +168,7 @@ test('manifest publication is atomic and a lost publish response is reconciled',
   Object.assign(retry.state, failed.state)
   await retry.commit()
   assert.equal(records.get(key).version, 2)
-  assert.equal(records.get(key).format, 2)
+  assert.equal(records.get(key).format, 3)
   assert.deepEqual(await cold(), failed.state)
 })
 

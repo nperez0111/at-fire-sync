@@ -18,20 +18,20 @@ const status = {
   },
 }
 
-function fixture() {
+async function fixture() {
   const db = new Store(':memory:')
   const app = testApp(db, origin)
-  const headers = { origin, cookie: browserCookie(db, did) }
-  db.set('link:' + did, { did, origin, secret: 'private-secret' })
+  const headers = { origin, cookie: await browserCookie(db, did) }
+  await db.set('link:' + did, { did, origin, secret: 'private-secret' })
   return { db, app, headers }
 }
 
 test('active browsers renew until the provider removes their grant', async () => {
-  const { db, app, headers } = fixture()
+  const { db, app, headers } = await fixture()
   try {
     const key = 'browser:' + hash('fixture')
-    db.set(key, did, 60)
-    const other = browserCookie(db, 'did:plc:other', 'other')
+    await db.set(key, did, 60)
+    const other = await browserCookie(db, 'did:plc:other', 'other')
     const page = await app.request('/settings', { headers })
     expect(page.headers.get('set-cookie')).toMatch(/Max-Age=31536000/i)
     const row = db.db.prepare('SELECT expires FROM kv WHERE k=?').get(key)
@@ -42,15 +42,17 @@ test('active browsers renew until the provider removes their grant', async () =>
       '/dashboard.css',
     )
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('settings scopes cached payload data to the signed-in account and ends only the browser session', async () => {
-  const { db, app, headers } = fixture()
+  const { db, app, headers } = await fixture()
   try {
-    db.set('sync-status:' + did, status)
-    db.set('sync-status:did:plc:other', { collections: { confidential: status.collections.tabs } })
+    await db.set('sync-status:' + did, status)
+    await db.set('sync-status:did:plc:other', {
+      collections: { confidential: status.collections.tabs },
+    })
     const response = await app.request('/settings', { headers })
     expect(response.headers.get('cache-control')).toBe('no-store')
     const html = await response.text()
@@ -65,21 +67,21 @@ test('settings scopes cached payload data to the signed-in account and ends only
     expect(html).not.toMatch(/confidential|private-secret/)
     const logout = await app.request('/settings/logout', { method: 'POST', headers })
     expect(logout.status).toBe(303)
-    expect(db.get('link:' + did)).toBeTruthy()
+    expect(await db.get('link:' + did)).toBeTruthy()
     const login = await (await app.request('/settings', { headers })).text()
     expect(login).toContain('action="/login"')
     expect(login).not.toContain('1.5 KiB')
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('diagnostics distinguish unknown usage, an empty snapshot and provider failures without raw errors', async () => {
-  const { db, app, headers } = fixture()
+  const { db, app, headers } = await fixture()
   const page = async () => (await app.request('/settings', { headers })).text()
   try {
     expect(await page()).toContain('Waiting for first sync')
-    db.set('sync-status:' + did, { lastSuccess: success, bytes: 0, collections: {} })
+    await db.set('sync-status:' + did, { lastSuccess: success, bytes: 0, collections: {} })
     expect(await page()).toContain('0 B')
     for (const [error, detail] of [
       ['quota', 'storage allowance'],
@@ -88,7 +90,7 @@ test('diagnostics distinguish unknown usage, an empty snapshot and provider fail
       ['unavailable', 'Space was unavailable'],
       ['private-provider-message', 'Check your network'],
     ]) {
-      db.set('sync-status:' + did, { ...status, lastFailure: success + 60, error })
+      await db.set('sync-status:' + did, { ...status, lastFailure: success + 60, error })
       const html = await page()
       expect(html).toContain('Last sync request failed')
       expect(html).toContain(detail)
@@ -96,13 +98,13 @@ test('diagnostics distinguish unknown usage, an empty snapshot and provider fail
       expect(html).not.toContain('private-provider-message')
     }
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('disconnect is available before Firefox registers a device', async () => {
-  const { db, app, headers } = fixture()
-  const { sessionToken } = desktopCode(db, {
+  const { db, app, headers } = await fixture()
+  const { sessionToken } = await desktopCode(db, {
     did,
     binding: hash('private-secret'),
     challenge: 'challenge',
@@ -120,16 +122,16 @@ test('disconnect is available before Firefox registers a device', async () => {
     body: new URLSearchParams({ id }),
   })
   expect(response.status).toBe(303)
-  expect(db.get('session:' + grant)).toBeUndefined()
-  db.db.close()
+  expect(await db.get('session:' + grant)).toBeUndefined()
+  await db.close()
 })
 
 test('clients sort by grant activity, ignore device metadata and keep rename separate from sync', async () => {
-  const { db, app, headers } = fixture()
+  const { db, app, headers } = await fixture()
   try {
     const id = 'a'.repeat(32)
     const phone = 'b'.repeat(32)
-    db.set('devices:' + did, {
+    await db.set('devices:' + did, {
       [id]: { name: 'Desktop', lastAccessTime: Date.now(), activity: success + 500 },
       [phone]: { name: 'Phone', type: 'mobile', pushAuthKey: 'private-push' },
     })
@@ -137,17 +139,17 @@ test('clients sort by grant activity, ignore device metadata and keep rename sep
       [id, 'session:private-desktop', success],
       [phone, 'mobile-refresh:private-phone', success + 60],
     ] as const) {
-      db.set('device-grant:' + did + ':' + device, key)
-      db.set(key, { did, binding: hash('private-secret') })
-      db.set('activity:' + key, time)
+      await db.set('device-grant:' + did + ':' + device, key)
+      await db.set(key, { did, binding: hash('private-secret') })
+      await db.set('activity:' + key, time)
     }
-    const previous = db.get('devices:' + did)[id].lastAccessTime
+    const previous = (await db.get('devices:' + did))[id].lastAccessTime
     await app.request('/settings/rename', {
       method: 'POST',
       headers,
       body: new URLSearchParams({ id, name: 'Laptop' }),
     })
-    expect(db.get('devices:' + did)[id].lastAccessTime).toBe(previous)
+    expect((await db.get('devices:' + did))[id].lastAccessTime).toBe(previous)
     await app.request('/settings/clients', { headers })
     const html = await (await app.request('/settings/clients', { headers })).text()
     expect(html).toContain('Authorized')
@@ -155,11 +157,11 @@ test('clients sort by grant activity, ignore device metadata and keep rename sep
     expect(html).toContain('2024-01-01T00:01:00.000Z')
     expect(html).toContain('2024-01-01T00:00:00.000Z')
     expect(html).not.toContain('private-')
-    db.set('session:private-desktop', { did: 'did:plc:other' })
+    await db.set('session:private-desktop', { did: 'did:plc:other' })
     const stale = await (await app.request('/settings/clients', { headers })).text()
     expect(stale).not.toContain('2024-01-01T00:00:00.000Z')
     expect(stale).toContain('Session inactive')
   } finally {
-    db.db.close()
+    await db.close()
   }
 })

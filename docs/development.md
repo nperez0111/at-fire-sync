@@ -9,6 +9,7 @@ pnpm check
 pnpm test
 pnpm build
 pnpm test:desktop
+bash scripts/test-cluster.sh
 pnpm exec tsx test/benchmark.ts
 ```
 
@@ -21,7 +22,7 @@ keeps its existing bookmark alongside incoming bookmarks, history, logins and ta
 
 Run `uv run test/mozilla.py -q -rs` to fetch the pinned Mozilla SyncStorage
 suite and exercise the route handlers with local credentials. This bypasses the
-production Nitro build. The current baseline is 59 passes, three skips and five
+production Nitro build. The current baseline is 60 passes, three skips and four
 strict expected failures. See [the roadmap](../ROADMAP.md) for compatibility gaps.
 
 For a [local Docker build](self-hosting.md#build-from-source), use `at-fire-sync:local`.
@@ -38,7 +39,7 @@ See [System architecture](architecture.md) for workflow ownership, credential li
 | ---------------------------- | ----------------------------------------------------------------------------- |
 | `src/routes/`                | Nitro filesystem routes, one file per HTTP method and path                    |
 | `src/app/`, `src/http/`      | Runtime composition, request handling, response and session policies          |
-| `src/core/`                  | Encrypted SQLite state, cryptography, locks and networking                    |
+| `src/core/`                  | SQLite and PostgreSQL state, cryptography, locks and networking               |
 | `src/oauth/`, `src/account/` | AT authorization, browser sign-in, pairing, settings and recovery             |
 | `src/firefox/`               | Firefox credentials, grant lifecycle, devices and commands                    |
 | `src/sync/`                  | SyncStorage 1.5 authentication, operations, batches and diagnostics           |

@@ -2,8 +2,9 @@
 
 ## Install with Docker Compose
 
-AT Fire Sync supports one deployment model: one `sync` service, one HTTPS
-origin and one SQLite database. The same AT authorization covers sign-in
+Start with one `sync` service, one HTTPS origin and one SQLite database.
+For multiple replicas, use [PostgreSQL and the cluster example](cluster.md).
+The same AT authorization covers sign-in
 and access to SyncStorage records. The service checks or creates the personal
 Space when you connect.
 
@@ -60,7 +61,7 @@ Proxy the public HTTPS origin to `127.0.0.1:8000`. Preserve the encoded request 
 query order, `Authorization` and conditional headers: Firefox signs the request
 target. Allow requests up to 2,700,000 bytes. Disable caching, redact credentials,
 query strings and bodies from logs, rate-limit requests and restrict outbound
-access to private networks. Run one process per database.
+access to private networks. Run one process per SQLite database.
 
 The service limits requests and concurrent work per connection address and
 across the process, separately for login, account traffic and SyncStorage.
@@ -80,12 +81,20 @@ so slow uploads cannot hold admission slots indefinitely.
 at most three SyncStorage requests can work on snapshots at once. Respect
 `Retry-After` on 429 and 503 responses.
 
-Check `/health` for an HTTP and SQLite read check. Verify that
+Check `/health` for an HTTP and database read check. Verify that
 `/.well-known/fxa-client-configuration` points at your origin and that the AT
 provider can fetch `/client-metadata.json` and `/jwks.json` without signing in.
 Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect Firefox.
 
 ## Backups, upgrades and sessions
+
+**Breaking storage change:** this build reads and writes format 3 only.
+Do not mix snapshots from different formats or roll out mixed-format workers.
+Before upgrading an older instance, tell users to keep a local copy of their
+Firefox data. Existing snapshots are left untouched and will block Sync until
+the user [resets Sync](guide.md#lost-your-recovery-key) and reconnects.
+The reset deletes the remote copy, including passkey backups. Restoring the
+server database does not restore a Space.
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.
 After backing up the `sync` volume and verifying your saved encryption key,

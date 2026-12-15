@@ -1,6 +1,7 @@
 import type { H3Event } from 'nitro'
 import { Failure, RecoveryKeyMismatch } from '../core/validation.ts'
 import { render } from './render.ts'
+import { UnsupportedFormat } from '../space/format.ts'
 
 function statusOf(error: unknown) {
   return error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
@@ -44,6 +45,8 @@ function resetReason(error: unknown, status: number, path: string) {
 export function failureResponse(error: unknown, event: H3Event) {
   const status = statusOf(error)
   const path = event.url.pathname
+  if (error instanceof UnsupportedFormat && (path === '/finish' || path === '/pair/start'))
+    return Response.json({ code: 'unsupported_format' }, { status })
   const action =
     error instanceof ResetFailure
       ? error.action

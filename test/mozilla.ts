@@ -31,7 +31,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     const did = 'did:plc:' + random().slice(0, 24)
     const kid = '1700000000000-abcdefghijklmnopqrstuv'
     spaces.set(did, new Map([['generation', marker(did, kid)]]))
-    const token = testDevice(db, origin, did, kid)()
+    const issue = await testDevice(db, origin, did, kid)
+    const token = await issue()
     console.log(JSON.stringify({ ...token, did, kid, origin }))
     continue
   }

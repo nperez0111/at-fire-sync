@@ -31,17 +31,23 @@ for (const path of [
   test(`${path} waits for a pending commit and fences queued storage`, async () => {
     const db = new Store(':memory:')
     const app = testApp(db, origin, { getRemote: async () => async () => null })
-    const link = createLink(db, did, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
+    const link = await createLink(
+      db,
+      did,
+      origin,
+      '1700000000000-abcdefghijklmnopqrstuv',
+      hash('proof'),
+    )
     const root = keys.mobileRefresh(grant)
-    db.set(root, {
+    await db.set(root, {
       did,
       binding: hash(link.secret),
       sessionId: hash(session),
       clientId: androidClient,
     })
-    db.set(keys.mobileSession(hash(session)), grant)
-    trackGrant(db, did, grant, true)
-    const token = issueForDevice({ db, origin }, link, root)
+    await db.set(keys.mobileSession(hash(session)), grant)
+    await trackGrant(db, did, grant, true)
+    const token = await issueForDevice({ db, origin }, link, root)
     function write() {
       const url = `/1.5/${token.uid}/storage/tabs/a`
       const ts = now()
@@ -63,6 +69,8 @@ for (const path of [
     const commit = vi.fn(() => pending)
     const open = vi.spyOn(spaces, 'open').mockResolvedValue({
       state: { modified: 0, collections: {} },
+      time: now(),
+      summary: () => ({ bytes: 0, collections: {} }),
       owner: did,
       revision: '',
       usage: { bytes: 0, limit: 100, manifest: 0, manifestLimit: 100 },
@@ -78,7 +86,7 @@ for (const path of [
         .request(path, {
           method: 'POST',
           headers: settings
-            ? { origin, cookie: browserCookie(db, did) }
+            ? { origin, cookie: await browserCookie(db, did) }
             : {
                 authorization: `Bearer ${path === '/v1/session/destroy' ? 'fxs_' + session : refresh}`,
               },
@@ -94,19 +102,19 @@ for (const path of [
       const queued = write()
       await nextTurn()
       assert.equal(acknowledged, false)
-      assert.ok(db.get(root))
-      assert.equal(db.keys(keys.nonce.prefix, keys.nonce.prefix + '~').length, 2)
+      assert.ok(await db.get(root))
+      assert.equal((await db.keys(keys.nonce.prefix, keys.nonce.prefix + '~')).length, 2)
       release()
       assert.equal((await active).status, 200)
       assert.equal((await revoke).status, settings ? 303 : 200)
       assert.equal((await queued).status, 401)
       assert.equal(open.mock.calls.length, 1)
-      assert.equal(db.get(root), undefined)
-      assert.equal(db.get(keys.activity(root)), undefined)
+      assert.equal(await db.get(root), undefined)
+      assert.equal(await db.get(keys.activity(root)), undefined)
     } finally {
       release()
       open.mockRestore()
-      db.db.close()
+      await db.close()
     }
   })
 }

@@ -1,10 +1,10 @@
 import * as v from 'valibot'
-import { deviceGrant } from './registry.ts'
+import { deviceGrant, withGrant } from './registry.ts'
 import { check, json, jsonObject, parse } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { requireDevice } from './auth.ts'
 import { keys } from '../core/keys.ts'
-import { deviceId, linked } from './grants.ts'
+import { deviceId, grantKey, linked } from './grants.ts'
 import { deviceIdSchema as device } from './identity.ts'
 
 // FxA pushbox caps TTLs at 28 days. Keep a bounded replay window as well:
@@ -59,39 +59,44 @@ function deviceError(errno: 123 | 157) {
   return Response.json({ code: 400, errno, error: 'Bad Request', message }, { status: 400 })
 }
 
-// Fixed-width decimal suffixes let SQLite page by index using the kv primary key.
+// Fixed-width decimal suffixes allow paging by index using the kv primary key.
 const suffix = (index: number) => String(index).padStart(16, '0')
 
-export function invokeCommand(ctx: Context) {
-  const { did, id } = requireDevice(ctx)
+export async function invokeCommand(ctx: Context) {
+  const { did, id, grant: mobile } = await requireDevice(ctx)
   const { db } = ctx
   const { target, command, payload, ttl } = parse(invocation, ctx.body)
-  const devices = db.get(keys.devices(did))
-  const recipient = devices?.[target]
-  if (!recipient) return deviceError(123)
-  const grantKey = deviceGrant(db, did, target)
-  const grant = grantKey && db.get(grantKey)
-  if (grant?.did !== did || !linked(db, grant)) return deviceError(123)
-  if (!Object.hasOwn(recipient.availableCommands ?? {}, command)) return deviceError(157)
+  return withGrant(
+    db,
+    grantKey(id, !!mobile),
+    async () => {
+      const devices = await db.get(keys.devices(did))
+      const recipient = devices?.[target]
+      if (!recipient) return deviceError(123)
+      const root = await deviceGrant(db, did, target)
+      const grant = root && (await db.get(root))
+      if (grant?.did !== did || !(await linked(db, grant))) return deviceError(123)
+      if (!Object.hasOwn(recipient.availableCommands ?? {}, command)) return deviceError(157)
 
-  const sender = deviceId(id)
-  const data = { command, payload, sender: devices[sender] ? sender : undefined }
-  const key = keys.commands(did, target)
-  db.transaction(() => {
-    // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
-    const index = (db.get(key) ?? 0) + 1
-    db.set(key, index)
-    db.set(key + suffix(index), { index, data }, Math.min(ttl, maxTTL))
-    if (index > windowSize) db.del(key + suffix(index - windowSize))
-  })
-  return { enqueued: true, notified: false }
+      const sender = deviceId(id)
+      const data = { command, payload, sender: devices[sender] ? sender : undefined }
+      const key = keys.commands(did, target)
+      // Keep the high-water mark beyond message expiry: Firefox saves its cursor.
+      const index = ((await db.get(key)) ?? 0) + 1
+      await db.set(key, index)
+      await db.set(key + suffix(index), { index, data }, Math.min(ttl, maxTTL))
+      if (index > windowSize) await db.del(key + suffix(index - windowSize))
+      return { enqueued: true, notified: false }
+    },
+    did,
+  )
 }
 
-export function pollCommands(ctx: Context) {
-  const { did, id } = requireDevice(ctx)
+export async function pollCommands(ctx: Context) {
+  const { did, id } = await requireDevice(ctx)
   const current = deviceId(id)
   const { db, url } = ctx
-  if (!db.get(keys.devices(did))?.[current]) return deviceError(123)
+  if (!(await db.get(keys.devices(did)))?.[current]) return deviceError(123)
   function parameter(name: string, fallback: number) {
     const values = url.searchParams.getAll(name)
     if (!values.length) return fallback
@@ -102,12 +107,12 @@ export function pollCommands(ctx: Context) {
   check(limit <= 100)
   const key = keys.commands(did, current)
   // FxAccountsCommands requests lastCommandIndex + 1, so index is inclusive.
-  const { values: messages, last } = db.page(key + suffix(start), key + ':', limit)
+  const { values: messages, last } = await db.page(key + suffix(start), key + ':', limit)
   return { index: messages.at(-1)?.index ?? 0, messages, last }
 }
 
-export function notifyDevices(ctx: Context) {
-  requireDevice(ctx)
+export async function notifyDevices(ctx: Context) {
+  await requireDevice(ctx)
   parse(notification, ctx.body)
   // These are best-effort Sync wakeups, not commands. Never fetch client-supplied callbacks.
   return {}

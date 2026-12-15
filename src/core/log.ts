@@ -40,7 +40,14 @@ type Event =
       db_bytes: number
       wal_bytes: number
     }
-  | { event: 'diagnostics_failed' | 'export_failed' | 'sqlite_maintenance_failed' }
+  | { event: 'postgres'; operations: number; failures: number; total_ms: number; max_ms: number }
+  | {
+      event:
+        | 'diagnostics_failed'
+        | 'export_failed'
+        | 'sqlite_maintenance_failed'
+        | 'postgres_maintenance_failed'
+    }
 
 const service = 'at-fire-sync'
 function telemetry(url: string) {
@@ -108,8 +115,10 @@ export function log(event: Event) {
   const level =
     event.event.endsWith('_failed') || ('status' in event && event.status >= 500)
       ? 'error'
-      : event.event === 'sqlite' &&
-          (event.failures || event.max_ms >= 100 || event.wal_bytes >= 64 * 1024 * 1024)
+      : (event.event === 'sqlite' || event.event === 'postgres') &&
+          (event.failures ||
+            event.max_ms >= 100 ||
+            (event.event === 'sqlite' && event.wal_bytes >= 64 * 1024 * 1024))
         ? 'warning'
         : 'info'
   logger[level](event.event, { payload: event })

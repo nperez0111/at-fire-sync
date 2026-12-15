@@ -3,6 +3,7 @@ import { check, jsonObject, RecoveryKeyMismatch } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
 import { collection, personal, ref, isPersonal } from './personal.ts'
+import { checkFormat } from './format.ts'
 
 const rkey = 'generation'
 const marker = v.object({
@@ -58,7 +59,9 @@ export async function verifyGeneration(
   async function matches() {
     if (!(await matchesMarker(call, did, digest, mode === 'initialize'))) return false
     const key = 'head-' + hash(kid)
-    if (!(await get(call, did, key))) check(!(await get(call, did, `${key}-1`)), 503)
+    const head = await get(call, did, key)
+    if (head) checkFormat(head)
+    else check(!(await get(call, did, `${key}-1`)), 503)
     return true
   }
 

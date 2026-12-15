@@ -5,7 +5,7 @@ import { profile } from '../../firefox/identity.ts'
 import { requireAccess } from '../../firefox/auth.ts'
 
 export default handler(async (ctx) => {
-  const { did, mobile, token } = requireAccess(ctx)
+  const { did, mobile, token } = await requireAccess(ctx)
   check(token.scope.includes('profile'), 403)
   return {
     ...profile(did),

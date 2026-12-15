@@ -5,8 +5,8 @@ import { syncScope } from '../../../firefox/identity.ts'
 import { requireAccess } from '../../../firefox/auth.ts'
 import { issueForDevice } from '../../../firefox/tokens.ts'
 
-export default handler((ctx) => {
-  const { mobile, link, token } = requireAccess(ctx)
+export default handler(async (ctx) => {
+  const { mobile, link, token } = await requireAccess(ctx)
   check(token.scope.includes(syncScope) && ctx.req.headers['x-keyid'] === link.kid, 401)
   if (mobile) ctx.res.setHeader('X-Timestamp', String(Date.now() / 1000))
   const grant = grantKey(token.id, mobile)

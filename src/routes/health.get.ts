@@ -1,8 +1,8 @@
 import { handler } from '../http/handler.ts'
 
 export default handler(
-  ({ db }) => {
-    db.hasRecords()
+  async ({ db }) => {
+    await db.hasRecords()
     return { ok: true }
   },
   { lane: 'health' },

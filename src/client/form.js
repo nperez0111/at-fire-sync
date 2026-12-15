@@ -39,6 +39,10 @@ export async function post(path, data) {
   })
   if (r.status === 409 && (path === '/finish' || path === '/pair/start')) {
     const conflict = await r.json().catch(() => null)
+    if (conflict?.code === 'unsupported_format')
+      throw Error(
+        'This server can’t read the Sync format in your Space. Check your local Firefox data first, then review the reset options at /reset. Resetting erases the synced copy and disconnects all devices.',
+      )
     if (conflict?.code === 'recovery_key_mismatch')
       throw new KeyMismatch(
         'Recovery key does not match. Check the account, then try another saved file or the key in your password manager.',

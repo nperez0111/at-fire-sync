@@ -91,15 +91,15 @@ test('only AT identity, recovery key and Space are needed for authenticated stor
   const hmac = createHmac('sha256', syncKey.subarray(32)).update(ciphertext).digest('hex')
   const payload = JSON.stringify({ ciphertext, IV: iv.toString('base64'), hmac })
   const modified = await storage(first, old, payload)
-  first.db.db.close()
+  await first.db.close()
 
   const space = JSON.stringify([...first.records])
   const second = await installation('https://second.example', space)
   try {
     await assert.rejects(connect(second, recovery()), { status: 409 })
-    assert.equal(second.db.get(keys.link(did)), undefined)
+    assert.equal(await second.db.get(keys.link(did)), undefined)
     assert.deepEqual(
-      second.db.liveKeys([
+      await second.db.liveKeys([
         keys.session.kind,
         keys.code.kind,
         keys.onboarding.kind,
@@ -130,6 +130,6 @@ test('only AT identity, recovery key and Space are needed for authenticated stor
       plaintext,
     )
   } finally {
-    second.db.db.close()
+    await second.db.close()
   }
 })

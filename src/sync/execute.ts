@@ -3,17 +3,19 @@ import { check, Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
 import type { Call } from '../space/remote.ts'
 import { open } from '../space/publish.ts'
-import type { SyncStore } from '../space/snapshot.ts'
+import type { Selection } from '../space/snapshot.ts'
 import { recordSuccess, recordFailure } from './diagnostics.ts'
 
-// Invoked inside the per-account lock. Parallel Firefox requests waiting
-// on one account must not reserve multiple full snapshots (see docs/load.md).
-let activeSnapshots = 0
+// Only collection loads can materialize a full history. Metadata requests
+// still use the HTTP admission budget but need no collection slot.
+let activeCollections = 0
+export type Space = Awaited<ReturnType<typeof open>>
 
 export async function withSpace(
   c: RequestContext,
   user: { did: string; kid: string; generation: string; grant: string },
-  run: (store: SyncStore) => Promise<unknown>,
+  selection: Selection,
+  run: (store: Space) => Promise<unknown>,
 ) {
   const { oauth, getRemote, req, res } = c
   const start = Date.now()
@@ -21,8 +23,7 @@ export async function withSpace(
     read_bytes = 0,
     written_bytes = 0,
     status = 503
-  check(activeSnapshots < 3, 503)
-  activeSnapshots++
+  let reserved = false
   try {
     const request = await getRemote(oauth, user.did)
     if (c.timings) c.timings.restore = Date.now() - start
@@ -44,20 +45,31 @@ export async function withSpace(
       return response
     }
     const opening = performance.now()
-    const store = await open(measured, user.did, user.kid, user.generation)
+    const store = await open(measured, user.did, user.kid, user.generation, {
+      ...selection,
+      beforeLoad(...args) {
+        if (selection.beforeLoad?.(...args) === false) return false
+        if (selection.collection && !selection.clear) {
+          check(activeCollections < 3, 503)
+          activeCollections++
+          reserved = true
+        }
+        return true
+      },
+    })
     if (c.timings) c.timings.snapshot = performance.now() - opening
     const result = await run(store)
     status = res.statusCode
     const saving = performance.now()
-    recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
+    await recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
     if (c.timings) c.timings.diagnostics = performance.now() - saving
     return result
   } catch (error) {
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
-    recordFailure(c, user.did, status, error)
+    await recordFailure(c, user.did, status, error)
     throw error
   } finally {
-    activeSnapshots--
+    if (reserved) activeCollections--
     log({
       event: 'space',
       operation: req.method === 'GET' ? 'read' : 'write',

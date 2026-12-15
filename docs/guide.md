@@ -129,19 +129,21 @@ on your server to block future Sync requests. This can’t erase earlier downloa
   and your personal data server (PDS) can see collection names, record IDs
   and timestamps. If you add a passkey, its name and credential ID are stored
   alongside the encrypted backup. Choose a name you’re comfortable sharing.
-- **Storage:** Each request checks the Space policy and current revision. A bounded
-  48 MiB memory cache reuses verified immutable chunks. The server still assembles
-  the whole profile, but only uploads changed chunks and publishes a new manifest
+- **Storage:** Each request checks the Space policy, generation and current revision.
+  Format 3 stores collection counts and page references in the head, so a change
+  check doesn’t fetch your history or bookmarks. Recent reads can skip older pages.
+  A bounded memory cache reuses verified content. Writes publish a new manifest
   under a revision guard. Retired chunks are reclaimed after or during publication.
   Interrupted uploads can leave orphans. Revision guards remain to reject stale writers.
-  Only format 2 snapshots with a collection manifest are supported.
+  If the server can’t read the format, it stops without overwriting the Space.
+  Check your local data and back it up before considering a [reset](#lost-your-recovery-key).
 - **Dashboard:** `/settings` shows the latest successful storage request per device,
   visible payload bytes, record counts, errors and a local saved-key check. These
   measurements exclude expired records, chunk encoding and provider overhead.
   Successful traffic doesn’t prove the receiving browser decrypted a particular item.
 - **Send Tab:** Compatible devices can enqueue and poll commands. Messages are
   retained for up to 28 days, at most 256 per device. No push wakeups are sent.
-- **Server state:** SQLite holds OAuth grants, device registrations, account
+- **Server state:** SQLite or PostgreSQL holds OAuth grants, device registrations, account
   links and pending batches. A copy of the Space alone won’t restore a running
   installation. Server backups don’t replace your personal recovery key either.
 

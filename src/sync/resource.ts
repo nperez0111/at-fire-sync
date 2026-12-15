@@ -1,18 +1,19 @@
 import * as v from 'valibot'
 import { check, Failure } from '../core/validation.ts'
 import type { Context } from '../http/context.ts'
-import { recordId, type Item, type SyncStore } from '../space/snapshot.ts'
-import { preconditions } from './query.ts'
+import { recordId, type Item, type Selection } from '../space/snapshot.ts'
+import type { Space } from './execute.ts'
+import { listQuery, preconditions } from './query.ts'
 import { index, isVisible } from './records.ts'
 import { limits } from './limits.ts'
+import { batchRevision, upload } from './batch.ts'
 
-export function resource(
+export async function plan(
   c: Context,
-  store: SyncStore,
-  namespace: string,
   params: Record<string, string>,
+  user: { did: string; kid: string },
 ) {
-  const { res, url } = c
+  const { req, url } = c
   const { name = '', info } = params
   if (params.name !== undefined) check(/^[\w.-]{1,32}$/.test(name), 404)
   if (info !== undefined)
@@ -30,28 +31,78 @@ export function resource(
     }
     check(v.is(recordId, id))
   }
-  const { state } = store
-  const time = Date.now() / 1000
-  const visible = (item: Item) => isVisible(item, time)
   const q = url.searchParams
-  const col = state.collections[index(name)] || { modified: 0, items: {} }
+  const ids = info ? undefined : q.get('ids')?.split(',')
+  const request =
+    req.method === 'POST' || req.method === 'PUT' ? await upload(c, user, name, id) : undefined
+  const condition = preconditions(c)
+  const readOnly = req.method === 'GET' || req.method === 'HEAD'
+  const selection: Selection = { readOnly }
+  const listing = name && !id && readOnly
+  const query = listing ? listQuery(q) : undefined
+  if (!name) {
+    if (req.method === 'DELETE') selection.clear = true
+  } else if (id) {
+    selection.collection = name
+    selection.ids = [id]
+  } else if (request) {
+    if (request.publish) {
+      selection.collection = name
+      const changed = Object.values(request.updates).map((row) => row.id)
+      if (changed.length) selection.ids = changed
+    }
+  } else if ((!listing || query) && (!ids || ids.length <= limits.max_post_records)) {
+    selection.collection = name
+    if (ids) selection.ids = ids
+  }
+  if (query && !ids) {
+    selection.newer = query.min
+    selection.older = query.max
+    // One extra visible row determines whether the client needs another page.
+    const needed = query.offset + query.limit + 1
+    if (query.sort === 'newest' && Number.isSafeInteger(needed)) selection.limit = needed
+  }
+  if (req.method === 'DELETE' && selection.collection) {
+    if (selection.ids) selection.deleteOnly = true
+    else selection.clear = true
+  }
+  // Only a record-level precondition needs a row. A rejected collection
+  // request still opens the metadata so headers and diagnostics are complete.
+  if (selection.collection && !id) {
+    selection.beforeLoad = (modified, revision, globalModified) =>
+      condition(modified) === 200 &&
+      (!request?.pending || request.pending.revision === batchRevision(revision, globalModified))
+  }
+  return { name, id, info, ids, query, selection, request, condition }
+}
+
+export function resource(
+  c: Context,
+  store: Space,
+  { name, id, info, ids, query, request, condition }: Awaited<ReturnType<typeof plan>>,
+) {
+  const { res } = c
+  const { state } = store
+  const time = store.time
+  const visible = (item: Item) => isVisible(item, time)
+  const col = state.collections[index(name)] ?? {
+    modified: name ? (store.summary(time).collections[name]?.modified ?? 0) : 0,
+    items: {},
+  }
   const row = col.items[index(id)]
   const item = row && visible(row) ? row : undefined
   const ts = id ? (item?.modified ?? 0) : name ? col.modified : state.modified
   const modified = (t: number) => res.setHeader('X-Last-Modified', t.toFixed(2))
   modified(ts)
-  try {
-    if (!preconditions(c, ts)) return
-  } catch (error) {
-    if (!(error instanceof Failure) || error.status !== 412) throw error
+  const status = condition(ts)
+  if (status !== 200) {
     // Keep the resource's X-Last-Modified on a failed conditional request.
-    res.statusCode = 412
-    res.end('0')
+    res.statusCode = status
+    if (status === 412) res.end('0')
     return
   }
-  const ids = info ? undefined : q.get('ids')?.split(',')
   check(!ids || ids.length <= limits.max_post_records)
-  return { c, store, namespace, name, id, info, col, item, time, visible, ids, modified }
+  return { c, store, name, id, info, col, item, time, visible, ids, query, request, modified }
 }
 
 export type Resource = NonNullable<ReturnType<typeof resource>>

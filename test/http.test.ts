@@ -12,8 +12,8 @@ test('OAuth redirects bind the callback to its browser and preserve the settings
   const origin = 'https://sync.example.org'
   try {
     const oauth = {
-      authorize(_handle: string, { state }: { state: string }) {
-        db.set('state:fixture', { appState: state })
+      async authorize(_handle: string, { state }: { state: string }) {
+        await db.set('state:fixture', { appState: state })
         return new URL('https://provider.example.org/authorize')
       },
       callback() {
@@ -36,7 +36,7 @@ test('OAuth redirects bind the callback to its browser and preserve the settings
     expect(callback.headers.get('location')).toBe('/settings/clients')
     expect(callback.headers.get('set-cookie')).toMatch(/^__Host-session=/)
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -68,19 +68,19 @@ test('confidential AT client exposes only its public signing key and keeps Firef
     expect(db.db.prepare('select v from kv where k=?').get('oauth-signing-key')?.v).toMatch(
       /^enc:v1:/,
     )
-    db.db.close()
+    await db.close()
     vi.stubEnv('DB_ENCRYPTION_KEY', 'cd'.repeat(32))
     db = new Store(file)
     await expect(oauthClient(db, origin, scope)).rejects.toThrow()
-    db.db.close()
+    await db.close()
     vi.stubEnv('DB_ENCRYPTION_KEY', 'ab'.repeat(32))
     db = new Store(file)
     expect((await oauthClient(db, origin, scope)).jwks).toEqual(keys)
-    db.set('account', true)
-    db.del('oauth-signing-key')
+    await db.set('account', true)
+    await db.del('oauth-signing-key')
     await expect(oauthClient(db, origin, scope)).rejects.toThrow(/missing its OAuth/)
   } finally {
-    db.db.close()
+    await db.close()
     vi.unstubAllEnvs()
     rmSync(dir, { recursive: true })
   }

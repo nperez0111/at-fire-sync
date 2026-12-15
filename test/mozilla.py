@@ -29,7 +29,6 @@ FILES = {
 DIFFERENCES = {
     'test_batch_size_limits': 'Single-record cap is 256 KiB, below the 1 MiB POST cap',
     'test_that_404_responses_have_a_json_body': 'Unmatched H3 routes return a JSON object, not 0',
-    'test_patch_is_not_allowed': 'Unmatched H3 methods return 404 rather than 405',
     'test_cors_settings_are_set': 'No preflight route for Mozilla heartbeat',
     'test_cors_allows_any_origin': 'No wildcard CORS for Mozilla heartbeat',
 }
@@ -39,7 +38,7 @@ def pytest_collection_modifyitems(items):
     for item in items:
         if item.name in DIFFERENCES:
             expected = AssertionError if item.name in {
-                'test_that_404_responses_have_a_json_body', 'test_patch_is_not_allowed'
+                'test_that_404_responses_have_a_json_body'
             } else AppError
             item.add_marker(pytest.mark.xfail(
                 reason=DIFFERENCES[item.name], strict=True, raises=expected

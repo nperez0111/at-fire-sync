@@ -48,11 +48,11 @@ async function encryptedCollections(link: Link) {
 }
 if (host === '127.0.0.1') {
   const phone = hash('test-grant').slice(0, 32)
-  db.set('display:' + did, '@' + 'alice'.repeat(10) + '.example.org')
-  db.set('devices:' + did, {
+  await db.set('display:' + did, '@' + 'alice'.repeat(10) + '.example.org')
+  await db.set('devices:' + did, {
     [phone]: { name: 'iPhone'.repeat(10), type: 'mobile', lastAccessTime: Date.now() },
   })
-  db.set('mobile-refresh:test-grant', { did })
+  await db.set('mobile-refresh:test-grant', { did })
 }
 {
   let expiredRename = true
@@ -62,7 +62,7 @@ if (host === '127.0.0.1') {
     const route = req.method + ' ' + url.pathname
     if (route === 'GET /at-fire-sync-tab') return html(res, '<title>at-fire-sync-tab</title>')
     if (route === 'GET /test-encryption') {
-      const link: Link = db.get('link:' + did)
+      const link: Link = await db.get('link:' + did)
       res.setHeader('content-type', 'application/json')
       return res.end(JSON.stringify(await encryptedCollections(link)))
     }

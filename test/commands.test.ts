@@ -22,12 +22,12 @@ function fixture() {
   const app = testApp(db, origin)
   async function client(mobile: boolean, owner = did) {
     const link =
-      db.get(keys.link(owner)) ??
-      createLink(db, owner, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof'))
+      (await db.get(keys.link(owner))) ??
+      (await createLink(db, owner, origin, '1700000000000-abcdefghijklmnopqrstuv', hash('proof')))
     const raw = random()
     const grantId = hash(raw)
     const grant = mobile ? keys.mobileRefresh(grantId) : keys.session(grantId)
-    db.set(grant, {
+    await db.set(grant, {
       did: owner,
       binding: hash(link.secret),
       ...(mobile && {
@@ -93,10 +93,10 @@ test('Send Tab between desktop and mobile: opaque data, sender, replay and inclu
   })
   assert.deepEqual(await phone.call(poll + '?index=3'), empty)
   await phone.call(invoke, { target: desktop.id, command, payload })
-  removeCommands(db, did, phone.id)
+  await removeCommands(db, did, phone.id)
   assert.deepEqual(await phone.call(poll), empty)
   assert.equal((await desktop.call(poll)).messages[0].data.sender, target)
-  db.db.close()
+  await db.close()
 })
 
 test('expired commands leave gaps, and invalid requests never queue messages', async () => {
@@ -122,7 +122,7 @@ test('expired commands leave gaps, and invalid requests never queue messages', a
   const page = await phone.call(poll)
   assert.equal(page.index, 2)
   assert.equal(page.messages.length, 1)
-  db.db.close()
+  await db.close()
 })
 
 test('commands require device credentials and a live same-account target advertising the command', async () => {
@@ -141,14 +141,14 @@ test('commands require device credentials and a live same-account target adverti
   await denied(await desktop.request(invoke, body), 157)
   assert.deepEqual(await phone.call(poll), empty)
   const access = random()
-  db.set(keys.mobileAccess(hash(access)), { id: phone.grantId, scope: ['profile'] })
+  await db.set(keys.mobileAccess(hash(access)), { id: phone.grantId, scope: ['profile'] })
   for (const path of [poll, invoke, notify]) {
     assert.equal((await phone.request(path, path === poll ? undefined : body, access)).status, 401)
   }
-  db.del(phone.grant)
+  await db.del(phone.grant)
   await denied(await desktop.request(invoke, body), 123)
   assert.equal((await phone.request(poll)).status, 401)
-  db.db.close()
+  await db.close()
 })
 
 test('Sync notification hints accept targeted or broadcast clients without creating commands', async () => {
@@ -167,5 +167,5 @@ test('Sync notification hints accept targeted or broadcast clients without creat
     400,
   )
   assert.deepEqual(await phone.call(poll), empty)
-  db.db.close()
+  await db.close()
 })

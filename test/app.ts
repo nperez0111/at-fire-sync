@@ -19,11 +19,11 @@ const routes = await Promise.all(
   files
     .filter((file) => file.endsWith('.ts'))
     .map(async (file) => {
-      const [, name, method] = file.match(/^(.*)\.(get|put|post|delete)\.ts$/)!
+      const [, name, method] = file.match(/^(.*)\.(get|put|post|delete|patch)\.ts$/)!
       const path = ('/' + name).replace(/\/index$/, '') || '/'
       const { default: handler } = await import('../src/routes/' + file)
       return {
-        method: method as 'get' | 'put' | 'post' | 'delete',
+        method: method as 'get' | 'put' | 'post' | 'delete' | 'patch',
         path: path.replace(/\[(\w+)\]/g, ':$1'),
         handler,
       }
@@ -55,8 +55,8 @@ export function testApp(
   }
 }
 
-export function browserCookie(db: Store, did: string, session = 'fixture') {
-  db.set('browser:' + hash(session), did)
+export async function browserCookie(db: Store, did: string, session = 'fixture') {
+  await db.set('browser:' + hash(session), did)
   return `__Host-session=${session}`
 }
 
@@ -65,10 +65,10 @@ export function pageHeaders(origin: string, did: string, cookie: string) {
   return { origin, cookie, 'x-account-binding': pageBinding({ origin, did, browser }) }
 }
 
-export function testDevice(db: Store, origin: string, did: string, kid: string) {
-  const link = createLink(db, did, origin, kid, hash('proof'))
+export async function testDevice(db: Store, origin: string, did: string, kid: string) {
+  const link = await createLink(db, did, origin, kid, hash('proof'))
   const grant = 'session:' + hash(random())
-  db.set(grant, { did, binding: hash(link.secret) })
+  await db.set(grant, { did, binding: hash(link.secret) })
   return () => issueForDevice({ db, origin }, link, grant)
 }
 

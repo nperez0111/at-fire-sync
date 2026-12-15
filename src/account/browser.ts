@@ -27,16 +27,16 @@ export async function checkBrowser(
   timings?: Context['timings'],
 ) {
   const key = keys.browser(hash(sid))
-  const did = db.get(key)
+  const did = await db.get(key)
   if (did) {
     // Join an outstanding check even if a concurrent Sync request just succeeded.
     const start = performance.now()
     const restored = await restoreOnce(db, did, async () => {
-      if (recentlyChecked(db, did) || !db.get(keys.at(did))) return false
-      if (path === '/connect' || (path === '/pair' && db.get(keys.link(did))))
+      if (recentlyChecked(db, did) || !(await db.get(keys.at(did)))) return false
+      if (path === '/connect' || (path === '/pair' && (await db.get(keys.link(did)))))
         void lookupHandle({ db, oauth }, did).catch(() => {})
       await oauth.restore(did).catch(() => {})
-      if (db.get(keys.at(did))) markChecked(db, did)
+      if (await db.get(keys.at(did))) markChecked(db, did)
       return true
     })
     if (restored && timings) timings.restore = performance.now() - start
@@ -51,13 +51,19 @@ export async function renewBrowser(
   timings?: Context['timings'],
 ) {
   const key = await checkBrowser(config, sid, event.url.pathname, timings)
-  if (key && config.db.get(key)) {
-    config.db.renew(key, browserLifetime)
+  if (key && (await config.db.get(key))) {
+    await config.db.renew(key, browserLifetime)
     cookie(event, '__Host-session', sid)
   }
 }
 
-export function session(ctx: Context, event: H3Event, did: string, mobile: unknown, path: string) {
+export async function session(
+  ctx: Context,
+  event: H3Event,
+  did: string,
+  mobile: unknown,
+  path: string,
+) {
   const sid = random()
   const browser = hash(sid)
   if (ctx.browser) {
@@ -65,18 +71,18 @@ export function session(ctx: Context, event: H3Event, did: string, mobile: unkno
     const draft = keys.setupDraft(ctx.browser)
     // Same-browser reauthentication during first setup must not replace a
     // downloaded key. Never carry an established unlock across a login.
-    if (ctx.db.get(previous) === did && !ctx.db.get(keys.link(did))) {
-      const value = ctx.db.get(draft)
-      if (value) ctx.db.set(keys.setupDraft(browser), value, browserLifetime)
+    if ((await ctx.db.get(previous)) === did && !(await ctx.db.get(keys.link(did)))) {
+      const value = await ctx.db.get(draft)
+      if (value) await ctx.db.set(keys.setupDraft(browser), value, browserLifetime)
     }
-    ctx.db.del(draft)
-    ctx.db.del(keys.unlock(ctx.browser))
-    ctx.db.del(previous)
+    await ctx.db.del(draft)
+    await ctx.db.del(keys.unlock(ctx.browser))
+    await ctx.db.del(previous)
   }
-  if (mobile) ctx.db.set(keys.mobileBrowser(browser), mobile, 600)
+  if (mobile) await ctx.db.set(keys.mobileBrowser(browser), mobile, 600)
   // The provider just authenticated this grant. Don't restore it again on redirect.
   if (ctx.url.pathname === '/callback') markChecked(ctx.db, did)
-  ctx.db.set(keys.browser(browser), did, browserLifetime)
+  await ctx.db.set(keys.browser(browser), did, browserLifetime)
   return { browser, response: redirectWithCookie(event, '__Host-session', sid, path) }
 }
 

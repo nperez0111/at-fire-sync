@@ -21,21 +21,24 @@ function gate() {
 
 test('public navigation starts the session check without waiting or consuming dashboard state', async () => {
   const db = new Store(':memory:')
+  const started = gate()
   const check = gate()
   let restores = 0
   const oauth = {
     async restore() {
       restores++
+      started.release()
       await check.wait
     },
   } as unknown as Service['oauth']
   try {
-    db.set('at:' + did, {})
+    await db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
-    const headers = { cookie: browserCookie(db, did) }
+    const headers = { cookie: await browserCookie(db, did) }
     const home = await app.request('/', { headers })
     expect(home.headers.has('set-cookie')).toBe(false)
     expect(await home.text()).not.toContain(did)
+    await started.wait
     expect(restores).toBe(1)
     check.release()
     await new Promise((resolve) => setImmediate(resolve))
@@ -50,30 +53,33 @@ test('public navigation starts the session check without waiting or consuming da
     expect(restores).toBe(1)
   } finally {
     check.release()
-    db.db.close()
+    await db.close()
   }
 })
 
 test('parallel browsers wait for the same revocation check before renewing or rendering', async () => {
   const db = new Store(':memory:')
+  const started = gate()
   const check = gate()
   let restores = 0
   const oauth = {
     async restore() {
       restores++
+      started.release()
       await check.wait
       await grantStore(db).del(did)
       throw new Error('revoked')
     },
   } as unknown as Service['oauth']
   try {
-    db.set('at:' + did, {})
+    await db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
-    await app.request('/setup', { headers: { cookie: browserCookie(db, did, 'warm') } })
+    await app.request('/setup', { headers: { cookie: await browserCookie(db, did, 'warm') } })
+    await started.wait
     expect(restores).toBe(1)
     markChecked(db, did)
-    const requests = ['first', 'second'].map((sid) =>
-      app.request('/settings', { headers: { cookie: browserCookie(db, did, sid) } }),
+    const requests = ['first', 'second'].map(async (sid) =>
+      app.request('/settings', { headers: { cookie: await browserCookie(db, did, sid) } }),
     )
     await new Promise((resolve) => setImmediate(resolve))
     expect(restores).toBe(1)
@@ -85,14 +91,14 @@ test('parallel browsers wait for the same revocation check before renewing or re
     }
     expect(recentlyChecked(db, did)).toBe(false)
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('a stale sync check cannot suppress a new restore or survive revocation', async () => {
   const db = new Store(':memory:')
   try {
-    db.set('at:' + did, {})
+    await db.set('at:' + did, {})
     markChecked(db, did, now() - 300)
     expect(recentlyChecked(db, did)).toBe(false)
     let restores = 0
@@ -102,7 +108,7 @@ test('a stale sync check cannot suppress a new restore or survive revocation', a
       },
     } as unknown as Service['oauth']
     const app = testApp(db, origin, { oauth })
-    const headers = { cookie: browserCookie(db, did) }
+    const headers = { cookie: await browserCookie(db, did) }
     await app.request('/settings', { headers })
     await app.request('/settings', { headers })
     expect(restores).toBe(1)
@@ -110,7 +116,7 @@ test('a stale sync check cannot suppress a new restore or survive revocation', a
     expect(recentlyChecked(db, did)).toBe(false)
     expect(await (await app.request('/settings', { headers })).text()).toContain('action="/login"')
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -130,7 +136,7 @@ test('public pages, redirects and rejected storage requests expose only named ti
       expect(timing).toContain(status === 401 ? 'error;dur=' : 'handler;dur=')
     }
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -155,10 +161,10 @@ test('connect with an existing Space hint overlaps handle resolution and restore
     },
   } as unknown as Service['oauth']
   try {
-    db.set('at:' + did, {})
-    db.set('existing:' + did, true, 600)
+    await db.set('at:' + did, {})
+    await db.set('existing:' + did, true, 600)
     const app = testApp(db, origin, { oauth })
-    const headers = { cookie: browserCookie(db, did) }
+    const headers = { cookie: await browserCookie(db, did) }
     const page = app.request('/connect', { headers })
     await new Promise((resolve) => setImmediate(resolve))
     expect(lookups).toBe(1)
@@ -172,7 +178,7 @@ test('connect with an existing Space hint overlaps handle resolution and restore
     expect(lookups).toBe(1)
     expect(restores).toBe(1)
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -191,9 +197,9 @@ test('a mismatched identity is never displayed and does not trigger immediate re
     expect(await syncUsername({ db, oauth }, did)).toBe(did)
     expect(await syncUsername({ db, oauth }, did)).toBe(did)
     expect(lookups).toBe(1)
-    expect(db.get('display:' + did)).toBeUndefined()
+    expect(await db.get('display:' + did)).toBeUndefined()
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -225,8 +231,8 @@ test('fresh sign-in resolves a handle during preflight and skips a second restor
     },
   } as unknown as Service['oauth']
   try {
-    db.set('state:fixture', { appState: 'flow' })
-    db.set('at:' + did, {})
+    await db.set('state:fixture', { appState: 'flow' })
+    await db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
     const response = await app.request('/callback?state=fixture', {
       headers: { cookie: '__Host-flow=flow' },
@@ -242,6 +248,6 @@ test('fresh sign-in resolves a handle during preflight and skips a second restor
     expect(await reload.text()).toContain('autocomplete="new-password"')
     expect(restores).toBe(2)
   } finally {
-    db.db.close()
+    await db.close()
   }
 })

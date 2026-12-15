@@ -49,9 +49,13 @@ jobs:
         with:
           node-version: 26
       - run: |
+          npm install -g "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
           sudo apt-get update
           sudo apt-get install -y age
           bash scripts/test-backup.sh
+      - name: Verify shared PostgreSQL state across processes
+        run: bash scripts/test-cluster.sh
 
   image:
     strategy:

@@ -1,13 +1,11 @@
 import type { H3Event } from 'nitro'
 import { check } from '../core/validation.ts'
-import { hash } from '../core/crypto.ts'
 import { hawk } from '../core/hawk.ts'
-import { locked } from '../core/lock.ts'
 import { storageHandler } from '../http/handler.ts'
 import type { Context, RequestContext } from '../http/context.ts'
 import { credential } from '../firefox/tokens.ts'
 import { withSpace } from './execute.ts'
-import { resource, type Resource } from './resource.ts'
+import { plan, resource, type Resource } from './resource.ts'
 
 export function storageTarget(c: Context, event: H3Event) {
   const params = event.context.params
@@ -29,18 +27,23 @@ async function execute(c: RequestContext, event: H3Event, run: (resource: Resour
   const { uid, params } = storageTarget(c, event)
   const verify = (id: string) => credential(db, origin, uid, id)
   const started = performance.now()
-  const id = hawk(req, origin, body, db, (id) => verify(id).key)
-  const user = verify(id)
+  let signed!: Awaited<ReturnType<typeof credential>>
+  const id = await hawk(req, origin, body, db, async (id) => {
+    signed = await verify(id)
+    return signed.key
+  })
   const queued = performance.now()
   if (c.timings) c.timings.auth = queued - started
-  return locked('sync:' + user.did, async () => {
+  return db.locked('sync:' + signed.did, async () => {
     if (c.timings) c.timings.queue = performance.now() - queued
-    check(verify(id).key === user.key, 401)
-    return withSpace(c, user, async (store) => {
+    const user = await verify(id)
+    check(user.key === signed.key, 401)
+    const target = await plan(c, params, user)
+    return withSpace(c, user, target.selection, async (store) => {
       const before = store.state.modified
       res.setHeader('X-Weave-Timestamp', Math.max(Date.now() / 1000, before).toFixed(2))
-      const target = resource(c, store, hash(user.did + ':' + user.kid), params)
-      const result = target && (await run(target))
+      const current = resource(c, store, target)
+      const result = current && (await run(current))
       if (before !== store.state.modified)
         res.setHeader('X-Weave-Timestamp', store.state.modified.toFixed(2))
       return result

@@ -3,9 +3,9 @@ import { check } from '../../../core/validation.ts'
 import { keys } from '../../../core/keys.ts'
 import { mobileRefresh, mobileSession } from '../../../firefox/mobile.ts'
 
-export default handler((ctx) => {
+export default handler(async (ctx) => {
   check(!mobileSession(ctx), 403)
   mobileRefresh(ctx)
   const uid = ctx.url.searchParams.get('uid')
-  return { exists: !!uid && !!ctx.db.get(keys.uid(uid)) }
+  return { exists: !!uid && !!(await ctx.db.get(keys.uid(uid))) }
 })

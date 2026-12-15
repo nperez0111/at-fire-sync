@@ -13,10 +13,10 @@ const browser = 'reset-browser'
 async function fixture() {
   const db = new Store(':memory:')
   const client = await oauthClient(db, 'https://sync.example.org', scope)
-  const dpopJwk = db.get(keys.oauthSigningKey)
-  db.set(keys.browser(browser), did)
-  db.set(keys.at(did), { dpopJwk, tokenSet: { sub: did, iss, access_token: 'old' } })
-  db.set(keys.state('reset'), { dpopJwk, iss, verifier: 'fixture' })
+  const dpopJwk = await db.get(keys.oauthSigningKey)
+  await db.set(keys.browser(browser), did)
+  await db.set(keys.at(did), { dpopJwk, tokenSet: { sub: did, iss, access_token: 'old' } })
+  await db.set(keys.state('reset'), { dpopJwk, iss, verifier: 'fixture' })
   const revoked: string[] = []
   const server = {
     issuer: iss,
@@ -40,39 +40,39 @@ test('real SDK grant replacement preserves the reset browser, but revocation sig
   try {
     await authorization.run({ did, browser }, callback)
     expect(revoked).toEqual(['old'])
-    expect(db.get(keys.at(did)).tokenSet.access_token).toBe('new')
-    expect(db.get(keys.browser(browser))).toBe(did)
+    expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('new')
+    expect(await db.get(keys.browser(browser))).toBe(did)
     await grantStore(db).del(did)
-    expect(db.get(keys.browser(browser))).toBeUndefined()
+    expect(await db.get(keys.browser(browser))).toBeUndefined()
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('a different account returned during reset retains its original grant and browsers', async () => {
   const { db, callback, revoked } = await fixture()
   try {
-    db.set(keys.browser('other'), 'did:plc:other')
+    await db.set(keys.browser('other'), 'did:plc:other')
     await expect(
       authorization.run({ did: 'did:plc:other', browser: 'other' }, callback),
     ).rejects.toThrow()
     expect(revoked).not.toContain('old')
     expect(revoked).toContain('new')
-    expect(db.get(keys.at(did)).tokenSet.access_token).toBe('old')
-    expect(db.get(keys.browser(browser))).toBe(did)
+    expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('old')
+    expect(await db.get(keys.browser(browser))).toBe(did)
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('a stale sign-in cannot revoke a newer post-reset grant', async () => {
   const { db, callback, revoked } = await fixture()
   try {
-    db.set(keys.resetAt(did), 100)
+    await db.set(keys.resetAt(did), 100)
     await expect(authorization.run({ started: 99 }, callback)).rejects.toThrow()
     expect(revoked).not.toContain('old')
-    expect(db.get(keys.at(did)).tokenSet.access_token).toBe('old')
+    expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('old')
   } finally {
-    db.db.close()
+    await db.close()
   }
 })

@@ -5,7 +5,7 @@ type SyncStatus = {
   usage?: { bytes?: number; limit: number; manifest: number; manifestLimit: number }
   lastSuccess?: number
   lastFailure?: number
-  error?: 'size' | 'authorization' | 'quota' | 'unavailable'
+  error?: 'size' | 'authorization' | 'quota' | 'unavailable' | 'format'
   bytes?: number
   collections?: Record<string, { count: number; bytes: number; modified: number }>
 }
@@ -121,6 +121,8 @@ function Storage({ status }: { status: SyncStatus }) {
 
 function guidance(error: SyncStatus['error']) {
   switch (error) {
+    case 'format':
+      return 'This server can’t read the Sync format in your Space. Check that you have the data you want in Firefox before resetting. A reset erases the synced copy and disconnects all devices.'
     case 'size':
       return 'Sync data exceeded a size limit. Try syncing fewer collections in Firefox.'
     case 'authorization':
@@ -165,11 +167,17 @@ function Connection({ linked, status }: Pick<Account, 'linked' | 'status'>) {
         )}
       </dl>
       {failed && <p>{guidance(status.error)}</p>}
-      {linked && (
+      {failed && status.error === 'format' ? (
         <p>
-          Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
-          latest result.
+          <a href="/reset">Review reset options</a>
         </p>
+      ) : (
+        linked && (
+          <p>
+            Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
+            latest result.
+          </p>
+        )
       )}
     </section>
   )

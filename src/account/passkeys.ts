@@ -1,7 +1,6 @@
 import { keys } from '../core/keys.ts'
 import * as v from 'valibot'
 import { check, jsonObject, parse } from '../core/validation.ts'
-import { locked } from '../core/lock.ts'
 import { checkLink } from '../firefox/link.ts'
 import type { RequestContext } from '../http/context.ts'
 import { verifyGeneration } from '../space/generation.ts'
@@ -23,26 +22,30 @@ const request = v.variant('action', [
   }),
 ])
 
-export function passkey(ctx: RequestContext, operation: v.InferInput<typeof request>['action']) {
-  const { did, browser } = checkPage(ctx)
+export async function passkey(
+  ctx: RequestContext,
+  operation: v.InferInput<typeof request>['action'],
+) {
+  const { did, browser } = await checkPage(ctx)
   const { db, req, origin } = ctx
   check(req.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json')
   const { action, data } = parse(request, { action: operation, data: JSON.parse(ctx.body) })
   if (action !== 'load') check(data.did === did, 403)
 
-  const current = () => {
-    check(db.get(keys.browser(browser)) === did, 403)
-    check(!db.get(keys.resetPending(did)), 409)
-    if (action !== 'load') check(checkLink(db, did, origin, data.kid, data.proof)?.did === did, 409)
+  const current = async () => {
+    check((await db.get(keys.browser(browser))) === did, 403)
+    check(!(await db.get(keys.resetPending(did))), 409)
+    if (action !== 'load')
+      check((await checkLink(db, did, origin, data.kid, data.proof))?.did === did, 409)
   }
 
-  return locked(keys.link(did), () =>
-    locked('sync:' + did, async () => {
-      current()
+  return db.locked(keys.link(did), () =>
+    db.locked('sync:' + did, async () => {
+      await current()
       const call = await ctx.getRemote(ctx.oauth, did)
       if (action === 'load') {
         const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
-        current()
+        await current()
         if (space === null) return { did, entries: [] }
         check(isPersonal(space, did), 403)
       } else {
@@ -50,7 +53,7 @@ export function passkey(ctx: RequestContext, operation: v.InferInput<typeof requ
       }
 
       const { entries, commit } = await openPasskeys(call, did, origin)
-      current()
+      await current()
       if (action === 'load') return { did, entries }
       if (action === 'save') {
         entries.push({ name: data.name, envelope: data.envelope })

@@ -9,27 +9,26 @@ import { Store } from '../src/core/store.ts'
 import { type Context } from '../src/http/context.ts'
 import { open } from '../src/space/publish.ts'
 import { remote } from '../src/space/remote.ts'
-import { type Snapshot } from '../src/space/snapshot.ts'
-import * as spaces from '../src/space/publish.ts'
+import { space } from './benchmark.ts'
 import { result, testApp, testDevice } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://storage.example.org'
-function fixture(db = new Store(':memory:'), owner = 'alice', namespace = owner) {
-  const state: Snapshot = { modified: 0, collections: {} }
-  const store = {
-    state,
-    owner,
-    revision: '',
-    usage: { bytes: 0, limit: 100, manifest: 0, manifestLimit: 100 },
-    commit: async () => {},
-  }
+async function fixture(db = new Store(':memory:'), owner = 'alice', namespace = owner) {
+  const account = 'did:plc:' + owner
   const key = '1700000000000-' + hash(namespace).slice(0, 22)
-  const issue = testDevice(db, origin, 'did:plc:' + owner, key)
-  const app = testApp(db, origin, { getRemote: async () => async () => null })
+  const issue = await testDevice(db, origin, account, key)
+  const pds = space(account, key)
+  const fault = { fail: false }
+  const app = testApp(db, origin, {
+    getRemote: async () => async (op, args) => {
+      if (op === 'applyWrites' && fault.fail) throw new Failure(503)
+      return pds.call(op, args)
+    },
+  })
   async function run(path: string, method = 'GET', data?: unknown, headers = {}) {
-    const token = issue()
+    const token = await issue()
     const full = '/1.5/' + token.uid + path
     const nonce = random(),
       ts = now()
@@ -38,24 +37,19 @@ function fixture(db = new Store(':memory:'), owner = 'alice', namespace = owner)
       `hawk.1.header\n${ts}\n${nonce}\n${method}\n${full}\nstorage.example.org\n443\n\n\n`,
     )
     const authorization = `Hawk id="${token.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
-    const snapshot = vi.spyOn(spaces, 'open').mockResolvedValue(store)
-    try {
-      return await result(
-        await app.request(full, {
-          method,
-          headers: { authorization, ...headers },
-          body: JSON.stringify(data),
-        }),
-      )
-    } finally {
-      snapshot.mockRestore()
-    }
+    return result(
+      await app.request(full, {
+        method,
+        headers: { authorization, ...headers },
+        body: JSON.stringify(data),
+      }),
+    )
   }
-  return { state, store, run }
+  return { ...pds, fault, run }
 }
 
 test('record IDs decode once and encoded collection names fail closed', async () => {
-  const { run } = fixture()
+  const { run } = await fixture()
   const path = '/storage/tabs/a%2Fb%20%252F'
   await run(path, 'PUT', { payload: 'ok' })
   assert.equal((await run(path)).id, 'a/b %2F')
@@ -66,9 +60,9 @@ test('record IDs decode once and encoded collection names fail closed', async ()
 })
 
 test('DELETE only accepts a single ids filter on a collection', async () => {
-  const { run, state } = fixture()
+  const { run, records } = await fixture()
   await run('/storage/tabs', 'POST', [{ id: 'a' }, { id: 'b' }])
-  const before = JSON.stringify(state)
+  const before = structuredClone(records)
   for (const path of [
     '/?ids=a',
     '/storage?older=1',
@@ -81,19 +75,19 @@ test('DELETE only accepts a single ids filter on a collection', async () => {
   ]) {
     await assert.rejects(run(path, 'DELETE'), { status: 400 })
   }
-  assert.equal(JSON.stringify(state), before)
+  assert.deepEqual(records, before)
   await run('/storage/tabs?ids=a', 'DELETE')
   assert.deepEqual(await run('/storage/tabs'), ['b'])
 })
 
 test('stale batches cannot append or commit after replacement or a wipe', async () => {
   for (const wipe of [false, true]) {
-    const { run, store } = fixture()
+    const { run, records, head } = await fixture()
     const path = '/storage/tabs?batch='
-    store.revision = '1:old'
+    await run('/storage', 'DELETE')
     const { batch } = (await run(path + 'true', 'POST', [{ id: 'a' }])) as { batch: string }
     if (wipe) await run('/storage', 'DELETE')
-    store.revision = wipe ? '2:wiped' : '1:replacement'
+    else records.set(head, { ...records.get(head), prefix: random() })
     for (const suffix of ['', '&commit=true']) {
       await assert.rejects(run(path + batch + suffix, 'POST', []), { status: 412 })
     }
@@ -104,13 +98,14 @@ test('stale batches cannot append or commit after replacement or a wipe', async 
 test('pending batch limits cover key rotations and all users; existing batches can finish', async () => {
   const db = new Store(':memory:')
   const path = '/storage/tabs?batch='
-  const start = (user: string, key = user) => fixture(db, user, key).run(path + 'true', 'POST', [])
+  const start = async (user: string, key = user) =>
+    (await fixture(db, user, key)).run(path + 'true', 'POST', [])
   const { batch } = (await start('alice')) as { batch: string }
   for (let i = 1; i < 8; i++) await start('alice')
   await assert.rejects(start('alice', 'rotated'), { status: 429 })
   for (let i = 8; i < 128; i++) await start(String(i))
   await assert.rejects(start('bob'), { status: 429 })
-  const { run } = fixture(db)
+  const { run } = await fixture(db)
   await run(path + batch, 'POST', [{ id: 'a' }])
   await run(path + batch + '&commit=true', 'POST', [])
   await start('bob')
@@ -168,7 +163,7 @@ test('lost final write response succeeds only for the exact attempted head', asy
 })
 
 test('TTL lasts the full interval, is hidden and never revives expired fields', async () => {
-  const { run, state } = fixture()
+  const { run } = await fixture()
   const start = 1700000000990
   const path = '/storage/tabs/a'
   try {
@@ -180,7 +175,7 @@ test('TTL lasts the full interval, is hidden and never revives expired fields', 
     await assert.rejects(run(path), { status: 404 })
     assert.deepEqual(await run('/info/collection_counts'), { tabs: 0 })
     await run(path, 'PUT', { sortindex: 2 })
-    assert.equal(state.collections[':tabs'].items[':a'].payload, '')
+    assert.equal((await run(path)).payload, '')
     await run(path, 'PUT', { ttl: 0 })
     assert.deepEqual(await run('/storage/tabs'), [])
   } finally {
@@ -189,36 +184,38 @@ test('TTL lasts the full interval, is hidden and never revives expired fields', 
 })
 
 test('sparse batch merges, null resets, special keys and retry after commit failure', async () => {
-  const { run, state, store } = fixture()
+  const { run, records, fault } = await fixture()
   const path = '/storage/__proto__'
   const id = 'constructor'
   await run(path + '/' + id, 'PUT', { payload: 'old', sortindex: 8, ttl: 500 })
-  const before = JSON.stringify(state)
+  const before = structuredClone(records)
   const { batch } = (await run(path + '?batch=true', 'POST', [
     { id, payload: 'new', ttl: null },
   ])) as { batch: string }
   const commit = path + '?batch=' + batch + '&commit=true'
-  store.commit = async () => {
-    throw new Failure(503)
-  }
+  fault.fail = true
   await assert.rejects(run(commit, 'POST', [{ id, sortindex: null }]), { status: 503 })
   await assert.rejects(run('/storage', 'DELETE'), { status: 503 })
-  assert.equal(JSON.stringify(state), before)
-  store.commit = async () => {}
+  assert.deepEqual(records, before)
+  fault.fail = false
   await run(commit, 'POST', [
     { id, sortindex: null },
     { id: '__proto__', payload: 'ok' },
   ])
-  const row = state.collections[':__proto__'].items[':constructor']
-  assert.equal(row.payload, 'new')
-  assert.equal(row.sortindex, undefined)
-  assert.equal(row.expires, undefined)
-  assert.equal(state.collections[':__proto__'].items[':__proto__'].payload, 'ok')
+  try {
+    vi.setSystemTime(Date.now() + 501000)
+    const row = await run(path + '/' + id)
+    assert.equal(row.payload, 'new')
+    assert.equal(row.sortindex, undefined)
+  } finally {
+    vi.useRealTimers()
+  }
+  assert.equal((await run(path + '/__proto__')).payload, 'ok')
   await assert.rejects(run(commit, 'POST', []), { status: 400 })
 })
 
 test('invalid BSOs fail individually but ambiguous IDs reject the entire POST', async () => {
-  const { run } = fixture()
+  const { run } = await fixture()
   const path = '/storage/tabs'
   const result = await run(path, 'POST', [
     { id: 'a', payload: 'ok', modified: 'ignored' },
@@ -234,7 +231,7 @@ test('invalid BSOs fail individually but ambiguous IDs reject the entire POST', 
 })
 
 test('UTF-8 payload limits exclude metadata and count repeated batch uploads', async () => {
-  const { run } = fixture()
+  const { run } = await fixture()
   const path = '/storage/tabs?batch='
   const payload = 'é'.repeat(131072)
   const post = ['a', 'b', 'c', 'd'].map((id) => ({ id, payload }))
@@ -255,7 +252,7 @@ test('UTF-8 payload limits exclude metadata and count repeated batch uploads', a
 })
 
 test('malformed paths, unsafe preconditions and expired batches fail closed', async () => {
-  const { run, state } = fixture()
+  const { run, records } = await fixture()
   await assert.rejects(run('/storage/tabs/%FF'), { status: 400 })
   await assert.rejects(run('/storage/tabs?newer=Infinity'), { status: 400 })
   await assert.rejects(
@@ -271,19 +268,19 @@ test('malformed paths, unsafe preconditions and expired batches fail closed', as
     await assert.rejects(run('/storage/tabs?batch=' + batch + '&commit=true', 'POST', []), {
       status: 400,
     })
-    assert.equal(state.modified, 0)
+    assert.equal(records.size, 0)
   } finally {
     vi.useRealTimers()
   }
 })
 
-test('malformed claims, invalid link secrets and unbound credentials are rejected', () => {
+test('malformed claims, invalid link secrets and unbound credentials are rejected', async () => {
   const db = new Store(':memory:')
-  const token = testDevice(db, origin, did, kid)()
+  const token = await (await testDevice(db, origin, did, kid))()
   const verify = () => credential(db, origin, String(token.uid), token.id)
-  assert.equal(verify().key, token.key)
+  assert.equal((await verify()).key, token.key)
   const binding = 'hawk-grant:' + hash(token.id)
-  const grant = db.get(binding)
+  const grant = await db.get(binding)
   const claims = JSON.parse(Buffer.from(token.id, 'base64url').toString())
   for (const id of [
     token.id + '=',
@@ -291,48 +288,78 @@ test('malformed claims, invalid link secrets and unbound credentials are rejecte
       Buffer.from(JSON.stringify(c)).toString('base64url'),
     ),
   ]) {
-    db.set('hawk-grant:' + hash(id), grant)
-    assert.throws(() => credential(db, origin, String(token.uid), id), { status: 401 })
+    await db.set('hawk-grant:' + hash(id), grant)
+    await assert.rejects(credential(db, origin, String(token.uid), id), { status: 401 })
   }
-  const link = db.get('link:' + did)
-  db.set('link:' + did, { ...link, secret: [link.secret] })
-  assert.throws(verify, { status: 401 })
-  db.set('link:' + did, link)
-  db.set(grant, { ...db.get(grant), did: 'did:plc:other' })
-  assert.throws(verify, { status: 401 })
-  db.set(grant, { ...db.get(grant), did })
-  db.del(binding)
-  assert.throws(verify, { status: 401 })
+  const link = await db.get('link:' + did)
+  await db.set('link:' + did, { ...link, secret: [link.secret] })
+  await assert.rejects(verify(), { status: 401 })
+  await db.set('link:' + did, link)
+  await db.set(grant, { ...(await db.get(grant)), did: 'did:plc:other' })
+  await assert.rejects(verify(), { status: 401 })
+  await db.set(grant, { ...(await db.get(grant)), did })
+  await db.del(binding)
+  await assert.rejects(verify(), { status: 401 })
 })
 
-test('invalid Space heads, oversized chunks and corrupt snapshots fail before writes', async () => {
-  const content = Buffer.from('{}').toString('base64')
-  const oversized = Buffer.from('{}'.padEnd(48001)).toString('base64')
-  const corrupt = Buffer.from('{"__proto__":{}}').toString('base64')
-  const array = Buffer.from('[]').toString('base64')
-  function head(chunk: string) {
-    const chunks = [hash(chunk) + '-' + random().slice(0, 22)]
-    const manifest = JSON.stringify({
-      modified: 1,
-      collections: { ':tabs': { modified: 1, chunks } },
-    })
-    return { format: 2, prefix: random(), version: 1, manifest, digest: hash(manifest) }
+test('invalid Space heads fail before fetching pages or writing', async () => {
+  const { run, records, head, seed, stats } = await fixture()
+  seed({
+    modified: 1,
+    collections: {
+      ':tabs': { modified: 1, items: { ':a': { id: 'a', payload: 'ok', modified: 1 } } },
+    },
+  })
+  const valid = records.get(head)
+  for (const value of [
+    {},
+    { ...valid, prefix: '../other' },
+    { ...valid, count: 1 },
+    { ...valid, version: 0 },
+  ]) {
+    records.set(head, value)
+    await assert.rejects(run('/storage/tabs/a', 'PUT', { payload: 'no' }), { status: 503 })
   }
-  for (const [value, chunk] of [
-    [{}, content],
-    [head(corrupt), corrupt],
-    [head(array), array],
-    [head(oversized), oversized],
-    [{ ...head(content), prefix: '../other' }, content],
-    [{ ...head(content), count: 1 }, content],
-  ] as const) {
-    const call = async (op: string, args: Record<string, unknown>) => {
-      if (op === 'getSpace')
-        return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-      assert.equal(op, 'getRecord')
-      if (args.rkey === 'generation') return marker(did, kid)
-      return { value: String(args.rkey).startsWith('head-') ? value : { content: chunk } }
-    }
-    await assert.rejects(open(call, did, kid, marker(did, kid).value.digest), { status: 503 })
-  }
+  assert.equal(stats.chunks, 0)
+  assert.equal(stats.writtenBytes, 0)
+})
+
+test('Sync info, recent history and a small write skip unrelated pages even with diagnostics enabled', async () => {
+  const { run, seed, stats, verify } = await fixture()
+  const items = Object.fromEntries(
+    Array.from({ length: 300 }, (_, i) => {
+      const id = String(i)
+      return [':' + id, { id, modified: i + 1, payload: hash(id).repeat(100) }]
+    }),
+  )
+  const { added } = seed({
+    modified: 300,
+    collections: {
+      ':history': { modified: 300, items },
+      ':tabs': { modified: 1, items: { ':a': { id: 'a', payload: '旧', modified: 1 } } },
+    },
+  })
+  assert.deepEqual(await run('/info/collections'), { history: 300, tabs: 1 })
+  assert.deepEqual(await run('/info/collection_counts'), { history: 300, tabs: 1 })
+  assert.deepEqual(await run('/info/collection_usage'), {
+    history: (300 * 4300) / 1024,
+    tabs: 3 / 1024,
+  })
+  assert.deepEqual(await run('/info/quota'), [(300 * 4300 + 3) / 1024, null])
+  assert.equal(stats.chunks, 0)
+  await run('/storage/tabs/a', 'PUT', { payload: 'new' })
+  assert.equal(stats.chunks, 1)
+  assert.deepEqual(await run('/storage/history?sort=newest&limit=3&offset=2'), [
+    '297',
+    '296',
+    '295',
+  ])
+  assert.ok(stats.chunks > 1 && stats.chunks < added.size / 2)
+  assert.deepEqual(await run('/storage/history?newer=298'), ['299', '298'])
+  assert.deepEqual((await verify()).state.collections[':history'].items, items)
+  assert.deepEqual(await run('/storage/history?ids=1,2&limit=1'), ['2'])
+  await run('/storage/history/134', 'PUT', { payload: 'changed' })
+  assert.ok(stats.chunks < added.size / 2)
+  assert.equal((await verify()).state.collections[':history'].items[':134'].payload, 'changed')
+  assert.deepEqual(await run('/storage/history?sort=oldest&limit=2'), ['0', '1'])
 })
