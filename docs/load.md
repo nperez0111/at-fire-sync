@@ -15,6 +15,28 @@ account and `PDS_LATENCY_MS=5` per call. Each payload is a
 deterministic 731-byte opaque string. The smaller `benchmark.ts` mixes history
 and bookmarks and defaults to zero simulated delay.
 
+## Traffic regression tests
+
+Run `corepack pnpm test test/traffic.test.ts` offline. Each test seeds 6,000
+history records and 1,000 bookmarks with 731-byte payloads in a fresh cache
+namespace. A 1 ms simulated delay exposes overlapping requests. The tests gate
+traffic rather than elapsed time. These are ceilings per operation:
+
+| Phase                           | Calls | Chunk GETs | Read bytes | Written bytes |
+| ------------------------------- | ----: | ---------: | ---------: | ------------: |
+| Metadata, warm recent or reopen |     3 |          0 |      4,000 |             0 |
+| Newest 101 history rows, cold   |     9 |          6 |    220,000 |             0 |
+| Cold bookmark edit              |    10 |          6 |    180,000 |       180,000 |
+| 24 scattered history IDs        |    37 |         34 |  1,800,000 |             0 |
+| First history churn batch       |    12 |          8 |    260,000 |       280,000 |
+| Each of 15 subsequent batches   |     7 |          3 |    150,000 |       280,000 |
+
+Each operation gets three checks plus chunk GETs and exactly one `applyWrites`
+for a mutation. Metadata checks overlap; scattered reads must reach four to six
+concurrent calls. Each churn batch updates and deletes adjacent old records
+and inserts a new visit. After each workload, an uncached traversal checks the
+entire profile, head version and exact set of reachable chunks against storage.
+
 ## What a 50,000-record history costs
 
 One Linux arm64 run on Node 22.24.0, with a 39.22 MB profile. Phases share a

@@ -48,6 +48,7 @@ check=$(sed 's/ready all/check all/;s/current/ready/' ready | inventory check)
 [[ $baseline == "$check" ]]
 changed=$(sed 's/missing-scope/missing-grant/' ready | inventory ready)
 [[ $baseline != "$changed" ]]
-for bad in 's/current/verified/' 's/batches 0/batches 1/' 's/journals 0/journals 1/' '$d'; do
+for bad in 's/current/empty/' 's/current/ready/' 's/current/verified/' 's/batches 0/batches 1/' 's/journals 0/journals 1/' '1d' '$d'; do
   if sed "$bad" ready | inventory ready >/dev/null; then exit 1; fi
 done
+if sed 's/ready all/check all/;s/current/empty/' ready | inventory check >/dev/null; then exit 1; fi

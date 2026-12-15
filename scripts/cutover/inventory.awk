@@ -1,6 +1,6 @@
 # Compare the scope, account bindings and exact exceptions, allowing conversion
 # outcomes and staging metrics to change between check and ready.
-NR == 1 && $0 == "live-batches 0" { next }
+NR == 1 { if ($0 != "live-batches 0") exit 1; next }
 NR == 2 && NF == 10 && $1 == "inventory-v1" && $2 == mode && $3 == "all" &&
   $5 == "links" && $6 ~ /^[1-9][0-9]*$/ && $7 == "journals" && $8 == "0" &&
   $9 == "resets" && $10 == "0" {
@@ -18,7 +18,7 @@ $1 in links && !($1 in outcomes) {
     outcomes[$1] = $3
     next
   }
-  if (NF == 2 && ($2 ~ /^(current|empty)$/ || (mode == "check" && $2 == "ready"))) {
+  if (NF == 2 && ($2 == "current" || (mode == "check" && $2 == "ready"))) {
     outcomes[$1] = "included"
     next
   }

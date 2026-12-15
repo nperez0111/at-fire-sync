@@ -9,7 +9,7 @@ import type { Selection, Snapshot } from '../src/space/snapshot.ts'
 import { marker } from './generation.ts'
 
 export function counters() {
-  return { calls: 0, chunks: 0, readBytes: 0, writtenBytes: 0, peakCalls: 0, active: 0 }
+  return { calls: 0, chunks: 0, writes: 0, readBytes: 0, writtenBytes: 0, peakCalls: 0, active: 0 }
 }
 
 // Shared by the benchmarks and page tests. Seed without warming the reader cache.
@@ -44,6 +44,7 @@ export function space(did: string, kid: string, stats = counters(), latency = 0)
     if (latency) await new Promise((resolve) => setTimeout(resolve, latency))
     stats.active--
     if (op === 'applyWrites') {
+      stats.writes++
       const size = Buffer.byteLength(JSON.stringify(args))
       const writes = args.writes as { $type: string; rkey: string; value?: object }[]
       assert.ok(size <= 1_000_000 && writes.length <= 200)

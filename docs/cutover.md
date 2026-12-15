@@ -52,6 +52,12 @@ the preparation checks below.
    at that SHA. Confirm backup recovery, old runtime digest, available quota,
    metadata availability during downtime and access to deployment verification.
    Keep SQLite for this change; migrate databases separately.
+6. Match every target PDS implementation and revision to the
+   [provider conflict evidence](provider-conflicts.md). For unknown builds
+   rehearse on a disposable account on the same implementation before
+   including any owners. Require atomic conflict rejection and exactly one
+   winner for competing guard rotations. A successful ordinary Sync is not
+   evidence of either. Stop on inconclusive results or unverified providers.
 
 ## Freeze, reconcile and convert
 
@@ -72,7 +78,9 @@ upload account identifiers, database contents, grants or reports to Actions.
    Capture successful stdout as `check.inventory`, stderr separately. Before
    writes obtain independent approval of its SHA-256, exact candidate record,
    backup ID, target, freeze time, bindings and explicit exceptions (or none),
-   reasons and follow-up owners. Save this private record as `decisions`.
+   reasons and follow-up owners. Include the provider versions and evidence
+   for each, plus the recovery support dates below. Save this private record
+   as `decisions` so the fingerprint covers it.
 3. Convert a canary, then the reviewed inventory. Repeat checks, back up
    again and verify indexed Sync with the **pinned candidate** on an isolated
    disposable account. Before cleanup, use only the converter's documented
@@ -82,8 +90,9 @@ upload account identifiers, database contents, grants or reports to Actions.
    journal state. Never restart old writers.
 4. After cleanup require two successful, unfiltered `ready` runs while frozen.
    Compare stdout byte-for-byte (`cmp ready.inventory repeat.inventory`).
-   Require zero batches, journals and resets; every binding must be current,
-   empty or an exact approved deferral. Review stderr and exit codes. From
+   Require zero batches, journals and resets; every binding must be `current`
+   or an exact approved deferral. Even a marker-only owner needs a verified
+   indexed head. Review stderr and exit codes. From
    the clean server checkout compute the private evidence fingerprint:
 
    ```sh
@@ -127,11 +136,26 @@ upload account identifiers, database contents, grants or reports to Actions.
 
 ## After cutover
 
-Once all targets are reconciled, retire the converter checkout, codec equality
-check and inventory-specific inputs in a reviewed follow-up. Keep CI's single
-build, scans, signed candidate record, explicit digest promotion, protected
-release review and running-image verification. Until then every promotion
-requires the full gate. No production activation is part of this change.
+Record the UTC reopening time. Support returning owners for **at least 90 days**
+after reopening, including owners whose link was lost. Publish the end date
+and contact path before cutover. Give at least 30 days' notice before ending
+support. A verified `recover2:` hint lasts 24 hours, not the whole support
+window; owners can repeat verification. Track requests and deferred bindings
+privately. Never reset a Space or discard a journal to close the list.
+
+- After the first verified production transfer and reconciliation of the
+  approved inventory, remove converter CI coupling, codec equality and
+  inventory-specific promotion inputs together in a reviewed follow-up.
+  Until then every promotion requires the full gate. Keep single builds,
+  scans, signed candidate records, digest promotion, protected release review
+  and running-image verification.
+- Keep the pinned operator revision usable during the support window. Before
+  each repair verify its codec against the running server and test recovery
+  in isolation. After the window and notice period, retire `recover2:` hint
+  issuance, migration UI and the operator checkout only when there are no
+  outstanding deferrals, requests, live hints, resets or journals. Extend the
+  window if needed. Archive the converter revision and evidence privately.
+  Unknown formats must still fail closed.
 
 Offline checks: `bash scripts/cutover/test.sh` exercises approval binding,
 inventory drift and runtime mismatches using fixtures only.
