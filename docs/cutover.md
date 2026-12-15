@@ -20,8 +20,8 @@ the preparation checks below.
    secrets, `PORTAINER_DOCKER_API` (trusted HTTPS
    `https://HOST/api/endpoints/ID/docker`) and `COMPOSE_PROJECT` variables.
    Use restricted read access to running containers on the actual serving
-   endpoint. Rehearse in isolation: the webhook must redeploy the configured
-   digest pin, and Docker must report the pinned `Image`, matching config
+   endpoint. Rehearse in isolation: the webhook must pull `:main`,
+   and Docker must report the expected `:main` repository, matching config
    `ImageID`, revision label and health. This verifier assumes **one** `sync`
    container on that Compose endpoint. Stop for another topology; implement
    verification of every serving replica first. Disable floating-tag watchers.
@@ -108,9 +108,9 @@ upload account identifiers, database contents, grants or reports to Actions.
 
 ## Promote once
 
-1. For main, stage the exact `AT_FIRE_SYNC_IMAGE=image@sha256:…` setting
-   for the next Portainer redeploy while traffic is closed. Do not start the
-   service yet. Dispatch **Promote tested candidate** on the same frozen ref
+1. Keep the hosted stack on `ghcr.io/nperez0111/at-fire-sync:main`. Leave its
+   container stopped but present for preflight. Only promotion moves the tag
+   to the approved digest and triggers the webhook to pull it. Dispatch **Promote tested candidate** on the same frozen ref
    with CI run ID, CI attempt, full index digest and evidence fingerprint
    (64 lowercase hex characters). Stable tags publish version aliases only;
    they never deploy. Do not publish stable aliases before hosted readiness.
