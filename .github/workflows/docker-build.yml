@@ -1,4 +1,4 @@
-name: Publish Docker image
+name: Stage signed candidate
 on:
   workflow_call:
 
@@ -12,6 +12,16 @@ jobs:
       - name: Require main or a stable release
         run: |
           [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ops/convert-indexed-spaces
+          path: converter
+          persist-credentials: false
+      - name: Pin compatible converter
+        run: bash scripts/cutover/codec.sh converter > codec.json
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: runtime-*
@@ -31,13 +41,15 @@ jobs:
           for arch in amd64 arm64; do
             docker load -i "runtime-$arch/sync.tar"
             test "$(docker image inspect --format '{{.Architecture}}' "sync:$arch")" = "$arch"
+            test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "sync:$arch")" = "$GITHUB_SHA"
+            docker image inspect --format '{{.Id}}' "sync:$arch" > "$arch.id"
             ref="$IMAGE:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
             docker tag "sync:$arch" "$ref"
             docker push "$ref"
             sources+=("$ref")
           done
           docker buildx imagetools create --metadata-file index.json \
-            --tag "$IMAGE:sha-$GITHUB_SHA" "${sources[@]}"
+            --tag "$IMAGE:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "${sources[@]}"
           digest=$(jq -er '."containerimage.descriptor".digest' index.json)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           cosign sign --yes "$IMAGE@$digest"
@@ -46,15 +58,18 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
-      - name: Promote the signed digest
+      - name: Record tested candidate
         env:
           DIGEST: ${{ steps.index.outputs.digest }}
         run: |
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            version=${GITHUB_REF_NAME#v}
-            tags=(-t "$IMAGE:$version" -t "$IMAGE:${version%.*}" -t "$IMAGE:latest")
-          else
-            tags=(-t "$IMAGE:main")
-          fi
-          docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
-          echo "Published \`$IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          jq --arg amd64 "$(cat amd64.id)" --arg arm64 "$(cat arm64.id)" \
+            '. + {image:env.IMAGE, digest:env.DIGEST, sha:env.GITHUB_SHA, ref:env.GITHUB_REF,
+              run:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT, amd64:$amd64, arm64:$arm64}' \
+            codec.json > candidate.json
+          sed 's/^/    /' candidate.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-${{ github.run_attempt }}
+          path: candidate.json
+          retention-days: 30
+          if-no-files-found: error

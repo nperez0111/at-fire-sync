@@ -41,7 +41,7 @@ export async function post(path, data) {
     const conflict = await r.json().catch(() => null)
     if (conflict?.code === 'unsupported_format')
       throw Error(
-        'This server can’t read the Sync format in your Space. Check your local Firefox data first, then review the reset options at /reset. Resetting erases the synced copy and disconnects all devices.',
+        'This server can’t read the format of your saved Sync data. Keep your recovery key private. Ask the server operator about recovering your Space. Don’t reset Sync — that erases the synced copy.',
       )
     if (conflict?.code === 'recovery_key_mismatch')
       throw new KeyMismatch(

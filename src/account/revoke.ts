@@ -114,7 +114,7 @@ export async function revokeAccount(
   await revokeFlows(db, did)
   await revokeGrants(db, did)
   await removeDevices(db, did)
-  for (const key of [keys.devices, keys.syncStatus, keys.existing, keys.link])
+  for (const key of [keys.devices, keys.syncStatus, keys.existing, keys.link, keys.retainedSpace])
     await db.del(key(did))
   await db.del(keys.uid(profile(did).uid))
   const batches = keys.batch(hash(did), '')

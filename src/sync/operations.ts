@@ -73,8 +73,7 @@ export async function write(target: Resource) {
   applyUpdates(copy, prepared.updates, time, t)
   await persist(target, t, copy)
   // The committed revision prevents replay even if the batch survives until expiry.
-  const { batchKey } = prepared
-  if (batchKey) await bestEffort(() => c.db.del(batchKey))
+  if (prepared.cleanup) await bestEffort(prepared.cleanup)
   modified(t)
   return id ? t : { success: input.success, failed: input.failed, modified: t }
 }
@@ -83,7 +82,7 @@ export function info({ store, info, time }: Resource) {
   return collectionInfo(store.summary(time), info)
 }
 
-export function list({ c, col, ids, visible, query }: Resource) {
+export function list({ c, store, col, ids, visible, query }: Resource) {
   const accept = c.req.headers.accept
   if (accept) {
     const formats = accept
@@ -97,7 +96,16 @@ export function list({ c, col, ids, visible, query }: Resource) {
     c.req.headers.accept = format
   }
   check(query)
-  return listRecords(c, col, ids, visible, query)
+  const rows =
+    !ids && c.req.method === 'GET'
+      ? store.scan({
+          newer: query.min,
+          older: query.max,
+          reverse: query.sort === 'newest',
+          limit: query.sort === 'index' ? undefined : query.limit + query.offset + 1,
+        })
+      : undefined
+  return listRecords(c, col, ids, visible, query, rows)
 }
 
 export function read({ item }: Resource) {

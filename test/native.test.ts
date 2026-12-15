@@ -100,7 +100,8 @@ for (const client_id of [iosClient, androidClient])
             return {}
           }
           if (op === 'applyWrites') {
-            expect(data.writes).toMatchObject([{ rkey: 'generation' }])
+            expect(data.writes).toHaveLength(4)
+            expect(data.writes).toContainEqual(expect.objectContaining({ rkey: 'generation' }))
             return {}
           }
           expect(op).toBe('getSpace')

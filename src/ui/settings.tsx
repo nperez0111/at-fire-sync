@@ -2,10 +2,9 @@ import { Devices, effect, Timestamp, type Device } from './devices.tsx'
 import { asset } from './assets.ts'
 
 type SyncStatus = {
-  usage?: { bytes?: number; limit: number; manifest: number; manifestLimit: number }
   lastSuccess?: number
   lastFailure?: number
-  error?: 'size' | 'authorization' | 'quota' | 'unavailable' | 'format'
+  error?: 'size' | 'authorization' | 'quota' | 'rate' | 'unavailable' | 'format'
   bytes?: number
   collections?: Record<string, { count: number; bytes: number; modified: number }>
 }
@@ -60,16 +59,6 @@ function Storage({ status }: { status: SyncStatus }) {
           <dd>{status.collections ? entries.length : '—'}</dd>
         </div>
       </dl>
-      {status.usage?.bytes !== undefined && (
-        <details>
-          <summary>Profile limits</summary>
-          <p>
-            Serialized data: {size(status.usage.bytes)} of {size(status.usage.limit)}. Manifest:{' '}
-            {size(status.usage.manifest)} of {size(status.usage.manifestLimit)}. Your provider may
-            set a separate storage quota.
-          </p>
-        </details>
-      )}
       {entries.length ? (
         <>
           <table>
@@ -103,9 +92,9 @@ function Storage({ status }: { status: SyncStatus }) {
             </tbody>
           </table>
           <p>
-            Sizes count UTF-8 bytes in visible record payloads at the last successful sync, not
-            total Space storage. Bars show each collection’s share. One record can hold several
-            tabs.
+            Sizes are the last reported UTF-8 payload sizes for each collection. They exclude
+            indexing and other storage overhead. Your AT provider sets your Space’s storage
+            allowance.
           </p>
         </>
       ) : (
@@ -122,9 +111,11 @@ function Storage({ status }: { status: SyncStatus }) {
 function guidance(error: SyncStatus['error']) {
   switch (error) {
     case 'format':
-      return 'This server can’t read the Sync format in your Space. Check that you have the data you want in Firefox before resetting. A reset erases the synced copy and disconnects all devices.'
+      return 'This server can’t read the format of your saved Sync data. Ask the server operator about recovering your Space. Keep your recovery key private. Don’t reset Sync — that erases the synced copy.'
     case 'size':
-      return 'Sync data exceeded a size limit. Try syncing fewer collections in Firefox.'
+      return 'A record or upload was too large. Try syncing again in Firefox.'
+    case 'rate':
+      return 'Your AT provider asked Firefox to slow down. Wait a few minutes before trying again.'
     case 'authorization':
       return 'Space access was denied. Sign in again and approve Firefox Space access at your AT provider.'
     case 'quota':
@@ -167,17 +158,11 @@ function Connection({ linked, status }: Pick<Account, 'linked' | 'status'>) {
         )}
       </dl>
       {failed && <p>{guidance(status.error)}</p>}
-      {failed && status.error === 'format' ? (
+      {linked && !(failed && status.error === 'format') && (
         <p>
-          <a href="/reset">Review reset options</a>
+          Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
+          latest result.
         </p>
-      ) : (
-        linked && (
-          <p>
-            Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
-            latest result.
-          </p>
-        )
       )}
     </section>
   )

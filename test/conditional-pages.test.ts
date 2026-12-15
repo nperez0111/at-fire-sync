@@ -21,7 +21,7 @@ async function fixture() {
       return [':' + id, { id, modified: i + 1, payload: hash(id).repeat(100) }]
     }),
   )
-  const { index, bytes } = pds.seed({
+  const { added } = await pds.seed({
     modified: 200,
     collections: {
       ':history': { modified: 100, items },
@@ -34,8 +34,15 @@ async function fixture() {
       },
     },
   })
-  const pages = index.collections[':history'].pages
-  const tail = pages.at(-1)!.chunks.map((ref) => `chunk-${hash(kid)}-${ref}`)
+  const payloads: string[] = []
+  const tail: string[] = []
+  for (const [ref, content] of added) {
+    const raw = Buffer.from(content, 'base64').toString()
+    const key = `chunk-${hash(kid)}-${ref}`
+    if (raw.includes('"payload"')) payloads.push(key)
+    if (raw.includes(items[':99'].payload)) tail.push(key)
+  }
+  assert.ok(tail.length > 0 && payloads.length > tail.length)
   async function request(
     suffix: string,
     headers = {},
@@ -57,30 +64,28 @@ async function fixture() {
       body: JSON.stringify(data),
     })
   }
-  return { ...pds, request, tail, bytes, db }
+  return { ...pds, request, tail, payloads, db }
 }
 
-test('collection preconditions use the head alone and preserve global diagnostics', async () => {
-  const { request, stats, db, did, bytes } = await fixture()
+test('collection preconditions skip payloads and preserve cached diagnostics', async () => {
+  const { request, stats, db, did, payloads, reads } = await fixture()
   try {
+    const tabs = { modified: 200, count: 1, bytes: 3 }
+    await db.set(keys.syncStatus(did), { collections: { tabs } })
     const unchanged = await request('?full=1', { 'x-if-modified-since': '100' })
     assert.equal(unchanged.status, 304)
     assert.equal(unchanged.headers.get('x-last-modified'), '100.00')
     assert.equal(await unchanged.text(), '')
     const status = await db.get(keys.syncStatus(did))
-    assert.equal(status.usage.bytes, bytes)
-    assert.equal(status.bytes, 430003)
-    assert.deepEqual(status.collections, {
-      history: { modified: 100, count: 100, bytes: 430000 },
-      tabs: { modified: 200, count: 1, bytes: 3 },
-    })
+    assert.ok(status.lastSuccess)
+    assert.deepEqual(status.collections.tabs, tabs)
     const failed = await request('', { 'x-if-unmodified-since': '99' }, [
       { id: '5', payload: 'no' },
     ])
     assert.equal(failed.status, 412)
     assert.equal(failed.headers.get('x-last-modified'), '100.00')
     assert.equal(await failed.text(), '0')
-    assert.equal(stats.chunks, 0)
+    assert.ok(payloads.every((key) => !reads.includes(key)))
     assert.equal(stats.writtenBytes, 0)
     const changed = await request('?limit=1', { 'x-if-modified-since': '99' })
     assert.deepEqual(await changed.json(), ['99'])
@@ -118,10 +123,10 @@ test('failed batch cleanup preserves commit success and cannot replay the write'
     const start = await request('?batch=true', {}, [{ id: '5', payload: 'committed' }])
     assert.equal(start.status, 202)
     const { batch } = await start.json()
-    const del = db.del.bind(db)
+    const compareBatch = db.compareBatch.bind(db)
     let attempted = false
-    db.del = async (key) => {
-      if (!key.startsWith(keys.batch(hash(did), ''))) return del(key)
+    db.compareBatch = async (key, expected, next) => {
+      if (next) return compareBatch(key, expected, next)
       attempted = true
       throw new Error('cleanup failed')
     }
@@ -142,12 +147,12 @@ test('failed batch cleanup preserves commit success and cannot replay the write'
   }
 })
 
-test('ID deletes preserve an untouched append page without loading it', async () => {
-  const { request, reads, tail, db, verify } = await fixture()
+test('ID deletes preserve an untouched newest page without loading it', async () => {
+  const { request, reads, tail, records, db, verify } = await fixture()
   try {
     const response = await request('?ids=5,6', {}, undefined, 'DELETE')
     assert.equal(response.status, 200)
-    assert.ok(tail.every((key) => !reads.includes(key)))
+    assert.ok(tail.every((key) => !reads.includes(key) && records.has(key)))
     const { items } = (await verify()).state.collections[':history']
     assert.equal(Object.keys(items).length, 98)
     assert.equal(items[':5'], undefined)
@@ -158,12 +163,13 @@ test('ID deletes preserve an untouched append page without loading it', async ()
   }
 })
 
-test('collection deletes check the timestamp and retire pages without reading them', async () => {
-  const { request, stats, db, verify } = await fixture()
+test('collection deletes check the timestamp and retire pages without reading payloads', async () => {
+  const { request, reads, payloads, records, tail, db, verify } = await fixture()
   try {
     const response = await request('', { 'x-if-unmodified-since': '100' }, undefined, 'DELETE')
     assert.equal(response.status, 200)
-    assert.equal(stats.chunks, 0)
+    assert.ok(payloads.every((key) => !reads.includes(key)))
+    assert.ok(tail.every((key) => !records.has(key)))
     const { collections } = (await verify()).state
     assert.deepEqual(Object.keys(collections), [':tabs'])
   } finally {
@@ -171,15 +177,15 @@ test('collection deletes check the timestamp and retire pages without reading th
   }
 })
 
-test('read-only ID queries skip the append page and honor record-level conditions', async () => {
-  const { request, reads, tail, db } = await fixture()
+test('read-only ID queries skip the newest page and honor record-level conditions', async () => {
+  const { request, reads, tail, payloads, db } = await fixture()
   try {
     const record = await request('/5', { 'x-if-modified-since': '6' })
     assert.equal(record.status, 304)
     assert.equal(record.headers.get('x-last-modified'), '6.00')
     const filtered = await request('?ids=5,6')
     assert.deepEqual(await filtered.json(), ['6', '5'])
-    assert.ok(reads.length > 0)
+    assert.ok(payloads.some((key) => reads.includes(key)))
     assert.ok(tail.every((key) => !reads.includes(key)))
   } finally {
     await db.close()

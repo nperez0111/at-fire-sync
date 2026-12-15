@@ -6,7 +6,8 @@ export class ProtocolReply implements Reply {
   statusCode = 200
   headersSent = false
   headers = new Headers({ 'content-type': 'application/json' })
-  private body?: string
+  private body?: string | ReadableStream<Uint8Array>
+  constructor(readonly signal?: AbortSignal) {}
   setHeader(name: string, value: string | number) {
     this.headers.set(name, String(value))
   }
@@ -14,9 +15,13 @@ export class ProtocolReply implements Reply {
     this.statusCode = status
     for (const [name, value] of Object.entries(headers)) this.setHeader(name, value)
   }
-  end(body?: string) {
+  end(body?: string | ReadableStream<Uint8Array>) {
     this.headersSent = true
     this.body = body
+  }
+  async discard() {
+    // An abort may have already errored the stream and released its spool.
+    if (this.body instanceof ReadableStream) await this.body.cancel().catch(() => {})
   }
   response(result?: unknown) {
     const body = this.headersSent ? this.body : JSON.stringify(result)

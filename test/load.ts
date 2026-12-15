@@ -8,7 +8,7 @@ const accounts = Number(process.env.ACCOUNTS ?? 4)
 const rows = Number(process.env.HISTORY_ROWS ?? 12000)
 const latency = Number(process.env.PDS_LATENCY_MS ?? 5)
 assert.ok(Number.isSafeInteger(accounts) && accounts > 0)
-assert.ok(Number.isSafeInteger(rows) && rows > 0 && rows <= 40000)
+assert.ok(Number.isSafeInteger(rows) && rows > 0)
 assert.ok(Number.isSafeInteger(latency) && latency >= 0)
 
 // Use the same key id across Spaces to exercise account scoping.
@@ -28,7 +28,7 @@ while (scattered.size < Math.min(rows, 100)) {
   scattered.add(String(Math.floor((random / 2 ** 32) * rows)))
 }
 
-function seed(_: unknown, index: number) {
+async function seed(index: number) {
   const suffix = index
     .toString(26)
     .replace(/[0-9a-p]/g, (digit) => String.fromCharCode(97 + parseInt(digit, 26)))
@@ -39,14 +39,15 @@ function seed(_: unknown, index: number) {
     items[':' + id] = { id, modified: i + 1, payload: payload(did, i, 1) }
   }
   const client = space(did, kid, stats, latency)
-  const { bytes, added } = client.seed({
+  const { bytes, added } = await client.seed({
     modified: rows,
     collections: { ':history': { modified: rows, items } },
   })
   return { ...client, bytes, chunks: added.size }
 }
 
-const clients = Array.from({ length: accounts }, seed)
+const clients = []
+for (let index = 0; index < accounts; index++) clients.push(await seed(index))
 const totalChunks = clients.reduce((sum, c) => sum + c.chunks, 0)
 const profileBytes = clients.reduce((sum, c) => sum + c.bytes, 0)
 console.log({ node: process.version, accounts, rows, latency, profileBytes, totalChunks })
@@ -87,9 +88,19 @@ for (const phase of [
         return
       }
       const full = phase === 'full' || phase === 'repeat'
-      const store = await load({ collection: 'history', ids: full ? undefined : [String(middle)] })
+      if (full) {
+        const store = await load({ collection: 'history', readOnly: true, stream: true })
+        let count = 0
+        for await (const row of store.scan({ reverse: true })) {
+          const index = Number(row.id)
+          assert.equal(row.payload, payload(did, index, index === middle ? 2 : 1))
+          count++
+        }
+        assert.equal(count, rows)
+        return
+      }
+      const store = await load({ collection: 'history', ids: [String(middle)] })
       const history = store.state.collections[':history']
-      if (full) assert.equal(Object.keys(history.items).length, rows)
       const item = history.items[':' + middle]
       assert.equal(item.payload, payload(did, middle, phase === 'edit' ? 1 : 2))
       if (phase === 'edit') {

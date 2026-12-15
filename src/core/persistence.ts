@@ -236,7 +236,9 @@ export class Postgres {
     const scope = { session, key, signal, parent: this.holder.getStore() }
     try {
       if (signal.aborted) throw new Error('PostgreSQL advisory lock lost')
-      return await this.holder.run(scope, fn)
+      const result = await this.holder.run(scope, fn)
+      if (signal.aborted) throw new Error('PostgreSQL advisory lock lost')
+      return result
     } finally {
       released.abort()
       await this.unlock(session, key)
@@ -244,6 +246,7 @@ export class Postgres {
   }
 
   private async unlock(session: LockSession, key: string) {
+    if (session.lost.signal.aborted) throw new Error('PostgreSQL advisory lock lost')
     try {
       const result = await session.client.query(
         'SELECT pg_advisory_unlock(hashtextextended($1, 0)) AS ok',

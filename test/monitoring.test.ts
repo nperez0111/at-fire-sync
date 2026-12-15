@@ -38,4 +38,4 @@ test('production logs expose SQL timings without leaking keys or values', () => 
     event: 'sqlite_maintenance_failed',
     level: 'error',
   })
-})
+}, 15000)

@@ -5,6 +5,18 @@ recovery key**, and the existing personal Space. The new server must use the
 same [Space type and collection](self-hosting.md#backups-upgrades-and-sessions).
 You don't need the old server's database, signing keys or browser sessions.
 
+**Restoring the server and recovering your data are different operations.**
+To restore the same installation, use a consistent database backup and its
+original `DB_ENCRYPTION_KEY`. A populated database with a missing signing key
+won't start. If those keys are lost, start with a separate empty database,
+authorize the new installation and follow the steps below. Keep the original
+database untouched. Don't copy it to a new origin to move your account.
+
+If the server reports an unsupported format, **don't reset**. Ask the operator
+to check the Space format and conversion options. Never send them your recovery
+key. Neither a server backup nor an AT login can reconstruct missing encrypted
+records or replace a lost key. Keep a separate backup of your Firefox profile.
+
 1. If the old server is available, verify the saved key and finish syncing.
    Back up your Firefox profile. Stop syncing to the old server and revoke
    its AT access before switching. Keep your local data when signing out.
@@ -42,7 +54,8 @@ passkey authenticator.
   recovery.
 - The test shuts down that server, discards the profiles and starts a new
   process on `127.0.0.2:8443` with an empty database and a new database key.
-  Only the simulated provider's JSON records persist as account data.
+  The replacement publishes a different OAuth signing key. Only the
+  simulated provider's JSON records persist as account data.
 - A third profile signs in under the same DID. It checks that no old
   passkey is offered, tries a wrong key, verifies the Space is unchanged,
   then retries with the saved key. Firefox must restore the bookmark, visit
@@ -50,6 +63,9 @@ passkey authenticator.
   authenticated storage client and recovered collection key to fetch, verify
   and decrypt the original tab record on the new host. It reports separately
   whether Firefox lists that tab in Synced Tabs.
+- The recovered profile adds a bookmark. A fourth, clean Firefox profile
+  must retrieve that encrypted update and the original data using the same
+  saved recovery key.
 
 This tests recovery across origins. It doesn't test a live provider's OAuth
 consent screen, Space support or data retention.

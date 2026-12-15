@@ -4,6 +4,7 @@ services:
   sync:
     image: ${AT_FIRE_SYNC_IMAGE:-ghcr.io/nperez0111/at-fire-sync:main}
     scale: 2
+    volumes: ['/data']
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -14,6 +15,8 @@ services:
       options: { max-size: '10m', max-file: '3' }
     environment:
       PORT: '8000'
+      TMPDIR: /data
+      SQLITE_TMPDIR: /data
       TRUST_REAL_IP: '0'
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the shared PostgreSQL database URL}
       DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?Set DB_ENCRYPTION_KEY to 64 hex digits}

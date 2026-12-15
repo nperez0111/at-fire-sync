@@ -24,7 +24,7 @@ function indexed<T extends v.GenericSchema>(pattern: RegExp, value: T) {
   )
 }
 
-const item = v.strictObject({
+export const item = v.strictObject({
   id: recordId,
   payload: v.pipe(
     v.string(),
@@ -61,6 +61,8 @@ export type Collection = Snapshot['collections'][string]
 // A selection names a single collection (without the internal ':' prefix).
 // An empty selection asks for metadata only. Omit it for a complete snapshot.
 export type Selection = {
+  stream?: boolean
+  info?: string
   collection?: string
   ids?: string[]
   newer?: number

@@ -1,9 +1,9 @@
 // Deterministic opaque records. Measures JSON bodies, not HTTP/TLS overhead.
 import assert from 'node:assert/strict'
 import { hash } from '../src/core/crypto.ts'
-import { encode } from '../src/space/manifest.ts'
+import { buildSnapshot } from '../src/space/manifest.ts'
 import { collection, ref } from '../src/space/personal.ts'
-import { open, readSnapshot } from '../src/space/publish.ts'
+import { initialWrites, open, readSnapshot } from '../src/space/publish.ts'
 import type { Call } from '../src/space/remote.ts'
 import type { Selection, Snapshot } from '../src/space/snapshot.ts'
 import { marker } from './generation.ts'
@@ -17,10 +17,12 @@ export function space(did: string, kid: string, stats = counters(), latency = 0)
   const head = 'head-' + hash(kid)
   const generation = marker(did, kid).value
   const records = new Map<string, any>()
+  for (const { rkey, value } of initialWrites(kid)) records.set(rkey, value)
   const reads: string[] = []
-  function seed(state: Snapshot) {
-    const encoded = encode(state, new Map())
+  async function seed(state: Snapshot) {
+    const encoded = await buildSnapshot(state)
     const { data, added } = encoded
+    records.clear()
     records.set(head, {
       $type: collection,
       format: 3,
@@ -30,9 +32,10 @@ export function space(did: string, kid: string, stats = counters(), latency = 0)
       digest: hash(data),
     })
     records.set(head + '-1', { $type: collection, version: 1 })
+    records.set(`guard-${hash(kid)}-${'0'.repeat(64)}`, { $type: collection, version: 1 })
     for (const [key, content] of added)
       records.set(`chunk-${hash(kid)}-${key}`, { $type: collection, content })
-    return encoded
+    return { ...encoded, bytes: Buffer.byteLength(JSON.stringify(state)) }
   }
   const call: Call = async (op, args) => {
     assert.equal(args.space, ref(did))
@@ -100,6 +103,7 @@ if (import.meta.main) {
       const store = await writer.load()
       Object.assign(store.state, state)
       await store.commit()
+      client.records.clear()
       for (const [k, v] of writer.records) client.records.set(k, v)
     } else if (phase === 'metadata') {
       const store = await client.load({})

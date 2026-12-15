@@ -96,8 +96,13 @@ for (const path of [
       time: now(),
       summary: () => ({ bytes: 0, collections: {} }),
       owner: did,
+      selectedName: undefined,
       revision: '',
-      usage: { bytes: 0, limit: 100, manifest: 0, manifestLimit: 100 },
+      summaryScope: 'none',
+      scan: async function* () {
+        yield* []
+      },
+      usage: { bytes: 0, manifest: 0, manifestLimit: 100 },
       commit,
     })
     try {

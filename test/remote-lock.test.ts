@@ -42,20 +42,26 @@ function fixture() {
 test('disconnect aborts an outstanding batch and fences later writes and recovery reads', async () => {
   const { db, requests, getRemote, disconnect } = fixture()
   try {
-    await db.locked('link', () =>
-      db.locked('sync', async () => {
-        const call = await getRemote()
-        await call('applyWrites', {})
-        const pending = call('applyWrites', {})
-        disconnect()
-        assert.equal(requests[1].aborted, true)
-        await assert.rejects(pending, { status: 503 })
-        await assert.rejects(call('applyWrites', {}), { status: 503 })
-        await assert.rejects(call('getRecord', {}), { status: 503 })
-        assert.throws(getRemote, /advisory lock lost/)
-        assert.equal(requests.length, 2)
-      }),
+    let checked = false
+    await assert.rejects(
+      db.locked('link', () =>
+        db.locked('sync', async () => {
+          const call = await getRemote()
+          await call('applyWrites', {})
+          const pending = call('applyWrites', {})
+          disconnect()
+          assert.equal(requests[1].aborted, true)
+          await assert.rejects(pending, { status: 503 })
+          await assert.rejects(call('applyWrites', {}), { status: 503 })
+          await assert.rejects(call('getRecord', {}), { status: 503 })
+          assert.throws(getRemote, /advisory lock lost/)
+          assert.equal(requests.length, 2)
+          checked = true
+        }),
+      ),
+      /advisory lock lost/,
     )
+    assert.ok(checked)
   } finally {
     await db.close()
   }

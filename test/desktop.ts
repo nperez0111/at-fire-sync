@@ -20,10 +20,17 @@ const { app, db, cookie, records, oauth } = await installation(
   origin,
   readFileSync(file, 'utf8'),
   (data) => writeFileSync(file, data),
+  // OAuth metadata requires a DNS name; only the browser uses the loopback IP.
+  `https://sync-${host.at(-1)}.example.org`,
 )
-async function encryptedCollections(link: Link) {
+const { keys } = await (await app.request('/jwks.json')).json()
+const [{ x, y }] = keys
+if (!x || !y) throw new Error('Missing public signing key')
+const signingFingerprint = hash(JSON.stringify([x, y]))
+async function encryptedCollections(link: Link, bookmark: string | null) {
   if (!records.has('generation')) return false
   const { state } = await open(await remote(oauth, did), did, link.kid, link.generation)
+  if (bookmark && !state.collections[':bookmarks']?.items[':' + bookmark]) return false
   const data = JSON.stringify(state)
   for (const marker of [
     'AT Firefox integration bookmark',
@@ -32,6 +39,7 @@ async function encryptedCollections(link: Link) {
     'at-fire-sync-login',
     'at-fire-sync-password',
     'at-fire-sync-tab',
+    'at-fire-sync-after-recovery',
   ]) {
     if (data.includes(marker)) throw new Error(`Plaintext in Space: ${marker}`)
   }
@@ -64,7 +72,9 @@ if (host === '127.0.0.1') {
     if (route === 'GET /test-encryption') {
       const link: Link = await db.get('link:' + did)
       res.setHeader('content-type', 'application/json')
-      return res.end(JSON.stringify(await encryptedCollections(link)))
+      return res.end(
+        JSON.stringify(await encryptedCollections(link, url.searchParams.get('bookmark'))),
+      )
     }
     if (route === 'GET /narrow') {
       res.setHeader('content-type', 'text/html')
@@ -167,5 +177,5 @@ if (host === '127.0.0.1') {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))
     if (res.statusCode >= 400) console.error(route, res.statusCode)
-  }).listen(port, host, () => console.log('ready'))
+  }).listen(port, host, () => console.log('ready', signingFingerprint))
 }

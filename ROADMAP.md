@@ -27,7 +27,7 @@ Format 3 lets metadata checks read the head without downloading records.
 For operators who need multiple replicas, the [cluster setup](docs/cluster.md)
 shares account state in PostgreSQL. SQLite remains the single-process default.
 
-- Measure cold reads and alternating accounts near the 32 MiB profile limit.
+- Measure cold reads and alternating accounts with profiles larger than the server's cache.
   Avoid loading unrelated collections while preserving conditional writes,
   deletion timestamps and atomic batch visibility.
 - Reclaim abandoned uploads without racing other writers. Preserve revision

@@ -19,6 +19,9 @@ importers:
       '@atproto-labs/fetch-node':
         specifier: ^0.6.1
         version: 0.6.1
+      '@atproto-labs/identity-resolver':
+        specifier: ^0.5.1
+        version: 0.5.1
       '@atproto/jwk-jose':
         specifier: ^0.3.0
         version: 0.3.0

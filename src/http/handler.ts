@@ -34,6 +34,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       phase = next
     }
     const { req } = event
+    const res = new ProtocolReply(req.signal)
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
@@ -56,7 +57,6 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       }
       const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
-      const res = new ProtocolReply()
       const body = await readBody(req, storage)
       advance('handler')
       const result = await run(
@@ -78,6 +78,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       )
       response = result instanceof Response ? result : res.response(result)
     } catch (error) {
+      await res.discard()
       advance('error')
       response = failureResponse(error, event)
       if (response.status === 429 || ((!release || storage) && response.status === 503)) {

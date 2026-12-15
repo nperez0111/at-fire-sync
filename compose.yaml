@@ -12,6 +12,8 @@ services:
       options: { max-size: '10m', max-file: '3' }
     environment:
       PORT: '8000'
+      TMPDIR: /data
+      SQLITE_TMPDIR: /data
       TRUST_REAL_IP: ${TRUST_REAL_IP:-0}
       DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?Set DB_ENCRYPTION_KEY to 64 hex digits}
       ORIGIN: ${ORIGIN:?Set ORIGIN to your public HTTPS origin}

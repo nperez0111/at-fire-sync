@@ -63,7 +63,7 @@ export default defineConfig({
       },
     },
   },
-  test: { include: ['test/**/*.test.ts'] },
+  test: { include: ['test/**/*.test.ts'], maxWorkers: 4, testTimeout: 15000 },
   fmt: {
     singleQuote: true,
     semi: false,

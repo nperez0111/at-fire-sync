@@ -86,7 +86,8 @@ test('diagnostics distinguish unknown usage, an empty snapshot and provider fail
     for (const [error, detail] of [
       ['quota', 'storage allowance'],
       ['authorization', 'Space access was denied'],
-      ['size', 'size limit'],
+      ['size', 'upload was too large'],
+      ['rate', 'slow down'],
       ['unavailable', 'Space was unavailable'],
       ['private-provider-message', 'Check your network'],
     ]) {

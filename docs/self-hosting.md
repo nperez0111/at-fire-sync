@@ -32,6 +32,10 @@ Compose pulls `ghcr.io/nperez0111/at-fire-sync:main`. Only `ORIGIN` and
 `at-fire-sync`, uses one volume, `at-fire-sync_sync`, mounted at `/data`.
 On first start the server generates a private OAuth signing JWK and stores
 it encrypted in SQLite. It reuses that key on subsequent starts.
+Large Firefox downloads also use temporary files on this volume. Leave
+free disk space for simultaneous downloads. When using a custom read-only
+image configuration, set `TMPDIR` and `SQLITE_TMPDIR` to a writable
+disk-backed directory owned by the service user.
 
 Protect `.env` with `chmod 600 .env`. Never commit it or share the output of
 `docker compose config`, which includes the key. Save `DB_ENCRYPTION_KEY`
@@ -98,10 +102,9 @@ reopening traffic. Switch databases separately. Unconverted snapshots block
 Sync; [reset](guide.md#lost-your-recovery-key) is a destructive last resort that
 also deletes passkey backups. Restoring SQLite does not restore a Space.
 
-The upstream workflow gates publishing and deployment on the repository variable
-`SPACE_FORMAT_3_READY=true`. Set it only after conversion and an indexed Sync
-canary pass, then dispatch CI on the intended revision. A green build with the
-gate closed does not publish an image. `/health` does not verify Space compatibility.
+Upstream CI stages a candidate. [Promotion](cutover.md) requires evidence for
+that exact image and a successful Sync canary. `/health` alone does not verify
+Space compatibility.
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.
 After backing up the `sync` volume and verifying your saved encryption key,

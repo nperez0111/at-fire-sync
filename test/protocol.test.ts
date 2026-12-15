@@ -1,4 +1,4 @@
-import { marker } from './generation.ts'
+import { initialized, marker } from './generation.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { credential } from '../src/firefox/tokens.ts'
@@ -100,12 +100,15 @@ test('pending batch limits cover key rotations and all users; existing batches c
   const path = '/storage/tabs?batch='
   const start = async (user: string, key = user) =>
     (await fixture(db, user, key)).run(path + 'true', 'POST', [])
-  const { batch } = (await start('alice')) as { batch: string }
+  const first = await fixture(db)
+  const { batch } = (await first.run(path + 'true', 'POST', [])) as { batch: string }
   for (let i = 1; i < 8; i++) await start('alice')
   await assert.rejects(start('alice', 'rotated'), { status: 429 })
   for (let i = 8; i < 128; i++) await start(String(i))
   await assert.rejects(start('bob'), { status: 429 })
-  const { run } = await fixture(db)
+  const { run, records } = await fixture(db)
+  records.clear()
+  for (const [key, value] of first.records) records.set(key, value)
   await run(path + batch, 'POST', [{ id: 'a' }])
   await run(path + batch + '&commit=true', 'POST', [])
   await start('bob')
@@ -142,7 +145,7 @@ test('PDS deadline covers stalled headers and body even when fetch ignores abort
 
 test('lost final write response succeeds only for the exact attempted head', async () => {
   for (const competing of [false, true]) {
-    let head: { value: Record<string, unknown> } | null = null
+    let head = initialized(did, kid).get('head-' + hash(kid))
     const store = await open(
       async (op, args) => {
         if (op === 'getSpace')
@@ -194,14 +197,16 @@ test('sparse batch merges, null resets, special keys and retry after commit fail
   ])) as { batch: string }
   const commit = path + '?batch=' + batch + '&commit=true'
   fault.fail = true
-  await assert.rejects(run(commit, 'POST', [{ id, sortindex: null }]), { status: 503 })
+  const final = [
+    { id, sortindex: null },
+    { id: '__proto__', payload: 'ok' },
+  ]
+  await assert.rejects(run(commit, 'POST', final), { status: 503 })
   await assert.rejects(run('/storage', 'DELETE'), { status: 503 })
   assert.deepEqual(records, before)
   fault.fail = false
-  await run(commit, 'POST', [
-    { id, sortindex: null },
-    { id: '__proto__', payload: 'ok' },
-  ])
+  await assert.rejects(run(commit, 'POST', [{ id, sortindex: null }]), { status: 412 })
+  await run(commit, 'POST', final)
   try {
     vi.setSystemTime(Date.now() + 501000)
     const row = await run(path + '/' + id)
@@ -253,6 +258,7 @@ test('UTF-8 payload limits exclude metadata and count repeated batch uploads', a
 
 test('malformed paths, unsafe preconditions and expired batches fail closed', async () => {
   const { run, records } = await fixture()
+  const initial = structuredClone(records)
   await assert.rejects(run('/storage/tabs/%FF'), { status: 400 })
   await assert.rejects(run('/storage/tabs?newer=Infinity'), { status: 400 })
   await assert.rejects(
@@ -268,7 +274,7 @@ test('malformed paths, unsafe preconditions and expired batches fail closed', as
     await assert.rejects(run('/storage/tabs?batch=' + batch + '&commit=true', 'POST', []), {
       status: 400,
     })
-    assert.equal(records.size, 0)
+    assert.deepEqual(records, initial)
   } finally {
     vi.useRealTimers()
   }
@@ -304,7 +310,7 @@ test('malformed claims, invalid link secrets and unbound credentials are rejecte
 
 test('invalid Space heads fail before fetching pages or writing', async () => {
   const { run, records, head, seed, stats } = await fixture()
-  seed({
+  await seed({
     modified: 1,
     collections: {
       ':tabs': { modified: 1, items: { ':a': { id: 'a', payload: 'ok', modified: 1 } } },
@@ -332,7 +338,7 @@ test('Sync info, recent history and a small write skip unrelated pages even with
       return [':' + id, { id, modified: i + 1, payload: hash(id).repeat(100) }]
     }),
   )
-  const { added } = seed({
+  const { added } = await seed({
     modified: 300,
     collections: {
       ':history': { modified: 300, items },

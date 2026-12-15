@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
+import { Pool } from 'pg'
 import { revokeAccount } from '../src/account/revoke.ts'
 import { accountTransaction } from '../src/account/transaction.ts'
 import { mac, random } from '../src/core/crypto.ts'
@@ -11,7 +12,8 @@ import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
 import { Failure } from '../src/core/validation.ts'
 import { testApp, testDevice } from './app.ts'
-import { marker } from './generation.ts'
+import { initialized, marker } from './generation.ts'
+import { batchRaces } from './batch-races.ts'
 
 const origin = 'https://storage.example.org'
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
@@ -20,10 +22,12 @@ const url = process.env.DATABASE_URL
 assert.equal(url, 'postgres://postgres@127.0.0.1:5432/cluster_test')
 const db = new Store(url)
 assert.equal(db.backend, 'postgres')
+let interrupt: ((op: string) => Promise<void>) | undefined
 const app = testApp(db, origin, {
   getRemote: async (_, account) => {
     assert.equal(account, did)
     return async (op, args) => {
+      await interrupt?.(op)
       if (op === 'getSpace')
         return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
       if (op === 'getRecord') {
@@ -144,7 +148,14 @@ async function run() {
   try {
     await once(worker, 'message', { signal: AbortSignal.timeout(15000) })
     const [remote] = await Promise.all([peer('init'), db.init()])
+    for (const [key, record] of initialized(did, kid)) await db.set('fixture:' + key, record)
     assert.equal(remote.body, worker.pid)
+    const replica = new Store(url!)
+    try {
+      await batchRaces(db, replica)
+    } finally {
+      await replica.close()
+    }
     await nestedLocks()
     await db.set('counter', 0)
     await Promise.all([peer('increment'), handle('increment')])
@@ -185,7 +196,47 @@ async function run() {
     const start = await handle(signed('?batch=true', ['a']))
     assert.equal(start.status, 202)
     const query = '?batch=' + JSON.parse(start.body).batch
-    assert.equal((await peer(signed(query, ['b']))).status, 202)
+    // Pause at a real PDS boundary. This isolated cluster has exactly one
+    // session advisory lock; kill its backend, not the data connection.
+    const admin = new Pool({ connectionString: url })
+    async function loseLock(at: string, request: Request, race: () => Promise<void>) {
+      let interrupted = false
+      let failure: unknown
+      interrupt = async (op) => {
+        if (op !== at || interrupted) return
+        interrupted = true
+        try {
+          const signal = db.lockSignal()!
+          const lost = once(signal, 'abort', { signal: AbortSignal.timeout(5000) })
+          const { rows } = await admin.query(
+            `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 1 AND granted`,
+          )
+          assert.equal(rows.length, 1)
+          await admin.query('SELECT pg_terminate_backend($1)', [rows[0].pid])
+          await lost
+          await race()
+        } catch (error) {
+          failure = error
+        }
+        if (at === 'applyWrites') throw new Failure(503)
+      }
+      const response = await handle(request)
+      interrupt = undefined
+      if (failure) throw failure
+      assert.ok(interrupted)
+      assert.equal(response.status, 503)
+    }
+    try {
+      await loseLock('getSpace', signed(query, ['stale']), async () => {
+        assert.equal((await peer(signed(query, ['b']))).status, 202)
+      })
+      await loseLock('applyWrites', signed(query + '&commit=true', ['c']), async () => {
+        assert.equal((await peer(signed(query, ['late']))).status, 412)
+        assert.equal((await peer(signed(query + '&commit=true', ['other']))).status, 412)
+      })
+    } finally {
+      await admin.end()
+    }
     assert.deepEqual(JSON.parse((await handle(signed())).body), [])
     assert.equal((await handle(signed(query + '&commit=true', ['c']))).status, 200)
     assert.deepEqual(JSON.parse((await peer(signed())).body).sort(), ['a', 'b', 'c'])

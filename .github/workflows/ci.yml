@@ -56,6 +56,7 @@ jobs:
           bash scripts/test-backup.sh
       - name: Verify shared PostgreSQL state across processes
         run: bash scripts/test-cluster.sh
+      - run: bash scripts/cutover/test.sh
 
   image:
     strategy:
@@ -95,45 +96,12 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  publish:
+  candidate:
     needs: [checks, recovery, image]
-    # Do not move floating tags (or trigger Portainer) before the offline cutover.
-    if: vars.SPACE_FORMAT_3_READY == 'true' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     uses: ./.github/workflows/docker-build.yml
-
-  deploy:
-    needs: publish
-    if: github.ref == 'refs/heads/main'
-    permissions: {}
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - name: Trigger Portainer redeployment
-        env:
-          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-        run: |
-          : "${PORTAINER_WEBHOOK_URL:?Missing PORTAINER_WEBHOOK_URL}"
-          status=$(curl --silent --globoff --proto '=https' --max-time 120 \
-            --request POST --output /dev/null --write-out '%{http_code}' \
-            "$PORTAINER_WEBHOOK_URL") || status=000
-          if [[ $status != 2?? ]]; then
-            echo "::error::Portainer webhook failed (HTTP $status)"
-            exit 1
-          fi
-      - name: Verify service health
-        shell: bash
-        run: |
-          for attempt in {1..18}; do
-            sleep 5
-            if curl --silent --fail --max-time 5 https://at-fire-sync.nickthesick.com/health |
-              jq -e '.ok == true' >/dev/null 2>&1; then
-              exit 0
-            fi
-          done
-          echo "::error::Service did not become healthy"
-          exit 1

@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { check, Failure } from '../core/validation.ts'
-import type { Context } from '../http/context.ts'
+import type { Context, RequestContext } from '../http/context.ts'
 import { recordId, type Item, type Selection } from '../space/snapshot.ts'
 import type { Space } from './execute.ts'
 import { listQuery, preconditions } from './query.ts'
@@ -38,6 +38,7 @@ export async function plan(
   const condition = preconditions(c)
   const readOnly = req.method === 'GET' || req.method === 'HEAD'
   const selection: Selection = { readOnly }
+  if (info) selection.info = info
   const listing = name && !id && readOnly
   const query = listing ? listQuery(q) : undefined
   if (!name) {
@@ -48,14 +49,15 @@ export async function plan(
   } else if (request) {
     if (request.publish) {
       selection.collection = name
-      const changed = Object.values(request.updates).map((row) => row.id)
-      if (changed.length) selection.ids = changed
+      // An empty commit still advances the timestamp but needs no payloads.
+      selection.ids = Object.values(request.updates).map((row) => row.id)
     }
   } else if ((!listing || query) && (!ids || ids.length <= limits.max_post_records)) {
     selection.collection = name
     if (ids) selection.ids = ids
   }
   if (query && !ids) {
+    if (req.method === 'GET') selection.stream = true
     selection.newer = query.min
     selection.older = query.max
     // One extra visible row determines whether the client needs another page.
@@ -77,7 +79,7 @@ export async function plan(
 }
 
 export function resource(
-  c: Context,
+  c: RequestContext,
   store: Space,
   { name, id, info, ids, query, request, condition }: Awaited<ReturnType<typeof plan>>,
 ) {
