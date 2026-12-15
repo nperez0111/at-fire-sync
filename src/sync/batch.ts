@@ -2,15 +2,13 @@ import { check, Failure } from '../core/validation.ts'
 import { keys } from '../core/keys.ts'
 import { hash, random } from '../core/crypto.ts'
 import { now } from '../core/time.ts'
-import { type Store } from '../core/store.ts'
+import type { BatchVersion, Store } from '../core/store.ts'
 import type { Context } from '../http/context.ts'
 import { index, parseRecords, type Update } from './records.ts'
 import type { Space } from './execute.ts'
 import { limits } from './limits.ts'
 
-type Pending = {
-  expires: number
-  revision: string
+type Pending = BatchVersion & {
   updates: Record<string, Update>
   records: number
   bytes: number
@@ -20,8 +18,8 @@ export function batchRevision(revision: string, modified: number) {
   return `${revision}:${modified}`
 }
 
-// Read the pending batch once under the account lock. A commit must open
-// pages for earlier uploads too, including when its own POST body is [].
+// This optimistic read determines which pages to open. Never silently rebase
+// onto a concurrent append: its pages may be absent from the opened Space.
 export async function upload(
   c: Context,
   user: { did: string; kid: string },
@@ -58,28 +56,48 @@ export async function prepareBatch(
 ) {
   const { input, updates, token, batchKey, owner, fresh } = request
   check(input)
+  db.lockSignal()
   if (token === null) return { updates, batchKey }
   const revision = batchRevision(store.revision, store.state.modified)
-  const pending = fresh
-    ? { expires: now() + 7200, revision, records: 0, bytes: 0 }
-    : request.pending
-  check(pending && Number.isSafeInteger(pending.expires) && pending.expires > now())
-  check(pending.revision === revision, 412)
+  const pending = request.pending
+  if (!fresh) {
+    check(pending && pending.owner === owner && pending.version)
+    check(Number.isSafeInteger(pending.expires) && pending.expires > now())
+    check(pending.revision === revision, 412)
+  }
   const { records, success, bytes, commit } = input
-  const totalRecords = pending.records + records.length
-  const totalBytes = pending.bytes + bytes
+  // A retry must reproduce the final POST, not add another chunk. Rotate
+  // the version even on retry so a late cleanup cannot delete its seal.
+  const seal = commit ? hash(JSON.stringify(records)) : undefined
+  if (pending?.seal) check(pending.seal === seal, 412)
+  const totalRecords = (pending?.records ?? 0) + (pending?.seal ? 0 : records.length)
+  const totalBytes = (pending?.bytes ?? 0) + (pending?.seal ? 0 : bytes)
   check(totalRecords <= limits.max_total_records && totalBytes <= limits.max_total_bytes, 413)
+  const expected = {
+    owner,
+    revision,
+    expires: pending?.expires ?? now() + 7200,
+    version: random(),
+    seal,
+  }
+  const value: Pending = {
+    ...expected,
+    updates: pending?.seal ? pending.updates : updates,
+    records: totalRecords,
+    bytes: totalBytes,
+  }
+  if (pending) check(await db.compareBatch(batchKey, pending, value), 412)
+  else check(await db.reserveBatch(batchKey, owner, value), 429)
+  db.lockSignal()
+  check(expected.expires > now())
   if (!commit) {
-    const value = {
-      expires: pending.expires,
-      revision,
-      updates,
-      records: totalRecords,
-      bytes: totalBytes,
-    }
-    if (fresh) check(await db.reserveBatch(batchKey, owner, value), 429)
-    else await db.set(batchKey, value, pending.expires - now())
     return { accepted: { batch: token, success, failed: {} } }
   }
-  return { updates, batchKey }
+  return {
+    updates: value.updates,
+    batchKey,
+    cleanup: async () => {
+      await db.compareBatch(batchKey, expected)
+    },
+  }
 }

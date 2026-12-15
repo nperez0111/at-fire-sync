@@ -129,7 +129,7 @@ test('signed Sync requests back off for excess collections but still admit metad
   const app = testApp(db, origin, {
     async getRemote(_, did) {
       const pds = space(did, kid)
-      pds.seed({
+      await pds.seed({
         modified: 1,
         collections: {
           ':tabs': { modified: 1, items: { ':tab': { id: 'tab', modified: 1, payload: did } } },

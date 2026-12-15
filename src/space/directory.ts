@@ -1,106 +1,99 @@
-import { hash } from '../core/crypto.ts'
-import { check } from '../core/validation.ts'
-import type { Collection, Item } from './snapshot.ts'
-import { chunkBytes, type Page } from './pages.ts'
+import * as v from 'valibot'
+import { check, jsonObject } from '../core/validation.ts'
+import { checkRef } from './chunks.ts'
+import { compare, compareId, validKey, validatePage, type Key, type Page } from './pages.ts'
+import { maxPayloadBytes, recordId, timestamp } from './snapshot.ts'
+import { Tree, type ChunkIO, type Root, type Stats } from './tree.ts'
 
-// Two bytes per ID, concatenated in page order. A collision can only bring
-// in an extra page; the records themselves determine identity. Keep these
-// fingerprints outside the head so metadata reads cost nothing per row.
-export function directorySize(pages: Page[]) {
-  return pages.length > 4 ? pages.reduce((n, page) => n + 2 * page.count, 0) : 0
+// The id itself supplies the second component of the time key. Moving page
+// boundaries never requires changing the directory entries of adjacent rows.
+export type Descriptor = Stats & {
+  modified: number
+  ids: Root<string, number>
+  pages: Root<Key, Page>
+  expiry: Root<Key, number>
 }
 
-function fingerprint(id: string) {
-  return Buffer.from(hash(id), 'base64url').readUInt16BE()
+const inlineBytes = 1500
+
+function validateId(id: string, modified: number) {
+  check(v.is(recordId, id) && v.is(timestamp, modified), 503)
 }
 
-export function fingerprints(rows: Item[]) {
-  const buffer = Buffer.alloc(rows.length * 2)
-  rows.forEach(({ id }, i) => buffer.writeUInt16BE(fingerprint(id), 2 * i))
-  return buffer
+function validateExpiry(k: Key, bytes: number) {
+  check(validKey(k) && Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= maxPayloadBytes, 503)
 }
 
-// Moving one row to newest shifts every following fingerprint. Record a
-// bounded list of move-to-end positions rather than rewriting the directory.
-// The next insert, delete or larger change folds them into a new directory.
-export const maxMoves = 32
-
-export function moveToEnd(data: Buffer, position: number) {
-  const offset = position * 2
-  const value = data.readUInt16BE(offset)
-  data.copyWithin(offset, offset + 2)
-  data.writeUInt16BE(value, data.length - 2)
-}
-
-export function reuseDirectory(
-  old: { pages: Page[]; directory?: string[]; moves?: number[] },
-  directory: Map<Page, Buffer>,
-  next: Buffer,
-) {
-  if (!old.directory?.length || directorySize(old.pages) !== next.length) return
-  const current = Buffer.concat(old.pages.map((page) => directory.get(page)!))
-  const { moves, directory: refs } = old
-  if (current.equals(next)) return { directory: refs, moves }
-  if (moves?.length === maxMoves) return
-  let offset = 0
-  while (current.readUInt16BE(offset) === next.readUInt16BE(offset)) offset += 2
-  moveToEnd(current, offset / 2)
-  if (current.equals(next)) return { directory: refs, moves: [...(moves ?? []), offset / 2] }
-}
-
-// A reasonably full tail can stay immutable. Subsequent inserts share a
-// fresh append page instead of immediately rewriting tens of kilobytes.
-function appendable(page: Page) {
-  return page.length < (chunkBytes * 2) / 3
-}
-
-export function lookup(
-  pages: Page[],
-  ids: string[],
-  directory: Map<Page, Buffer>,
-  append: boolean,
-) {
-  const wanted = new Set(ids.map(fingerprint))
-  return pages.filter((page, i) => {
-    // Include the append page for inserts and records moving to a new time.
-    if (append && i === pages.length - 1 && appendable(page)) return true
-    const data = directory.get(page)!
-    for (let offset = 0; offset < data.length; offset += 2)
-      if (wanted.has(data.readUInt16BE(offset))) return true
-    return false
-  })
-}
-
-export type Loaded = Map<Page, Map<string, number>>
-
-// Leave unselected pages intact. Existing rows can stay in their original
-// position (TTL updates), move to the newest timestamp, or disappear.
-export function partition(
-  pages: Page[],
-  loaded: Loaded,
-  items: Collection['items'],
-  ids: string[],
-  previous: number,
-  deleteOnly = false,
-) {
-  const groups = new Map<Page, Collection['items']>()
-  const original = new Map<string, Page>()
-  for (const [page, rows] of loaded) {
-    groups.set(page, {})
-    for (const id of rows.keys()) original.set(id, page)
+export function directory(io: ChunkIO, d: Descriptor) {
+  return {
+    ids: new Tree(io, d.ids, compareId, () => ({ count: 1, bytes: 0 }), validateId, inlineBytes),
+    pages: new Tree(io, d.pages, compare, (page) => page, validatePage, inlineBytes),
+    expiry: new Tree(
+      io,
+      d.expiry,
+      compare,
+      (bytes) => ({ count: 1, bytes }),
+      validateExpiry,
+      inlineBytes,
+    ),
   }
-  const tail = pages[pages.length - 1]
-  const extra: Collection['items'] = {}
-  const allowed = new Set(ids)
-  for (const [key, row] of Object.entries(items)) {
-    const page = original.get(row.id)
-    if (page && loaded.get(page)!.get(row.id) === row.modified) {
-      groups.get(page)![key] = row
-    } else {
-      check(!deleteOnly && allowed.has(row.id) && row.modified > previous, 503)
-      const target = appendable(tail) ? groups.get(tail)! : extra
-      target[key] = row
+}
+
+function inline<K, V>(
+  root: Root<K, V>,
+  order: (a: K, b: K) => number,
+  validate: (k: K, v: V) => void,
+) {
+  check(v.is(jsonObject, root), 503)
+  if ('ref' in root) {
+    checkRef(root.ref)
+    check(
+      Object.keys(root).length === 2 &&
+        Number.isInteger(root.height) &&
+        root.height >= 1 &&
+        root.height <= 32,
+      503,
+    )
+    return
+  }
+  check(Object.keys(root).length === 1 && Array.isArray(root.inline), 503)
+  check(Buffer.byteLength(JSON.stringify(root.inline)) <= inlineBytes, 503)
+  for (const [i, pair] of root.inline.entries()) {
+    check(Array.isArray(pair) && pair.length === 2, 503)
+    validate(pair[0], pair[1])
+    if (i) check(order(root.inline[i - 1][0], pair[0]) < 0, 503)
+  }
+  return root.inline
+}
+
+export function validateDescriptor(name: string, d: Descriptor) {
+  check(typeof name === 'string' && /^[\w.-]{1,32}$/.test(name), 503)
+  check(v.is(jsonObject, d) && Object.keys(d).length === 6 && v.is(timestamp, d.modified), 503)
+  check(
+    Number.isSafeInteger(d.count) && d.count >= 0 && Number.isSafeInteger(d.bytes) && d.bytes >= 0,
+    503,
+  )
+  const ids = inline(d.ids, compareId, validateId)
+  const pages = inline(d.pages, compare, validatePage)
+  const expiry = inline(d.expiry, compare, validateExpiry)
+  if (ids) check(ids.length === d.count && ids.every(([, time]) => time <= d.modified), 503)
+  if (pages) {
+    let count = 0,
+      bytes = 0
+    for (const [i, [last, page]] of pages.entries()) {
+      check(last[0] <= d.modified && (!i || compare(pages[i - 1][0], page.first) < 0), 503)
+      count += page.count
+      bytes += page.bytes
     }
+    check(count === d.count && bytes === d.bytes, 503)
   }
-  return { groups, extra }
+  if (expiry) {
+    const bytes = expiry.reduce((total, [, size]) => total + size, 0)
+    check(
+      expiry.length <= d.count &&
+        bytes <= d.bytes &&
+        (expiry.length < d.count || bytes === d.bytes),
+      503,
+    )
+  }
 }

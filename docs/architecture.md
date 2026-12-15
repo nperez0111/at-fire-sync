@@ -61,10 +61,18 @@ connection may initialize an empty generation. A missing head with a first
 revision guard is corruption. The public lexicon accepts positive format numbers
 so publishing a new version does not invalidate records in existing Spaces.
 The application only reads format 3; it never treats a different version as
-an empty Space. The format 3 head indexes immutable pages by
-collection and modification time. Metadata requests use the head alone after
-checking the policy and generation. Stage new content before publishing the head
-and revision guard atomically; reconcile uncertain writes before cleanup.
+an empty Space. Small indexes fit inside the head. As a collection grows,
+its indexes split into immutable nodes. Exact record IDs point to logical
+`(modified, id)` positions, so moving a page does not invalidate the IDs of
+its neighbors. A separate expiration index keeps live totals accurate without
+reading each record. The per-record size limit applies to a single node or
+page, not the combined profile.
+
+Stage changed chunks before atomically consuming the previous head's random
+guard and publishing its replacement with a new guard. Readers check policy,
+generation and the head on every request. Cached immutable chunks only
+accelerate a read once those checks pass. An uncertain publication must be
+reconciled before retiring any prior content.
 
 Take the link lock before the Sync lock when both are needed. Reset verifies
 fresh consent and the inventory revision, persists the local fence and revokes

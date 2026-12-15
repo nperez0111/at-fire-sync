@@ -43,16 +43,17 @@ export async function passkey(
     db.locked('sync:' + did, async () => {
       await current()
       const call = await ctx.getRemote(ctx.oauth, did)
+      let verified
       if (action === 'load') {
         const space = await call('getSpace', { space: ref(did) }, 'SpaceNotFound')
         await current()
         if (space === null) return { did, entries: [] }
         check(isPersonal(space, did), 403)
       } else {
-        await verifyGeneration(call, did, data.kid, data.proof, 'existing')
+        verified = await verifyGeneration(call, did, data.kid, data.proof, 'existing')
       }
 
-      const { entries, commit } = await openPasskeys(call, did, origin)
+      const { entries, commit } = await openPasskeys(call, did, origin, verified)
       await current()
       if (action === 'load') return { did, entries }
       if (action === 'save') {

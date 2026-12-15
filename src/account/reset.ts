@@ -11,7 +11,7 @@ import { ProviderFailure } from '../space/remote.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
 import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
-import { planReset } from '../space/reset.ts'
+import { OfflineEraseRequired, planReset } from '../space/reset.ts'
 import { resetPage } from '../ui/reset.tsx'
 import { deletePage, deletedPage } from '../ui/delete.tsx'
 import { clearBrowser, revokeAccount } from './revoke.ts'
@@ -80,11 +80,16 @@ async function start(ctx: RequestContext, event: H3Event, action: Action) {
   return redirectWithCookie(event, '__Host-flow', state, url.href)
 }
 
-function revision(records: Map<string, string>) {
-  return hash(JSON.stringify([...records].sort()))
-}
-
 function retry(action: Action, { error, changed }: { error?: unknown; changed?: boolean }) {
+  if (error instanceof OfflineEraseRequired)
+    return render(
+      `<section class="sheet"><h1>This Firefox Space needs an offline reset</h1>
+      <p>No data was deleted. This older Space cannot be erased safely online.
+      Contact the server operator to arrange a separate, owner-authorized offline erase.
+      Never send your recovery key.</p></section>`,
+      'standard',
+      409,
+    )
   const message = changed
     ? 'Your Sync data changed while you were confirming. Pause Sync on other devices and try again.'
     : error instanceof ProviderFailure && error.reason === 'authorization'
@@ -139,7 +144,8 @@ export async function resetCallback(ctx: RequestContext, event: H3Event, state: 
     try {
       await requireSpaceGrant(result.session)
       const plan = await planReset(await ctx.getRemote(oauth, did), did)
-      expectedRevision = revision(plan.records)
+      expectedRevision = plan.revision
+      plan.close()
     } catch (error) {
       return retry(action, { error })
     }
@@ -190,21 +196,38 @@ async function confirm(ctx: RequestContext, event: H3Event, action: Action) {
       })
       if (!ticket.erase) return deleted(false)
       let plan
+      let target
       try {
         plan = await planReset(await ctx.getRemote(oauth, did), did)
+        if (plan.revision !== ticket.revision) {
+          plan.close()
+          return retry(action, { changed: true })
+        }
+        const link = await db.get(keys.link(did))
+        const pending = await db.get(keys.resetPending(did))
+        const expected = link
+          ? { generation: link.generation, owner: hash(link.kid) }
+          : pending === true
+            ? undefined
+            : pending
+        target = await plan.fence(expected)
       } catch (error) {
+        plan?.close()
         return retry(action, { error })
       }
-      if (revision(plan.records) !== ticket.revision) return retry(action, { changed: true })
       // Commit the fence before the first potentially ambiguous remote mutation.
       const mobile = await accountTransaction(db, did, async () => {
         check((await account(ctx)).binding === binding, 403)
         const mobile = await db.get(keys.mobileBrowser(browser))
         await revokeAccount(db, did, 'pending')
+        if (target) await db.set(keys.resetPending(did), target.binding)
         return mobile
+      }).catch((error) => {
+        plan.close()
+        throw error
       })
       try {
-        await plan.erase()
+        await plan.erase(target?.binding)
       } catch {
         return accountTransaction(
           db,

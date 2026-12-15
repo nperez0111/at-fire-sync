@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { check, parse } from '../core/validation.ts'
-import { type Context } from '../http/context.ts'
+import type { Context, RequestContext } from '../http/context.ts'
+import { Spool } from './spool.ts'
 import { output } from './records.ts'
 import type { Collection, Item, Summary } from '../space/snapshot.ts'
 
@@ -56,28 +57,53 @@ export function listQuery(q: URLSearchParams) {
   return parsed.success ? parsed.output : undefined
 }
 
-export function listRecords(
-  { req, res, url }: Context,
+export async function listRecords(
+  { req, res, url }: Pick<RequestContext, 'req' | 'res' | 'url'>,
   col: Collection,
   ids: string[] | undefined,
   visible: (item: Item) => boolean,
   { min, max = Infinity, offset, limit, sort }: NonNullable<ReturnType<typeof listQuery>>,
+  scan?: AsyncIterable<Item>,
 ) {
-  const q = url.searchParams
-  const selected = ids && new Set(ids)
-  const list = Object.values(col.items).filter(
-    (i) => visible(i) && i.modified > min && i.modified < max && (!selected || selected.has(i.id)),
-  )
-  const score = (i: Item) => (sort === 'index' ? (i.sortindex ?? -Infinity) : i.modified)
-  list.sort(
-    (a, b) => (score(a) - score(b) || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
-  )
-  const result = list.slice(offset, offset + limit).map((i) => (q.has('full') ? output(i) : i.id))
-  res.setHeader('X-Weave-Records', result.length)
-  if (offset + limit < list.length) res.setHeader('X-Weave-Next-Offset', offset + limit)
-  if (req.headers.accept === 'application/newlines') {
-    res.setHeader('content-type', 'application/newlines')
-    return res.end(result.map((x) => JSON.stringify(x) + '\n').join(''))
+  const full = url.searchParams.has('full')
+  const lines = req.headers.accept === 'application/newlines'
+  const indexed = sort === 'index'
+  // Only an explicit ID list needs to be put into timestamp order locally.
+  const source =
+    scan ??
+    Object.values(col.items)
+      .filter(
+        (i) => visible(i) && i.modified > min && i.modified < max && (!ids || ids.includes(i.id)),
+      )
+      .sort(
+        (a, b) =>
+          (a.modified - b.modified || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
+      )
+  const spool = new Spool()
+  let seen = 0
+  try {
+    for await (const item of source) {
+      check(!res.signal?.aborted, 503)
+      seen++
+      if (!indexed && seen <= offset) continue
+      // One extra live row proves the next offset exists.
+      if (!indexed && spool.count === limit) break
+      const body = JSON.stringify(full ? output(item) : item.id)
+      if (indexed) spool.add(body, item.sortindex ?? -1000000000, item.id)
+      else spool.add(body)
+    }
+    check(!res.signal?.aborted, 503)
+    const count = Math.min(limit, Math.max(0, seen - offset))
+    res.setHeader('X-Weave-Records', count)
+    if (seen - offset > limit) res.setHeader('X-Weave-Next-Offset', offset + limit)
+    if (lines) res.setHeader('content-type', 'application/newlines')
+    if (req.method === 'HEAD') {
+      spool.close()
+      return res.end()
+    }
+    res.end(spool.body(indexed ? offset : 0, count, lines, res.signal))
+  } catch (error) {
+    spool.close()
+    throw error
   }
-  return result
 }

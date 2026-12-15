@@ -5,6 +5,10 @@ processes on one Docker host. The default [single-process setup](self-hosting.md
 uses SQLite. Starting this project does not migrate that database. Never share
 a SQLite volume between replicas or run both projects on the same host port.
 
+Each replica gets its own writable `/data` volume for temporary response
+files. These are local scratch files, not shared state. Budget disk space
+for simultaneous full downloads and keep scratch volumes out of backups.
+
 ## Deploy
 
 1. Provision a dedicated PostgreSQL database outside this stack. Give the

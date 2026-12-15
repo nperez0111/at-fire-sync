@@ -165,6 +165,6 @@ timestamp alone doesn’t show that Firefox decrypted it.
 See the [verification plan](../ROADMAP.md#next-verify-mobile-sync) to help
 test a client. Use a disposable account and fresh profiles.
 
-Keep a separate backup of your data. Each key generation supports
-up to **32 MiB of serialized collection data** and a **64,000-byte manifest**.
-The manifest or provider quota can limit effective capacity sooner.
+Keep a separate backup of your data. Your AT provider sets your Space’s storage
+allowance. AT Fire Sync limits individual records and uploads, not the size of
+your whole profile.

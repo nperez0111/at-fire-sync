@@ -9,6 +9,8 @@ import { dashboard } from '../src/ui/settings.tsx'
 
 test.each([
   [2, 409],
+  ['marker-only', 409],
+  ['sentinel-only', 503],
   [99, 409],
   ['2', 503],
   [undefined, 503],
@@ -28,6 +30,10 @@ test.each([
         return {
           value: { $type: collection, version: 1, digest: generationDigest(did, kid, proof) },
         }
+      if (format === 'marker-only' || format === 'sentinel-only')
+        return format === 'sentinel-only' && args.rkey === `head-${hash(kid)}-1`
+          ? { value: { $type: collection, version: 1 } }
+          : null
       return { value: { $type: collection, format, version: 9 } }
     },
   })
@@ -46,10 +52,16 @@ test.each([
   })
   expect(response.status).toBe(status)
   if (status === 409) expect(await response.json()).toEqual({ code: 'unsupported_format' })
-  expect(reads).toEqual(['getRecord:generation', `getRecord:head-${hash(kid)}`])
+  expect(reads).toEqual([
+    'getRecord:generation',
+    `getRecord:head-${hash(kid)}`,
+    ...(format === 'marker-only' || format === 'sentinel-only'
+      ? [`getRecord:head-${hash(kid)}-1`]
+      : []),
+  ])
   expect(await db.get(keys.link(did))).toBeUndefined()
   expect(await db.get(keys.retainedSpace(did))).toEqual(
-    format === 2
+    format === 2 || format === 'marker-only'
       ? {
           did,
           kid,

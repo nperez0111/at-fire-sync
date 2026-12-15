@@ -6,8 +6,7 @@ import { open } from '../space/publish.ts'
 import type { Selection } from '../space/snapshot.ts'
 import { recordSuccess, recordFailure } from './diagnostics.ts'
 
-// Only collection loads can materialize a full history. Metadata requests
-// still use the HTTP admission budget but need no collection slot.
+// Bound concurrent collection scans independently of metadata requests.
 let activeCollections = 0
 export type Space = Awaited<ReturnType<typeof open>>
 
@@ -28,12 +27,13 @@ export async function withSpace(
     const request = await getRemote(oauth, user.did)
     if (c.timings) c.timings.restore = Date.now() - start
     const measured: Call = async (op, data, missing) => {
+      c.db.lockSignal()
       calls++
       if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
       const started = performance.now()
       let response
       try {
-        response = await request(op, data, missing)
+        response = await request(op, data, missing, selection.stream ? res.signal : undefined)
       } finally {
         if (c.timings) {
           const duration = performance.now() - started
@@ -59,10 +59,12 @@ export async function withSpace(
     })
     if (c.timings) c.timings.snapshot = performance.now() - opening
     const result = await run(store)
+    c.db.lockSignal()
     status = res.statusCode
     const saving = performance.now()
     await recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
     if (c.timings) c.timings.diagnostics = performance.now() - saving
+    c.db.lockSignal()
     return result
   } catch (error) {
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503

@@ -1,5 +1,5 @@
 import { keys } from '../src/core/keys.ts'
-import { marker } from './generation.ts'
+import { initialized, marker } from './generation.ts'
 import { test } from 'vitest'
 import { recentlyChecked } from '../src/oauth/checks.ts'
 import { gunzipSync } from 'node:zlib'
@@ -19,8 +19,7 @@ const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://storage.example.org'
 function fixture() {
   const db = new Store(':memory:')
-  const records = new Map()
-  records.set('generation', marker(did, kid))
+  const records = initialized(did, kid)
   let outage = false
   const call = async (op: string, args: any) => {
     if (op === 'getSpace')
@@ -31,7 +30,7 @@ function fixture() {
     assert.ok(JSON.stringify(args).length < 1000000)
     if (outage) throw new Failure(503)
     for (const w of args.writes)
-      if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
+      if (w.$type.endsWith('#create') === records.has(w.rkey)) throw new Failure(503)
     for (const w of args.writes)
       if (w.value) records.set(w.rkey, { value: w.value })
       else records.delete(w.rkey)
@@ -226,7 +225,8 @@ test('desktop sign-out invalidates Hawk credentials even without the device inde
 })
 
 test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {
-  const { signed, app, db } = fixture()
+  const { signed, app, db, records } = fixture()
+  records.clear()
   const cookie = await browserCookie(db, did)
   const post = async (path: string, data: object, authorization = '') =>
     responseBody(
@@ -370,11 +370,12 @@ test('Sync rejects unverified links and missing or changed markers before writin
   await db.set(keys.link(did), { ...link, generation: undefined })
   await assert.rejects(write(), { status: 401 })
   await db.set(keys.link(did), link)
+  const before = [...records.keys()].filter((k) => k !== 'generation')
   records.delete('generation')
   await assert.rejects(write(), { status: 409 })
   records.set('generation', marker(did, kid, hash('other')))
   await assert.rejects(write(), { status: 409 })
-  assert.deepEqual([...records.keys()], ['generation'])
+  assert.deepEqual([...records.keys()], [...before, 'generation'])
 })
 
 test('policy, generation and head reads overlap, but invalid policy blocks all dependent reads', async () => {
@@ -413,7 +414,7 @@ test('Space reload, large snapshots, competing commits, generation isolation and
   await a.commit()
   await assert.rejects(b.commit(), { status: 503 })
   assert.deepEqual((await open(call, did, kid, digest)).state, a.state)
-  assert.equal((await open(call, did, 'different', digest)).state.modified, 0)
+  await assert.rejects(open(call, did, 'different', digest))
   await assert.rejects(
     personal(async (_, args) => ({ ...args, policy: { $type: 'members' } }), did),
     { status: 403 },

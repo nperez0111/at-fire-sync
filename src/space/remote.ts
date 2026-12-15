@@ -2,9 +2,14 @@ import * as v from 'valibot'
 import { check, Failure, json, jsonObject, parse } from '../core/validation.ts'
 import type { NodeOAuthClient } from '@atproto/oauth-client-node'
 
-export type Call = (op: string, data: Record<string, unknown>, missing?: string) => Promise<any>
+export type Call = (
+  op: string,
+  data: Record<string, unknown>,
+  missing?: string,
+  disconnect?: AbortSignal,
+) => Promise<any>
 export class ProviderFailure extends Failure {
-  constructor(readonly reason: 'authorization' | 'quota' | 'unavailable') {
+  constructor(readonly reason: 'authorization' | 'quota' | 'rate' | 'unavailable') {
     super(503)
   }
 }
@@ -34,11 +39,12 @@ export async function remote(
   did: string,
   lock?: AbortSignal,
 ): Promise<Call> {
-  const end = Date.now() + 45000
+  let end = Date.now() + 45000
   const session = await deadline(lock, end, () => oauth.restore(did))
   check(session.did === did, 403)
-  return (op, data, missing) =>
-    deadline(lock, end, async (signal) => {
+  return async (op, data, missing, disconnect) => {
+    const stop = lock && disconnect ? AbortSignal.any([lock, disconnect]) : (lock ?? disconnect)
+    const response = await deadline(stop, end, async (signal) => {
       const get = op.startsWith('get') || op === 'listRecords'
       const query = get ? '?' + new URLSearchParams(data as Record<string, string>) : ''
       const response = await session.fetchHandler(
@@ -54,7 +60,9 @@ export async function remote(
       )
       if ([401, 403, 429, 507].includes(response.status)) {
         void response.body?.cancel().catch(() => {})
-        throw new ProviderFailure(response.status < 429 ? 'authorization' : 'quota')
+        throw new ProviderFailure(
+          response.status < 429 ? 'authorization' : response.status === 429 ? 'rate' : 'quota',
+        )
       }
       const reader = response.body?.getReader()
       check(reader, 503)
@@ -81,10 +89,15 @@ export async function remote(
       const result = parse(v.pipe(json, jsonObject), Buffer.concat(chunks).toString(), 503)
       if (!response.ok) {
         if (missing && result.error === missing) return null
-        if (v.is(v.picklist(['QuotaExceeded', 'RateLimitExceeded', 'RepoTooLarge']), result.error))
+        if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate')
+        if (v.is(v.picklist(['QuotaExceeded', 'RepoTooLarge']), result.error))
           throw new ProviderFailure('quota')
         throw new ProviderFailure('unavailable')
       }
       return result
     })
+    // Keep the per-call timeout, but renew the operation budget on progress.
+    end = Date.now() + 45000
+    return response
+  }
 }

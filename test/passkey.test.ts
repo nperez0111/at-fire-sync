@@ -146,7 +146,7 @@ test('stale account pages cannot start flows, unlock keys or access passkeys', a
   expect(await db.liveKeys([keys.login.kind, keys.qr.kind])).toEqual([])
 })
 
-test('first login creates only the generation, without enrolling a passkey', async () => {
+test('first login creates the generation and guarded head without enrolling a passkey', async () => {
   const { db, records, call } = await fixture()
   await db.del(keys.link(did))
   records.clear()
@@ -169,7 +169,7 @@ test('first login creates only the generation, without enrolling a passkey', asy
       .status,
   ).toBe(200)
   expect(writes).toHaveLength(1)
-  expect(writes[0]).toHaveLength(1)
+  expect(writes[0]).toHaveLength(4)
   expect(await (await post('/passkey/load', {})).json()).toEqual({ did, entries: [] })
 })
 
@@ -266,7 +266,7 @@ test('named passkeys are independently managed, origin-bound and erased with the
   expect((await post('save', { ...save, name: 'Duplicate' })).status).toBe(409)
   expect((await post('rename', { ...rename, name: 'phone' })).status).toBe(409)
   expect((await post('rename', rename)).status).toBe(200)
-  expect(records.size).toBe(2)
+  expect(records.size).toBe(5)
   await db.del(keys.link(did))
   expect(await (await post('load')).json()).toEqual({
     did,
@@ -334,7 +334,7 @@ test('writes need matching local and remote proof and cannot bootstrap a generat
     expect((await post(action, body)).status).toBe(409)
     records.delete('generation')
     expect((await post(action, body)).status).toBe(409)
-    expect(records.size).toBe(action === 'save' ? 0 : 1)
+    expect(records.size).toBe(action === 'save' ? 3 : 4)
     records.set('generation', generation)
   }
   provider.exists = false
@@ -346,7 +346,7 @@ test('logout during remote reads fences writes and disclosure', async () => {
   const { db, post, provider, records } = await fixture()
   provider.onRead = () => db.del(keys.browser(hash('fixture')))
   expect((await post('save', save)).status).toBe(403)
-  expect(records.size).toBe(1)
+  expect(records.size).toBe(4)
   await browserCookie(db, did)
   expect((await post('load')).status).toBe(403)
 })

@@ -7,6 +7,14 @@ import { now } from './time.ts'
 
 const emptyMetrics = () => ({ operations: 0, failures: 0, total_ms: 0, max_ms: 0 })
 
+export type BatchVersion = {
+  owner: string
+  expires: number
+  revision: string // Space base, shared by many pending versions
+  version: string
+  seal?: string
+}
+
 export class Store {
   private metrics = emptyMetrics()
   private vault = new Vault()
@@ -90,11 +98,12 @@ export class Store {
       after = rows[rows.length - 1].k
     }
   }
-  private read(k: string, lock: boolean) {
+  private read(k: string, lock: boolean, expires?: number) {
     return this.query(async (db) => {
       // Serialize check-then-create even when there's no row to lock yet.
       if (lock) await sql`SELECT pg_advisory_xact_lock(17490, hashtext(${k}))`.execute(db)
-      const live = db.selectFrom('kv').select('v').where('k', '=', k).where('expires', '>', now())
+      let live = db.selectFrom('kv').select('v').where('k', '=', k).where('expires', '>', now())
+      if (expires !== undefined) live = live.where('expires', '=', expires)
       const row = await (lock ? live.forUpdate() : live).executeTakeFirst()
       return row && JSON.parse(this.vault.open(k, row.v))
     })
@@ -217,6 +226,52 @@ export class Store {
     const values = rows.slice(0, limit).map(({ k, v }) => JSON.parse(this.vault.open(k, v)))
     return { values, last: !limit || rows.length <= limit }
   }
+  // The account lock lives on a different connection. Fence stale plans on
+  // the data connection, using FOR UPDATE (SQLite: BEGIN IMMEDIATE).
+  async compareBatch(key: string, expected: BatchVersion, next?: BatchVersion) {
+    return this.transaction(async () => {
+      const current: BatchVersion | undefined = await this.read(
+        key,
+        this.backend === 'postgres',
+        expected.expires,
+      )
+      if (
+        !current ||
+        !expected.version ||
+        !key.startsWith(expected.owner) ||
+        current.owner !== expected.owner ||
+        current.version !== expected.version ||
+        current.revision !== expected.revision ||
+        current.expires !== expected.expires ||
+        current.seal !== expected.seal ||
+        current.expires <= now()
+      )
+        return false
+      if (!next) {
+        if (!current.seal) return false
+        await this.del(key)
+        return true
+      }
+      if (
+        next.version === current.version ||
+        next.owner !== current.owner ||
+        next.revision !== current.revision ||
+        next.expires !== current.expires ||
+        (current.seal && current.seal !== next.seal)
+      )
+        return false
+      return this.query(async (db) => {
+        const change = db.updateTable('kv').set({ v: this.vault.seal(key, JSON.stringify(next)) })
+        this.lockSignal()
+        const row = await change
+          .where('k', '=', key)
+          .where('expires', '>', now())
+          .returning('k')
+          .executeTakeFirst()
+        return !!row
+      })
+    })
+  }
   // Both caps must be tested by the insert itself, including across key rotations.
   async reserveBatch(key: string, owner: string, value: { expires: number }): Promise<boolean> {
     if (this.backend === 'postgres' && !this.current.getStore())
@@ -233,6 +288,8 @@ export class Store {
           .where('k', '<', prefix.slice(0, -1) + ';')
           .where('expires', '>', time)
       const v = this.vault.seal(key, JSON.stringify(value))
+      this.lockSignal()
+      if (value.expires <= now()) return false
       const result = await db
         .insertInto('kv')
         .columns(['k', 'v', 'expires'])
