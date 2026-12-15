@@ -106,7 +106,11 @@ the Space cannot recover that key.
   Space during migration. The defaults are `com.nickthesick.at-fire-sync.space`,
   key `firefox`, and collection `com.nickthesick.at-fire-sync.snapshot`.
   The collection name replaces the type’s final segment with `snapshot`.
-  The [draft lexicons](../lexicons/) are unpublished while testing.
+  The default [lexicons](../lexicons/) are published under `nickthesick.com`
+  and resolved through `_lexicon.at-fire-sync.nickthesick.com`. If you change
+  the namespace, [publish both lexicons](https://atproto.com/guides/publishing-lexicons)
+  under your own authority before sign-in. Some providers check the Space
+  declaration before showing the consent screen.
 - Browser sign-in renews for a year on visits. The separate local recovery
   key unlock lasts 15 minutes or until sign-out. Firefox access and storage
   tokens last up to an hour. Desktop authentication and mobile refresh renew
