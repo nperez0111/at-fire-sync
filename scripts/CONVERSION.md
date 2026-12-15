@@ -1,5 +1,7 @@
 # One-time Space conversion (operator branch only)
 
+For an amd64 bastion, [build, transfer and rehearse the one-shot container](CONTAINER.md) before the freeze.
+
 Do not merge this branch into the server. Use this checkout with its locked dependencies and the original SQLite database, `DB_ENCRYPTION_KEY`, `ORIGIN` and `SPACE_TYPE` (if customized). `DB` must be an absolute path. Leave `DATABASE_URL` unset. Keep the existing OAuth metadata and signing key available at their HTTPS URLs while pausing application requests. Use one process and keep every other writer offline, including for the dry run: OAuth refresh can rotate credentials in SQLite. Never run this against a database copy with live credentials.
 
 An owner who never wrote Sync data can have a generation marker but no head. Use the linked procedure below or `recover` for a verified unlinked owner. `check` reports `ready` only if the marker matches and the complete inventory contains nothing else except an optional valid passkey backup for this exact origin. Any other remnant blocks initialization. `apply` stages a single-use ticket, then consumes it while atomically creating the empty format-3 head, sentinel and guard. Before cleanup, `rollback` consumes the pending ticket or removes only the exact published trio, preserving the marker and backup. Retry interrupted rollback with `rollback`. A missing head never passes final readiness.
