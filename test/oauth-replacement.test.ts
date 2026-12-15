@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
+import { AuthMethodUnsatisfiableError } from '@atproto/oauth-client-node'
 import { Store } from '../src/core/store.ts'
 import { keys } from '../src/core/keys.ts'
-import { authorization, grantStore, oauthClient } from '../src/oauth/client.ts'
+import { authorization, oauthClient } from '../src/oauth/client.ts'
 import { scope } from '../src/space/personal.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
@@ -32,22 +33,101 @@ async function fixture() {
     }),
   })
   const callback = () => client.callback(new URLSearchParams({ state: 'reset', code: 'code', iss }))
-  return { db, callback, revoked }
+  return { db, client, callback, revoked }
 }
 
 test('real SDK grant replacement preserves the reset browser, but revocation signs it out', async () => {
-  const { db, callback, revoked } = await fixture()
+  const { db, client, callback, revoked } = await fixture()
   try {
     await authorization.run({ did, browser }, callback)
     expect(revoked).toEqual(['old'])
     expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('new')
     expect(await db.get(keys.browser(browser))).toBe(did)
-    await grantStore(db).del(did)
+    await client.revoke(did)
     expect(await db.get(keys.browser(browser))).toBeUndefined()
   } finally {
     await db.close()
   }
 })
+
+test('a late restore failure cannot delete another client’s replacement', async () => {
+  const { db, callback } = await fixture()
+  try {
+    const replica = await oauthClient(db, 'https://sync.example.org', scope)
+    Object.assign(Reflect.get(replica, 'serverFactory'), {
+      async fromIssuer() {
+        await authorization.run({ did, browser }, callback)
+        throw new AuthMethodUnsatisfiableError()
+      },
+    })
+    await expect(replica.restore(did)).rejects.toThrow(AuthMethodUnsatisfiableError)
+    expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('new')
+    expect(await db.get(keys.browser(browser))).toBe(did)
+  } finally {
+    await db.close()
+  }
+})
+
+test('a session restored before replacement cannot use or revoke the new credentials', async () => {
+  const { db, client, callback, revoked } = await fixture()
+  try {
+    const old = await client.restore(did)
+    await authorization.run({ did, browser }, callback)
+    await expect(old.signOut()).rejects.toThrow()
+    expect(revoked).toEqual(['old'])
+    expect((await db.get(keys.at(did))).tokenSet.access_token).toBe('new')
+    expect(await db.get(keys.browser(browser))).toBe(did)
+  } finally {
+    await db.close()
+  }
+})
+
+test.each(['current', 'replacement', 'refresh'])(
+  'late retry 401 with %s grant',
+  async (scenario) => {
+    const { db, callback } = await fixture()
+    try {
+      const replica = await oauthClient(db, 'https://sync.example.org', scope)
+      const grant = await db.get(keys.at(did))
+      Object.assign(grant.tokenSet, { aud: iss, refresh_token: 'refresh' })
+      await db.set(keys.at(did), grant)
+      let refreshes = 0
+      Object.assign(Reflect.get(replica, 'serverFactory'), {
+        fromIssuer: async (_iss: string, _method: unknown, dpopKey: unknown) => ({
+          dpopKey,
+          serverMetadata: {},
+          refresh: async () => ({ ...grant.tokenSet, access_token: `refresh-${++refreshes}` }),
+        }),
+      })
+      const session = await replica.restore(did)
+      let requests = 0
+      Object.assign(session, {
+        async dpopFetch() {
+          if (++requests === 2) {
+            if (scenario === 'replacement') await authorization.run({ did, browser }, callback)
+            if (scenario === 'refresh') await replica.restore(did, true)
+          }
+          return new Response(null, {
+            status: 401,
+            headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' },
+          })
+        },
+      })
+      expect((await session.fetchHandler('/test')).status).toBe(401)
+      expect(requests).toBe(2)
+      const current = await db.get(keys.at(did))
+      if (scenario === 'current') {
+        expect(current).toBeUndefined()
+        expect(await db.get(keys.browser(browser))).toBeUndefined()
+      } else {
+        expect(current.tokenSet.access_token).toBe(scenario === 'replacement' ? 'new' : 'refresh-2')
+        expect(await db.get(keys.browser(browser))).toBe(did)
+      }
+    } finally {
+      await db.close()
+    }
+  },
+)
 
 test('a different account returned during reset retains its original grant and browsers', async () => {
   const { db, callback, revoked } = await fixture()

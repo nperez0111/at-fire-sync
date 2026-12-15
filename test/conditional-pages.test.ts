@@ -112,6 +112,36 @@ test('stale batch commits reject a changed revision before reading the ID direct
   }
 })
 
+test('failed batch cleanup preserves commit success and cannot replay the write', async () => {
+  const { request, db, did, verify, stats } = await fixture()
+  try {
+    const start = await request('?batch=true', {}, [{ id: '5', payload: 'committed' }])
+    assert.equal(start.status, 202)
+    const { batch } = await start.json()
+    const del = db.del.bind(db)
+    let attempted = false
+    db.del = async (key) => {
+      if (!key.startsWith(keys.batch(hash(did), ''))) return del(key)
+      attempted = true
+      throw new Error('cleanup failed')
+    }
+    const path = `?batch=${batch}&commit=true`
+    const commit = await request(path, {}, [])
+    assert.ok(attempted)
+    assert.equal(commit.status, 200)
+    const history = (await verify()).state.collections[':history']
+    assert.equal(history.items[':5'].payload, 'committed')
+    assert.equal(commit.headers.get('x-last-modified'), history.modified.toFixed(2))
+    assert.deepEqual(await commit.json(), { success: [], failed: {}, modified: history.modified })
+    assert.equal((await db.get(keys.syncStatus(did))).error, undefined)
+    const written = stats.writtenBytes
+    assert.equal((await request(path, {}, [])).status, 412)
+    assert.equal(stats.writtenBytes, written)
+  } finally {
+    await db.close()
+  }
+})
+
 test('ID deletes preserve an untouched append page without loading it', async () => {
   const { request, reads, tail, db, verify } = await fixture()
   try {

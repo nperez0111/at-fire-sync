@@ -10,7 +10,7 @@ import type { Device } from '../ui/devices.tsx'
 import {
   deviceTransaction,
   deviceGrant,
-  revokeDevice,
+  revokeDeviceInTransaction,
   managedDevices,
 } from '../firefox/registry.ts'
 import { onboarding } from './onboarding.ts'
@@ -123,10 +123,10 @@ export async function renameDevice(context: Context) {
 
 export async function disconnectDevice(context: Context) {
   const { db } = context
-  const { did, id, notice } = await selectedDevice(context, true)
-  await revokeDevice(db, did, id)
-  await accountTransaction(db, did, async () => {
-    if (context.browser && (await db.get(keys.browser(context.browser))) === did) await notice(true)
+  return deviceTransaction(db, authenticated(context).did, async () => {
+    const { did, id, notice } = await selectedDevice(context, true)
+    await revokeDeviceInTransaction(db, did, id)
+    await notice(true)
+    return clientsRedirect()
   })
-  return clientsRedirect()
 }

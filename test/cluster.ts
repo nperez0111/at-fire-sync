@@ -9,6 +9,7 @@ import { mac, random } from '../src/core/crypto.ts'
 import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { now } from '../src/core/time.ts'
+import { Failure } from '../src/core/validation.ts'
 import { testApp, testDevice } from './app.ts'
 import { marker } from './generation.ts'
 
@@ -30,10 +31,15 @@ const app = testApp(db, origin, {
         return (await db.get('fixture:' + args.rkey)) ?? null
       }
       assert.equal(op, 'applyWrites')
-      for (const { rkey, value } of args.writes as { rkey: string; value?: object }[]) {
-        if (value) await db.set('fixture:' + rkey, { value })
-        else await db.del('fixture:' + rkey)
-      }
+      const writes = args.writes as { $type: string; rkey: string; value?: object }[]
+      await db.transaction(async () => {
+        for (const { $type, rkey, value } of writes) {
+          const key = 'fixture:' + rkey
+          if ($type.endsWith('#create') === !!(await db.get(key))) throw new Failure(503)
+          if (value) await db.set(key, { value })
+          else await db.del(key)
+        }
+      })
     }
   },
 })
@@ -61,6 +67,40 @@ async function handle(request: Request | 'init' | 'consume' | 'increment' | 'res
   const { path, method, authorization, body } = request
   const response = await app.request(path, { method, headers: { authorization }, body })
   return { status: response.status, body: await response.text() }
+}
+
+async function nestedLocks() {
+  const events: string[] = []
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const refreshes = await db.locked('caller', async () => {
+    const first = db.locked('refresh', async () => {
+      events.push('first')
+      await gate
+      await db.set('refreshed', true)
+      events.push('saved')
+    })
+    const second = db.locked('refresh', async () => {
+      events.push('second')
+      return db.get('refreshed')
+    })
+    // A different key can enter while the first refresh is suspended.
+    await db.locked('other', async () => {
+      events.push('other')
+      await assert.rejects(
+        db.locked('caller', () => assert.fail()),
+        /Recursive PostgreSQL/,
+      )
+    })
+    return [first, second]
+  })
+  // Both the running and queued refresh outlive the caller's lock.
+  release()
+  const [, saved] = await Promise.all(refreshes)
+  assert.deepEqual(events, ['first', 'other', 'saved', 'second'])
+  assert.equal(saved, true)
 }
 
 async function concurrentResets() {
@@ -105,6 +145,7 @@ async function run() {
     await once(worker, 'message', { signal: AbortSignal.timeout(15000) })
     const [remote] = await Promise.all([peer('init'), db.init()])
     assert.equal(remote.body, worker.pid)
+    await nestedLocks()
     await db.set('counter', 0)
     await Promise.all([peer('increment'), handle('increment')])
     assert.equal(await db.get('counter'), 20)

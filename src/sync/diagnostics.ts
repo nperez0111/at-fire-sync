@@ -7,7 +7,7 @@ import { UnsupportedFormat } from '../space/format.ts'
 import { ProviderFailure } from '../space/remote.ts'
 import type { Space } from './execute.ts'
 
-async function bestEffort(save: () => Promise<void>) {
+export async function bestEffort(save: () => Promise<void>) {
   try {
     await save()
   } catch {

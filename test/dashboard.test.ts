@@ -3,8 +3,7 @@ import { desktopCode } from '../src/firefox/codes.ts'
 import { sessionKeys } from '../src/core/crypto.ts'
 import { hash } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
-import { browserCookie, testApp } from './app.ts'
-import { grantStore } from '../src/oauth/client.ts'
+import { browserCookie, rejectGrant, testApp } from './app.ts'
 
 const did = 'did:plc:dashboard'
 const origin = 'https://sync.example.org'
@@ -36,7 +35,8 @@ test('active browsers renew until the provider removes their grant', async () =>
     expect(page.headers.get('set-cookie')).toMatch(/Max-Age=31536000/i)
     const row = db.db.prepare('SELECT expires FROM kv WHERE k=?').get(key)
     expect(Number(row?.expires)).toBeGreaterThan(Date.now() / 1000 + 364 * 86400)
-    await grantStore(db).del(did)
+    await db.set('at:' + did, {})
+    await rejectGrant(db, did)
     expect(await (await app.request('/settings', { headers })).text()).toContain('action="/login"')
     expect(await (await app.request('/settings', { headers: { cookie: other } })).text()).toContain(
       '/dashboard.css',

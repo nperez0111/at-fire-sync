@@ -4,8 +4,8 @@ import { keys } from '../../../core/keys.ts'
 import { mobileRefresh, mobileSession } from '../../../firefox/mobile.ts'
 
 export default handler(async (ctx) => {
-  check(!mobileSession(ctx), 403)
-  mobileRefresh(ctx)
+  check(!(await mobileSession(ctx)), 403)
+  await mobileRefresh(ctx)
   const uid = ctx.url.searchParams.get('uid')
   return { exists: !!uid && !!(await ctx.db.get(keys.uid(uid))) }
 })

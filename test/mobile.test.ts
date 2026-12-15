@@ -76,6 +76,21 @@ async function fixture(client_id = iosClient) {
   return { call, authorize, signIn, refresh, status, db, headers, relink }
 }
 
+test('account status checks the UID and validates mobile credentials before responding', async () => {
+  const { db, signIn, call, relink } = await fixture()
+  const { refresh_token, session_token } = await signIn()
+  const session = 'fxs_' + sessionKeys(session_token).id
+  const route = `GET /v1/account/status?uid=${profile(did).uid}`
+  assert.deepEqual(await call('GET /v1/account/status?uid=unknown'), { exists: false })
+  assert.deepEqual(await call(route), { exists: true })
+  assert.deepEqual(await call(route, undefined, refresh_token), { exists: true })
+  await assert.rejects(call(route, undefined, session), { status: 403 })
+  await relink()
+  await assert.rejects(call(route, undefined, refresh_token), { status: 401 })
+  await assert.rejects(call(route, undefined, session), { status: 401 })
+  await db.close()
+})
+
 test('only a successful refresh extends a live grant and the linked session', async () => {
   const { db, signIn, refresh } = await fixture()
   const login = await signIn()

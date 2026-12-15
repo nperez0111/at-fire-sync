@@ -5,6 +5,7 @@ import { recordId, type Snapshot, type Collection } from '../space/snapshot.ts'
 import { collectionInfo, listRecords } from './query.ts'
 import { output, index, applyUpdates } from './records.ts'
 import { prepareBatch } from './batch.ts'
+import { bestEffort } from './diagnostics.ts'
 
 async function persist({ store, name, visible }: Resource, t: number, replacement?: Collection) {
   const { state } = store
@@ -71,7 +72,9 @@ export async function write(target: Resource) {
   const copy = { ...col, items: { ...col.items } }
   applyUpdates(copy, prepared.updates, time, t)
   await persist(target, t, copy)
-  if (prepared.batchKey) await c.db.del(prepared.batchKey)
+  // The committed revision prevents replay even if the batch survives until expiry.
+  const { batchKey } = prepared
+  if (batchKey) await bestEffort(() => c.db.del(batchKey))
   modified(t)
   return id ? t : { success: input.success, failed: input.failed, modified: t }
 }
