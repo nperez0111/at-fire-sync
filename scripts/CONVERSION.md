@@ -9,3 +9,20 @@ Do not merge this branch into the server. Use this checkout with its locked depe
 5. Run `SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts ready` across the entire database. Require exit zero and no pending journals before promotion. Keep resets, account deletions and Sync traffic paused until this point. Only then enable `SPACE_FORMAT_3_READY=true` in the upstream repository and deploy the tested build. Verify the deployed revision, discovery and a real Sync transfer.
 
 Use individual account IDs only for rehearsal or repairs, never for final readiness. A blocked account exits nonzero. Never log the database, tokens, manifests or raw provider errors. No recovery keys, new scopes or consent flow are used. The pinned format-two codec is from `3b8e850:src/space/manifest.ts` with imports relocated.
+
+## Retained format 2 after database loss or app account deletion
+
+Use this separate procedure only at the owner's request, for one **unlinked** DID. Use the **current** app's SQLite database, encryption key, signing key, origin and Space type. The original database is unnecessary. The app must support recording the verified `recover2:` hint; this operator checkout is not the server.
+
+1. Have the owner sign in afresh with AT and use their existing recovery key **in the app**. When `/finish` verifies the generation but reports unsupported format 2, the app retains a 24-hour hint. Ask only for the public DID. Never request the key, proof, cookies or grant, put them in commands or logs, or create a link manually. Do not select reset.
+2. Pause all writers and app traffic, including other instances using this Space. Keep OAuth discovery available. Follow the backup, environment, single-process and lexicon precautions above. Substitute the owner's public DID for `DID` (not the abbreviated account hash):
+
+   ```sh
+   SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts recover check DID
+   SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts recover apply DID
+   SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts recover check DID
+   ```
+
+3. Expect `ready` before starting and `verified` after publication. Check exit codes. A dry run neither writes the Space nor extends the hint. If it expires before staging, repeat owner verification. Before the first write, `apply` atomically consumes the hint and saves its binding in the permanent encrypted journal. Retry `recover apply DID` for interruptions, `pending` or `pending-verification` with the same database even after 24 hours. Every retry still requires a valid scoped grant and matching personal Space generation. If the grant is revoked, pause conversion and arrange fresh sign-in before retrying; keep Sync and setup completion paused. Stop on a conflicting hint, link, reset or generation. Never edit or discard the journal. Ordinary inventory reports unfinished recovery journals as unmatched and cannot resume them.
+4. While still offline, back up the database. To revert before cleanup, run `SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts recover rollback DID` and expect `rolled-back`. A new attempt requires fresh proof. Otherwise, after verification run `SYNC_OFFLINE=yes corepack pnpm exec tsx scripts/convert.ts recover cleanup DID` and expect `cleaned`. This retires only superseded chunks; retry interrupted cleanup with the same command. Both terminal operations remove the journal. Do not roll back once cleanup starts.
+5. After cleanup, resume the format-3 app and have the owner complete normal recovery with the same key. Only the app establishes a link. The operator path never scans unlinked grants or creates a Firefox session.

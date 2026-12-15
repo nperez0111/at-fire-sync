@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest'
-import { convert } from '../scripts/convert-space.ts'
+import { convert, recover } from '../scripts/convert-space.ts'
+import { keys } from '../src/core/keys.ts'
+import { generationDigest } from '../src/space/generation.ts'
 import { encode } from '../scripts/format-two.ts'
 import { Store } from '../src/core/store.ts'
 import { hash, random } from '../src/core/crypto.ts'
@@ -9,7 +11,9 @@ import type { Call } from '../src/space/remote.ts'
 
 function fixture() {
   const db = new Store(':memory:')
-  const link = { did: 'did:example:alice', kid: 'sample', generation: hash('generation') }
+  const did = 'did:example:alice'
+  const kid = '1234567890123-abcdefghijklmnopqrstuv'
+  const link = { did, kid, generation: generationDigest(did, kid, hash('fixture')) }
   const key = 'head-' + hash(link.kid)
   const state = {
     modified: 55,
@@ -64,6 +68,81 @@ function fixture() {
   }
   return { db, call, records, key, state, link }
 }
+
+const origin = 'https://sync.example.org'
+
+test('unlinked recovery needs a live matching proof, grant and no pending reset or link', async () => {
+  const { db, call, link, records } = fixture()
+  const before = structuredClone(records)
+  const { did } = link
+  const hint = { ...link, origin }
+  const key = 'recover2:' + did
+  const run = () => recover(db, call, did, origin, 'apply')
+  try {
+    await db.set(key, hint)
+    await expect(run()).rejects.toThrow()
+    await db.set(keys.at(did), { fixture: true })
+    await db.set(key, hint, -1)
+    await expect(run()).rejects.toThrow()
+    for (const change of [
+      { did: 'did:example:bob' },
+      { origin: 'https://other.example.org' },
+      { generation: hash('stale') },
+      { kid: '1234567890124-abcdefghijklmnopqrstuv' },
+    ]) {
+      await db.set(key, { ...hint, ...change })
+      await expect(run()).rejects.toThrow()
+    }
+    await db.set(key, hint)
+    for (const blocker of [keys.link(did), keys.resetPending(did)]) {
+      await db.set(blocker, true)
+      await expect(run()).rejects.toThrow()
+      await db.del(blocker)
+    }
+    expect(await recover(db, call, did, origin, 'check')).toBe('ready')
+    expect(await db.get(key)).toEqual(hint)
+    expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+    expect(records).toEqual(before)
+  } finally {
+    await db.close()
+  }
+})
+
+test.each(['cleanup', 'rollback'] as const)(
+  'unlinked lost publish resumes through %s without hint',
+  async (end) => {
+    const { db, call, link, records, key, state } = fixture()
+    const { did } = link
+    const before = structuredClone(records)
+    const lost: Call = async (...args) => {
+      const result = await call(...args)
+      if (args[0] === 'applyWrites' && records.get(key).format === 3) throw Error('lost')
+      return result
+    }
+    try {
+      await db.set(keys.at(did), { fixture: true })
+      await db.set('recover2:' + did, { ...link, origin }, 86400)
+      await expect(recover(db, lost, did, origin, 'apply')).rejects.toThrow('lost')
+      expect(await db.get('recover2:' + did)).toBeUndefined()
+      expect(await db.keys('convert3:', 'convert3;')).toHaveLength(1)
+      await expect(recover(db, call, did, 'https://other.example.org', 'apply')).rejects.toThrow()
+      await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+      expect(await recover(db, call, did, origin, 'check')).toBe('pending-verification')
+      expect(await recover(db, call, did, origin, 'apply')).toBe('verified')
+      for (const id of before.keys()) expect(records.has(id)).toBe(true)
+      expect((await readSnapshot(async (id) => records.get(id), key)).state).toEqual(state)
+      expect(await recover(db, call, did, origin, end)).toBe(
+        end === 'cleanup' ? 'cleaned' : 'rolled-back',
+      )
+      expect(records.get(key).format).toBe(end === 'cleanup' ? 3 : 2)
+      expect(await db.get(keys.link(did))).toBeUndefined()
+      expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+      await expect(recover(db, call, did, origin, 'apply')).rejects.toThrow()
+    } finally {
+      await db.close()
+    }
+  },
+)
 
 test('one-off conversion preserves every row and timestamp and resumes a lost commit', async () => {
   const { db, call, records, key, state, link } = fixture()

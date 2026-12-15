@@ -1,7 +1,10 @@
 import { isDeepStrictEqual as same } from 'node:util'
+import * as v from 'valibot'
 import { hash, random } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { check } from '../src/core/validation.ts'
 import type { Store } from '../src/core/store.ts'
+import { keyId, base64url32 } from '../src/firefox/identity.ts'
 import type { Link } from '../src/firefox/link.ts'
 import type { Call } from '../src/space/remote.ts'
 import { collection, ref } from '../src/space/personal.ts'
@@ -19,7 +22,12 @@ type Head = {
   manifest: string
   digest: string
 }
+type Identity = Pick<Link, 'did' | 'kid' | 'generation'>
+type Mode = 'check' | 'apply' | 'cleanup' | 'rollback'
+type Report = (metrics: Record<string, number>) => void
+type Recovery = Identity & { origin: string }
 type Journal = {
+  recovery?: Recovery
   source: Head
   target: Head
   uploads: string[]
@@ -27,18 +35,63 @@ type Journal = {
   verified?: boolean
 }
 
+const recoveryKey = (did: string) => 'convert3:recover:' + hash(did)
+const linkedKey = ({ did, generation }: Identity) =>
+  'convert3:' + hash(JSON.stringify([did, generation]))
+
+// Only /finish can supply a new identity. A started conversion carries its own
+// binding so neither a TTL nor an ambiguous publication loses the retry path.
+export async function recover(
+  db: Store,
+  call: Call,
+  did: string,
+  origin: string,
+  mode: Mode,
+  report?: Report,
+) {
+  check(/^did:[a-z0-9]+:[\w.:%-]+$/.test(did))
+  check(!(await db.get(keys.link(did))) && !(await db.get(keys.resetPending(did))), 409)
+  check(await db.get(keys.at(did)), 401)
+  const plan: Journal | undefined = await db.get(recoveryKey(did))
+  const hint = await db.get('recover2:' + did)
+  const identity = plan ? plan.recovery : hint
+  check(
+    identity?.did === did &&
+      identity.origin === origin &&
+      v.is(keyId, identity.kid) &&
+      v.is(base64url32, identity.generation),
+    409,
+  )
+  const recovery = { did, origin, kid: identity.kid, generation: identity.generation }
+  check(!hint || same(hint, recovery), 409)
+  check(!(await db.get(linkedKey(recovery))), 409)
+  return run(db, call, recovery, mode, report, recovery)
+}
+
 // Offline only. Keep the existing identity, generation, grants and passkeys.
 export async function convert(
   db: Store,
   call: Call,
-  { did, kid, generation }: Pick<Link, 'did' | 'kid' | 'generation'>,
-  mode: 'check' | 'apply' | 'cleanup' | 'rollback',
-  report?: (metrics: Record<string, number>) => void,
+  identity: Identity,
+  mode: Mode,
+  report?: Report,
+) {
+  check(!(await db.get(recoveryKey(identity.did))), 409)
+  return run(db, call, identity, mode, report)
+}
+
+async function run(
+  db: Store,
+  call: Call,
+  { did, kid, generation }: Identity,
+  mode: Mode,
+  report?: Report,
+  recovery?: Recovery,
 ) {
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
   const prefix = 'chunk-' + hash(kid) + '-'
-  const journal = 'convert3:' + hash(JSON.stringify([did, generation]))
+  const journal = recovery ? recoveryKey(did) : linkedKey({ did, kid, generation })
   const get = async (rkey: string) => {
     const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
     if (record === null) return null
@@ -75,6 +128,10 @@ export async function convert(
   await requireGeneration(call, did, generation)
   const head: Head | null = await get(key)
   let plan: Journal | undefined = await db.get(journal)
+  if (recovery) {
+    check(plan ? same(plan.recovery, recovery) : head?.format === 2, 409)
+    check(plan || mode === 'check' || mode === 'apply', 409)
+  }
   if (!head) {
     check(!plan && !(await get(key + '-1')), 503)
     return 'empty'
@@ -165,6 +222,7 @@ export async function convert(
   if (plan) check(same(head, plan.source) && !plan.verified, 409)
   else {
     plan = {
+      recovery,
       source: head,
       target: {
         $type: collection,
@@ -177,7 +235,13 @@ export async function convert(
       uploads,
       retired: [...old.refs.values()],
     }
-    if (mode === 'apply') check(await db.claim(journal, plan, 'permanent'), 409)
+    if (mode === 'apply') {
+      const initial = plan
+      await db.transaction(async () => {
+        if (recovery) check(same(await db.consume('recover2:' + did), recovery), 409)
+        check(await db.claim(journal, initial, 'permanent'), 409)
+      })
+    }
   }
   if (mode === 'check') return resume ? 'pending' : 'ready'
   const batch = []
