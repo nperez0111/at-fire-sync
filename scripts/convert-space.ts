@@ -37,6 +37,7 @@ type Journal = {
   phase: 'staging' | 'publish-intent' | 'verified' | 'cleaning' | 'discarding' | 'rolling-back'
 }
 type MarkerJournal = {
+  recovery?: Recovery
   source: null
   target: Head
   seed: string
@@ -76,7 +77,7 @@ export async function recover(
   check(/^did:[a-z0-9]+:[\w.:%-]+$/.test(did))
   check(!(await db.get(keys.link(did))) && !(await db.get(keys.resetPending(did))), 409)
   check(await db.get(keys.at(did)), 401)
-  const plan: Journal | undefined = await db.get(recoveryKey(did))
+  const plan: Journal | MarkerJournal | undefined = await db.get(recoveryKey(did))
   const hint = await db.get('recover2:' + did)
   const identity = plan ? plan.recovery : hint
   check(
@@ -136,6 +137,12 @@ async function run(
   const guard = (h: Head) => `guard-${hash(kid)}-${h.prefix}`
   const fence = (h: Head) => `${key}-${h.version}`
   const sentinel = key + '-1'
+  async function start(initial: Journal | MarkerJournal) {
+    await db.transaction(async () => {
+      if (recovery) check(same(await db.consume('recover2:' + did), recovery), 409)
+      check(await db.claim(journal, initial, 'permanent'), 409)
+    })
+  }
   async function assertLive(expected: Head) {
     await requireGeneration(call, did, generation)
     check(same(await get(key), expected), 409)
@@ -174,11 +181,10 @@ async function run(
     await assertLive(live)
     await db.del(journal)
   }
-  // Old linked accounts could complete setup before their first Sync write.
+  // Old accounts could complete setup before their first Sync write.
   // A missing head is safe to initialize only with a complete allowlisted
   // inventory. A journal may additionally own a ticket OR the exact new trio.
   async function initializeMarker(head: Head | null, plan?: MarkerJournal) {
-    check(!recovery, 409)
     const seed = plan?.seed ?? random()
     const { ticket, entries } = reservations(seed)
     const token = prefix + ticket
@@ -213,9 +219,11 @@ async function run(
         )
         if (origin)
           check(!!(await openPasskeys(call, did, origin)).entries.length === !!backup, 409)
-        if (staged) check((await get(token))?.content === content, 409)
+        if (staged) check(same(await get(token), { $type: collection, content }), 409)
         if (published) {
           await assertLive(target)
+          for (const id of [sentinel, guard(target)])
+            check(same(await get(id), { $type: collection, version: 1 }), 409)
           const current = await verifySnapshot(target, chunk)
           check(!current.refs.size && same(current.state, empty), 503)
         } else {
@@ -229,6 +237,7 @@ async function run(
     check(!head || (plan && plan.phase !== 'staging' && same(head, target)), 409)
     const { backup, staged, count } = await inspect(!!head, !!plan && !head)
     const initial: MarkerJournal = plan ?? {
+      recovery,
       source: null,
       target,
       seed,
@@ -274,7 +283,7 @@ async function run(
       manifestFree: manifestBytes - data.length,
     })
     if (mode === 'check') return plan ? 'pending' : 'ready'
-    if (!plan) check(await db.claim(journal, initial, 'permanent'), 409)
+    if (!plan) await start(initial)
     // A delayed create-only publication could otherwise resurrect the head
     // after rollback. Both cancellation and publication consume this ticket.
     if (!staged) await apply([write('create', token, { content })])
@@ -294,11 +303,12 @@ async function run(
   await requireGeneration(call, did, generation)
   const head: Head | null = await get(key)
   const plan: Journal | MarkerJournal | undefined = await db.get(journal)
-  if (plan?.source === null) return initializeMarker(head, plan)
+  if (plan) check(same(plan.recovery, recovery), 409)
   if (recovery) {
-    check(plan ? same(plan.recovery, recovery) : head?.format === 2, 409)
+    check(plan || head === null || head.format === 2, 409)
     check(plan || mode === 'check' || mode === 'apply', 409)
   }
+  if (plan?.source === null) return initializeMarker(head, plan)
   if (!head) {
     check(!plan, 409)
     return initializeMarker(null)
@@ -479,12 +489,7 @@ async function run(
     seed,
     phase: 'staging',
   }
-  if (!plan) {
-    await db.transaction(async () => {
-      if (recovery) check(same(await db.consume('recover2:' + did), recovery), 409)
-      check(await db.claim(journal, initial, 'permanent'), 409)
-    })
-  }
+  if (!plan) await start(initial)
   for (let i = 0; i < missing.length; i += 14) await apply(missing.slice(i, i + 14))
   const staged = await verifySnapshot(target, chunk)
   check(same(old.state, staged.state) && same(staged.refs, local.refs), 503)

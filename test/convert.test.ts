@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { convert, recover } from '../scripts/convert-space.ts'
+import { recoverySucceeded } from '../scripts/inventory.ts'
 import { keys } from '../src/core/keys.ts'
 import { generationDigest, verifyGeneration } from '../src/space/generation.ts'
 import { encode } from '../scripts/format-two.ts'
@@ -137,6 +138,8 @@ test('missing head fails closed on malformed markers, invalid passkeys and any o
   const passkey = 'passkey-' + hash(origin)
   const before = structuredClone(records)
   try {
+    await db.set(keys.at(link.did), { fixture: true })
+    await db.set('recover2:' + link.did, link)
     for (const [id, value] of [
       ['generation', { ...before.get('generation'), digest: hash('other') }],
       ['generation', { ...before.get('generation'), prefix: random() }],
@@ -151,6 +154,8 @@ test('missing head fails closed on malformed markers, invalid passkeys and any o
       const damaged = structuredClone(records)
       await expect(convert(db, call, link, 'check')).rejects.toThrow()
       await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+      await expect(recover(db, call, link.did, origin, 'apply')).rejects.toThrow()
+      expect(await db.get('recover2:' + link.did)).toEqual(link)
       expect(records).toEqual(damaged)
       if (before.has(id)) records.set(id, before.get(id))
       else records.delete(id)
@@ -160,6 +165,64 @@ test('missing head fails closed on malformed markers, invalid passkeys and any o
     await db.close()
   }
 })
+
+test.each(['cleanup', 'rollback'] as const)(
+  'verified unlinked marker resumes lost staging and publication through %s',
+  async (end) => {
+    const { db, call, records, link, key } = markerOnly(end === 'cleanup')
+    const { did } = link
+    const hint = 'recover2:' + did
+    const before = structuredClone(records)
+    const lost: Call = async (...args) => {
+      const result = await call(...args)
+      if (args[0] === 'applyWrites') throw Error('lost')
+      return result
+    }
+    const run = (mode: Parameters<typeof recover>[4], remote = call) =>
+      recover(db, remote, did, origin, mode)
+    try {
+      await db.set(keys.at(did), { fixture: true })
+      await expect(run('apply')).rejects.toThrow()
+      await db.set(hint, link, 86400)
+      expect(await run('check')).toBe('ready')
+      expect(recoverySucceeded('ready', await run('check'))).toBe(false)
+      expect(await db.get(hint)).toEqual(link)
+      await expect(run('rollback')).rejects.toThrow()
+      await expect(run('apply', lost)).rejects.toThrow('lost')
+      expect(await db.get(hint)).toBeUndefined()
+      expect(await run('check')).toBe('pending')
+      await db.set(hint, { ...link, generation: hash('other') })
+      await expect(run('apply')).rejects.toThrow()
+      await db.del(hint)
+      await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+      await expect(run('apply', lost)).rejects.toThrow('lost')
+      expect(await run('check')).toBe('pending-verification')
+      expect(recoverySucceeded('ready', await run('check'))).toBe(false)
+      await expect(run('cleanup')).rejects.toThrow()
+      expect(await run('apply')).toBe('verified')
+      expect(recoverySucceeded('ready', await run('check'))).toBe(true)
+      records.set('chunk-orphan', { $type: collection })
+      await expect(run('check')).rejects.toThrow()
+      await expect(run(end)).rejects.toThrow()
+      records.delete('chunk-orphan')
+      if (end === 'rollback') {
+        await expect(run(end, lost)).rejects.toThrow('lost')
+        await expect(run('apply')).rejects.toThrow()
+        expect(await run(end)).toBe('rolled-back')
+        expect(records).toEqual(before)
+      } else {
+        expect(await run(end)).toBe('cleaned')
+        expect(records.get(key)).toMatchObject({ format: 3, version: 1 })
+        expect(await convert(db, call, link, 'check')).toBe('current')
+      }
+      expect(await db.get(keys.link(did))).toBeUndefined()
+      expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+      await expect(run('apply')).rejects.toThrow()
+    } finally {
+      await db.close()
+    }
+  },
+)
 
 test('marker-only rollback consumes the ticket before a late publish can land', async () => {
   const { db, call, records, key, link } = markerOnly()

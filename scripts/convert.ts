@@ -7,7 +7,7 @@ import { requireSpaceGrant } from '../src/oauth/preflight.ts'
 import { scope } from '../src/space/personal.ts'
 import { ProviderFailure, remote } from '../src/space/remote.ts'
 import { convert, recover } from './convert-space.ts'
-import { batchesClear, inventory, MissingScope } from './inventory.ts'
+import { batchesClear, inventory, MissingScope, recoverySucceeded } from './inventory.ts'
 
 async function run() {
   const recovery = process.argv[2] === 'recover'
@@ -56,13 +56,18 @@ async function run() {
       }
     }
     if (recovery) {
-      check(only && mode !== 'ready' && !deferred.length && (await batchesClear(db)))
+      check(only && !deferred.length && (await batchesClear(db)))
       const account = hash(only).slice(0, 16)
-      const result = await recover(db, connection(only), only, origin, mode, (report) =>
-        console.log(account, report),
+      const result = await recover(
+        db,
+        connection(only),
+        only,
+        origin,
+        mode === 'ready' ? 'check' : mode,
+        (report) => console.log(account, report),
       )
       console.log(account, result)
-      if (result === 'pending' || result === 'pending-verification') process.exitCode = 1
+      if (!recoverySucceeded(mode, result)) process.exitCode = 1
       return
     }
     const ok = await inventory(

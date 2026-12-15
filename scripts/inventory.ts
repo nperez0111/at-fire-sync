@@ -18,6 +18,13 @@ const outcomes = {
   rollback: ['rolled-back', 'unchanged'],
 }
 
+// A single recovered owner is ready for cleanup only after durable verification.
+// Fleet readiness still requires current linked Spaces and no journals.
+export function recoverySucceeded(mode: Mode | 'ready', result: string) {
+  if (mode === 'ready') return result === 'verified'
+  return result !== 'current' && result !== 'unchanged' && outcomes[mode].includes(result)
+}
+
 // Only the local scope check may raise this, never a Space request denial.
 export class MissingScope extends Error {}
 
