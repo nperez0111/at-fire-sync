@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { convert, recover } from '../scripts/convert-space.ts'
 import { keys } from '../src/core/keys.ts'
-import { generationDigest } from '../src/space/generation.ts'
+import { generationDigest, verifyGeneration } from '../src/space/generation.ts'
 import { encode } from '../scripts/format-two.ts'
 import { Store } from '../src/core/store.ts'
 import { hash, random } from '../src/core/crypto.ts'
@@ -70,6 +70,146 @@ function fixture() {
 }
 
 const origin = 'https://sync.example.org'
+
+function markerOnly(backup = false) {
+  const f = fixture()
+  for (const id of f.records.keys()) if (id !== 'generation') f.records.delete(id)
+  const bytes = (size: number) => Buffer.alloc(size, 7).toString('base64url')
+  if (backup)
+    f.records.set('passkey-' + hash(origin), {
+      $type: collection,
+      version: 2,
+      entries: [
+        {
+          name: 'test',
+          envelope: { id: bytes(20), salt: bytes(32), iv: bytes(12), ciphertext: bytes(116) },
+        },
+      ],
+    })
+  return { ...f, link: { ...f.link, origin } }
+}
+
+test.each([false, true])(
+  'marker-only initialization is journaled and usable by generation verification (backup: %s)',
+  async (backup) => {
+    const { db, call, records, key, link } = markerOnly(backup)
+    const before = structuredClone(records)
+    const lost: Call = async (...args) => {
+      const result = await call(...args)
+      if (args[0] === 'applyWrites' && records.has(key)) {
+        expect(await phase(db)).toBe('publish-intent')
+        expect(records.get(key + '-1')).toMatchObject({ version: 1 })
+        expect(records.get(`guard-${hash(link.kid)}-${records.get(key).prefix}`)).toMatchObject({
+          version: 1,
+        })
+        throw Error('lost')
+      }
+      return result
+    }
+    try {
+      expect(await convert(db, call, link, 'check')).toBe('ready')
+      expect(records).toEqual(before)
+      expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+      await expect(convert(db, lost, link, 'apply')).rejects.toThrow('lost')
+      expect(await convert(db, call, link, 'check')).toBe('pending-verification')
+      await expect(convert(db, call, link, 'cleanup')).rejects.toThrow()
+      expect(await convert(db, call, link, 'apply')).toBe('verified')
+      expect(await convert(db, call, link, 'check')).toBe('verified')
+      expect(await convert(db, call, link, 'cleanup')).toBe('cleaned')
+      expect(await convert(db, call, link, 'check')).toBe('current')
+      expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+      expect(records.size).toBe(before.size + 3)
+      for (const [id, value] of before) expect(records.get(id)).toEqual(value)
+      const verified = await verifyGeneration(call, link.did, link.kid, hash('fixture'), 'existing')
+      expect(verified?.head).toMatchObject({ format: 3, version: 1 })
+      expect((await readSnapshot(async (id) => records.get(id), key)).state).toEqual({
+        modified: 0,
+        collections: {},
+      })
+    } finally {
+      await db.close()
+    }
+  },
+)
+
+test('missing head fails closed on malformed markers, invalid passkeys and any other remnant', async () => {
+  const { db, call, records, key, link } = markerOnly(true)
+  const passkey = 'passkey-' + hash(origin)
+  const before = structuredClone(records)
+  try {
+    for (const [id, value] of [
+      ['generation', { ...before.get('generation'), digest: hash('other') }],
+      ['generation', { ...before.get('generation'), prefix: random() }],
+      ['generation', { ...before.get('generation'), unexpected: true }],
+      [passkey, { ...before.get(passkey), entries: [] }],
+      ['passkey-' + hash('other'), before.get(passkey)],
+      ...[key + '-1', key + '-9', 'chunk-orphan', 'guard-orphan', 'head-other', 'passkey'].map(
+        (k) => [k, { $type: collection }],
+      ),
+    ] as [string, unknown][]) {
+      records.set(id, value)
+      const damaged = structuredClone(records)
+      await expect(convert(db, call, link, 'check')).rejects.toThrow()
+      await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+      expect(records).toEqual(damaged)
+      if (before.has(id)) records.set(id, before.get(id))
+      else records.delete(id)
+    }
+    expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+  } finally {
+    await db.close()
+  }
+})
+
+test('marker-only rollback consumes the ticket before a late publish can land', async () => {
+  const { db, call, records, key, link } = markerOnly()
+  const before = structuredClone(records)
+  let delayed: Parameters<Call> | undefined
+  const timeout: Call = async (...args) => {
+    if (
+      args[0] === 'applyWrites' &&
+      (args[1].writes as { rkey: string }[]).some((w) => w.rkey === key)
+    ) {
+      delayed = args
+      throw Error('timeout')
+    }
+    return call(...args)
+  }
+  try {
+    await expect(convert(db, timeout, link, 'apply')).rejects.toThrow('timeout')
+    expect(await convert(db, call, link, 'rollback')).toBe('rolled-back')
+    await expect(call(...delayed!)).rejects.toThrow('conflict')
+    expect(records).toEqual(before)
+  } finally {
+    await db.close()
+  }
+})
+
+test('marker-only rollback refuses a changed head and resumes a lost atomic delete', async () => {
+  const { db, call, records, key, link } = markerOnly(true)
+  const before = structuredClone(records)
+  const lost: Call = async (...args) => {
+    const result = await call(...args)
+    if (args[0] === 'applyWrites') throw Error('lost')
+    return result
+  }
+  try {
+    expect(await convert(db, call, link, 'apply')).toBe('converted')
+    const target = records.get(key)
+    records.set(key, { ...target, version: 2 })
+    await expect(convert(db, call, link, 'rollback')).rejects.toThrow()
+    await expect(convert(db, call, link, 'cleanup')).rejects.toThrow()
+    records.set(key, target)
+    await expect(convert(db, lost, link, 'rollback')).rejects.toThrow('lost')
+    expect(await phase(db)).toBe('rolling-back')
+    expect(records).toEqual(before)
+    await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+    expect(await convert(db, call, link, 'rollback')).toBe('rolled-back')
+    expect(await convert(db, call, link, 'check')).toBe('ready')
+  } finally {
+    await db.close()
+  }
+})
 
 test('unlinked recovery needs a live matching proof, grant and no pending reset or link', async () => {
   const { db, call, link, records } = fixture()
@@ -159,6 +299,11 @@ test('one-off conversion preserves every row and timestamp and resumes a lost co
   await expect(convert(db, call, link, 'cleanup')).rejects.toThrow()
   expect(await convert(db, call, link, 'apply')).toBe('verified')
   expect(records.get(key).version).toBe(10)
+  expect(records.get(key + '-1')).toMatchObject({ version: 1 })
+  expect(records.get(key + '-10')).toMatchObject({ version: 10 })
+  expect(records.get(`guard-${hash(link.kid)}-${records.get(key).prefix}`)).toMatchObject({
+    version: 10,
+  })
   for (const id of before.keys()) expect(records.has(id)).toBe(true)
   expect(await convert(db, call, link, 'cleanup')).toBe('cleaned')
   expect(await convert(db, call, link, 'apply')).toBe('current')
@@ -189,10 +334,15 @@ test('rollback preserves the old manifest and refuses to discard subsequent Sync
   const original = chunks()
   await convert(db, call, link, 'apply')
   const target = records.get(key)
+  const guard = `guard-${hash(link.kid)}-${target.prefix}`
   records.set(key, { ...target, version: 11 })
+  records.set(guard, { $type: collection, version: 11 })
   records.set(key + '-11', { $type: collection, version: 11 })
+  await expect(convert(db, call, link, 'cleanup')).rejects.toThrow()
   await expect(convert(db, call, link, 'rollback')).rejects.toThrow()
+  expect(original.every((id) => records.has(id))).toBe(true)
   records.delete(key + '-11')
+  records.set(guard, { $type: collection, version: 10 })
   records.set(key, target)
   const lost: Call = async (...args) => {
     const result = await call(...args)
@@ -202,6 +352,8 @@ test('rollback preserves the old manifest and refuses to discard subsequent Sync
   await expect(convert(db, lost, link, 'rollback')).rejects.toThrow('lost')
   expect(await convert(db, call, link, 'rollback')).toBe('rolled-back')
   expect(chunks()).toEqual(original)
+  expect(records.has(guard)).toBe(false)
+  expect(records.get(key + '-11')).toMatchObject({ version: 11 })
   expect(records.get(key)).toMatchObject({ format: 2, version: 11, manifest: old.manifest })
   expect(await convert(db, call, link, 'check')).toBe('ready')
   await db.close()
@@ -209,11 +361,13 @@ test('rollback preserves the old manifest and refuses to discard subsequent Sync
 
 test('reports staging capacity before writes and recovers after quota denial', async () => {
   const { db, call, records, key, link } = fixture()
-  let report
+  let report: Record<string, number> = {}
   await convert(db, call, link, 'check', (metrics) => {
     report = metrics
   })
-  expect(report).toMatchObject({ records: records.size, writeBatches: 3 })
+  expect(report.records).toBe(records.size)
+  expect(report.stagedChunks).toBeGreaterThan(14)
+  expect(report.writeBatches).toBe(Math.ceil(report.stagedChunks / 14) + 1)
   const denied: Call = async (...args) => {
     if (args[0] === 'applyWrites') throw Error('quota')
     return call(...args)
@@ -236,4 +390,118 @@ test('failed staging verification leaves the source live', async () => {
   expect(records.get(key).format).toBe(2)
   expect(records.has(key + '-10')).toBe(false)
   await db.close()
+})
+
+async function phase(db: Store) {
+  const journals = await db.keys('convert3:', 'convert3;')
+  expect(journals).toHaveLength(1)
+  return (await db.get(journals[0])).phase
+}
+
+test('quota after a partial upload permits delete-only rollback and a lost delete retry', async () => {
+  const { db, call, link, records } = fixture()
+  const before = structuredClone(records)
+  let batches = 0
+  const full: Call = async (...args) => {
+    if (args[0] === 'applyWrites' && ++batches > 1) throw Error('quota')
+    return call(...args)
+  }
+  const deletions: Call = async (...args) => {
+    if (args[0] === 'applyWrites') {
+      for (const w of args[1].writes as { $type: string; rkey: string }[]) {
+        expect(w.$type).toMatch(/#delete$/)
+        expect(before.has(w.rkey)).toBe(false)
+      }
+      await call(...args)
+      throw Error('lost')
+    }
+    return call(...args)
+  }
+  try {
+    await expect(convert(db, full, link, 'apply')).rejects.toThrow('quota')
+    expect(await phase(db)).toBe('staging')
+    expect(records.size).toBeGreaterThan(before.size)
+    await expect(convert(db, deletions, link, 'rollback')).rejects.toThrow('lost')
+    expect(await phase(db)).toBe('discarding')
+    await expect(convert(db, call, link, 'apply')).rejects.toThrow()
+    expect(await convert(db, deletions, link, 'rollback')).toBe('rolled-back')
+    expect(records).toEqual(before)
+  } finally {
+    await db.close()
+  }
+})
+
+test('ambiguous publication is fenced even at quota before retiring staged data', async () => {
+  const { db, call, link, records, key } = fixture()
+  const before = structuredClone(records)
+  let delayed: Parameters<Call> | undefined
+  let lost = false
+  const timeout: Call = async (...args) => {
+    if (
+      args[0] === 'applyWrites' &&
+      (args[1].writes as { rkey: string }[]).some((w) => w.rkey === key)
+    ) {
+      expect(await phase(db)).toBe('publish-intent')
+      delayed = args
+      throw Error('timeout')
+    }
+    return call(...args)
+  }
+  const full: Call = async (...args) => {
+    if (args[0] !== 'applyWrites') return call(...args)
+    const bytes = () => Buffer.byteLength(JSON.stringify([...records]))
+    const size = bytes()
+    const result = await call(...args)
+    expect(bytes()).toBeLessThan(size)
+    if (!lost) {
+      lost = true
+      throw Error('lost')
+    }
+    return result
+  }
+  try {
+    await expect(convert(db, timeout, link, 'apply')).rejects.toThrow('timeout')
+    const staged = [...records.keys()].filter((id) => !before.has(id))
+    expect(records.get(key)).toEqual(before.get(key))
+    await expect(convert(db, full, link, 'rollback')).rejects.toThrow('lost')
+    expect(await phase(db)).toBe('rolling-back')
+    await expect(call(...delayed!)).rejects.toThrow('conflict')
+    expect(await convert(db, full, link, 'rollback')).toBe('rolled-back')
+    expect(records.get(key)).toEqual({ ...before.get(key), version: 10 })
+    expect(records.get(key + '-10')).toMatchObject({ version: 10 })
+    expect(staged.every((id) => !records.has(id))).toBe(true)
+    expect(await convert(db, call, link, 'check')).toBe('ready')
+    // Even reusing this numeric slot cannot resurrect a consumed ticket.
+    records.delete(key + '-10')
+    records.set(key, before.get(key))
+    await expect(call(...delayed!)).rejects.toThrow('conflict')
+    expect(records).toEqual(before)
+  } finally {
+    await db.close()
+  }
+})
+
+test('cleanup is durable before the first delete and never permits rollback after interruption', async () => {
+  const { db, call, link, records, key } = fixture()
+  const source = [...records.keys()].filter((id) => id.startsWith('chunk-'))
+  const denied: Call = async (...args) => {
+    if (args[0] === 'applyWrites') {
+      expect(await phase(db)).toBe('cleaning')
+      throw Error('denied')
+    }
+    return call(...args)
+  }
+  try {
+    await convert(db, call, link, 'apply')
+    expect(await phase(db)).toBe('verified')
+    await expect(convert(db, denied, link, 'cleanup')).rejects.toThrow('denied')
+    expect(source.every((id) => records.has(id))).toBe(true)
+    await expect(convert(db, call, link, 'rollback')).rejects.toThrow()
+    expect(records.get(key).format).toBe(3)
+    expect(await convert(db, call, link, 'check')).toBe('pending')
+    expect(await convert(db, call, link, 'cleanup')).toBe('cleaned')
+    expect(await db.keys('convert3:', 'convert3;')).toEqual([])
+  } finally {
+    await db.close()
+  }
 })

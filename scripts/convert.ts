@@ -5,12 +5,13 @@ import { check, https } from '../src/core/validation.ts'
 import { oauthClient } from '../src/oauth/client.ts'
 import { requireSpaceGrant } from '../src/oauth/preflight.ts'
 import { scope } from '../src/space/personal.ts'
-import { remote } from '../src/space/remote.ts'
+import { ProviderFailure, remote } from '../src/space/remote.ts'
 import { convert, recover } from './convert-space.ts'
-import { inventory } from './inventory.ts'
+import { batchesClear, inventory, MissingScope } from './inventory.ts'
 
 async function run() {
   const recovery = process.argv[2] === 'recover'
+  const deferred = process.env.DEFER_ACCOUNTS?.split(',') ?? []
   const [mode = 'check', only, ...extra] = process.argv.slice(recovery ? 3 : 2)
   check(
     !extra.length &&
@@ -32,7 +33,13 @@ async function run() {
       async restore(did: string) {
         const session = await oauth.restore(did)
         check(session.did === did, 403)
-        await requireSpaceGrant(session)
+        try {
+          await requireSpaceGrant(session)
+        } catch (error) {
+          if (error instanceof ProviderFailure && error.reason === 'authorization')
+            throw new MissingScope()
+          throw error
+        }
         return session
       },
     }
@@ -49,7 +56,7 @@ async function run() {
       }
     }
     if (recovery) {
-      check(only && mode !== 'ready')
+      check(only && mode !== 'ready' && !deferred.length && (await batchesClear(db)))
       const account = hash(only).slice(0, 16)
       const result = await recover(db, connection(only), only, origin, mode, (report) =>
         console.log(account, report),
@@ -58,8 +65,17 @@ async function run() {
       if (result === 'pending' || result === 'pending-verification') process.exitCode = 1
       return
     }
-    const ok = await inventory(db, origin, mode, only, (link, account, operation) =>
-      convert(db, connection(link.did), link, operation, (report) => console.log(account, report)),
+    const ok = await inventory(
+      db,
+      origin,
+      mode,
+      only,
+      (link, account, operation) =>
+        convert(db, connection(link.did), link, operation, (report) =>
+          console.log(account, JSON.stringify(report)),
+        ),
+      deferred,
+      scoped.restore,
     )
     if (!ok) process.exitCode = 1
   } finally {
