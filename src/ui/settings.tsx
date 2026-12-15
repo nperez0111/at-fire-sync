@@ -122,7 +122,7 @@ function Storage({ status }: { status: SyncStatus }) {
 function guidance(error: SyncStatus['error']) {
   switch (error) {
     case 'format':
-      return 'This server can’t read the Sync format in your Space. Check that you have the data you want in Firefox before resetting. A reset erases the synced copy and disconnects all devices.'
+      return 'This server can’t read the format of your saved Sync data. Ask the server operator about recovering your Space. Keep your recovery key private. Don’t reset Sync — that erases the synced copy.'
     case 'size':
       return 'Sync data exceeded a size limit. Try syncing fewer collections in Firefox.'
     case 'authorization':
@@ -167,17 +167,11 @@ function Connection({ linked, status }: Pick<Account, 'linked' | 'status'>) {
         )}
       </dl>
       {failed && <p>{guidance(status.error)}</p>}
-      {failed && status.error === 'format' ? (
+      {linked && !(failed && status.error === 'format') && (
         <p>
-          <a href="/reset">Review reset options</a>
+          Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
+          latest result.
         </p>
-      ) : (
-        linked && (
-          <p>
-            Choose Sync Now in Firefox, then <a href="/settings">refresh this page</a> to see the
-            latest result.
-          </p>
-        )
       )}
     </section>
   )

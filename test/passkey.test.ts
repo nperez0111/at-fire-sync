@@ -1,13 +1,18 @@
 import { keys } from '../src/core/keys.ts'
-import { expect, test } from 'vitest'
-import { hash } from '../src/core/crypto.ts'
+import { expect, test, vi } from 'vitest'
+// @ts-expect-error Browser entrypoint is plain JS.
+import { derive } from '../src/client/keys.js'
+// @ts-expect-error Browser entrypoint is plain JS.
+import { register, unlock, wrap } from '../src/client/passkey.js'
+import { hash, mac, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
+import { authorization, grantStore } from '../src/oauth/client.ts'
 import { verifyGeneration } from '../src/space/generation.ts'
 import type { Call } from '../src/space/remote.ts'
 import { planReset } from '../src/space/reset.ts'
 import { collection, ref } from '../src/space/personal.ts'
-import { browserCookie, pageHeaders, testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
@@ -19,8 +24,7 @@ const save = { did, kid, proof, envelope, name: 'Laptop' }
 const remove = { did, kid, proof, id: envelope.id, confirmLast: false }
 const rename = { did, kid, proof, id: envelope.id, name: 'Office' }
 
-async function fixture() {
-  const db = new Store(':memory:')
+function personalSpace() {
   const records = new Map<string, any>()
   const provider = { exists: true, onRead: async () => {} }
   const call: Call = async (op, args: any) => {
@@ -54,6 +58,12 @@ async function fixture() {
     await provider.onRead()
     return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
   }
+  return { records, provider, call }
+}
+
+async function fixture() {
+  const db = new Store(':memory:')
+  const { records, provider, call } = personalSpace()
   await verifyGeneration(call, did, kid, proof, 'initialize')
   await createLink(db, did, origin, kid, proof)
   const cookie = await browserCookie(db, did)
@@ -161,6 +171,89 @@ test('first login creates only the generation, without enrolling a passkey', asy
   expect(writes).toHaveLength(1)
   expect(writes[0]).toHaveLength(1)
   expect(await (await post('/passkey/load', {})).json()).toEqual({ did, entries: [] })
+})
+
+test('same-origin passkey restores the existing generation after server database loss', async () => {
+  const { records, call } = personalSpace()
+  const rawId = crypto.getRandomValues(new Uint8Array(32))
+  const secret = random()
+  const credentials = {
+    create: async () => ({ rawId, getClientExtensionResults: () => ({ prf: { enabled: true } }) }),
+    get: vi.fn(async ({ publicKey }) => {
+      expect(publicKey.allowCredentials[0].id).toEqual(rawId)
+      const salt = Buffer.from(publicKey.extensions.prf.eval.first).toString('base64url')
+      const first = Uint8Array.from(Buffer.from(mac(secret, salt), 'base64')).buffer
+      return {
+        id: Buffer.from(rawId).toString('base64url'),
+        getClientExtensionResults: () => ({ prf: { results: { first } } }),
+      }
+    }),
+  }
+
+  async function authorize(db: Store) {
+    const grants = grantStore(db)
+    const tokenSet = { sub: did, access_token: random() }
+    await authorization.run({ started: Date.now() }, () => grants.set(did, { tokenSet }))
+    const cookie = await browserCookie(db, did, random())
+    const app = testApp(db, origin, {
+      getRemote: async (_, account) => {
+        expect((await grants.get(account))?.tokenSet).toEqual(tokenSet)
+        return call
+      },
+    })
+    async function post(path: string, body = {}) {
+      return result(
+        await app.request(path, {
+          method: 'POST',
+          headers: { ...pageHeaders(origin, did, cookie), 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      )
+    }
+    async function connect(recovery: string) {
+      const { kid, proof } = await derive(/^(\d{13})-([\w-]{86})$/.exec(recovery))
+      const { transaction } = await post('/begin')
+      const login = await post('/finish', {
+        transaction,
+        kid,
+        proof,
+        challenge: hash('pkce'),
+        jwe: 'encrypted',
+      })
+      expect(login.sessionToken).toBeTruthy()
+      return { kid, proof }
+    }
+    return { post, connect }
+  }
+
+  vi.stubGlobal('location', { origin })
+  vi.stubGlobal('navigator', { credentials })
+  try {
+    const original = new Store(':memory:')
+    const recovery = '1700000000000-' + bytes(64)
+    const first = await authorize(original)
+    const binding = await first.connect(recovery)
+    const envelope = await wrap(did, await register(did), recovery)
+    await first.post('/passkey/save', { did, ...binding, envelope, name: 'Laptop' })
+    const previous = await original.get(keys.link(did))
+    const saved = structuredClone(records)
+    await original.close()
+
+    const replacement = new Store(':memory:')
+    const fresh = await authorize(replacement)
+    const recovered = await unlock(await fresh.post('/passkey/load'))
+    expect(credentials.get).toHaveBeenCalledTimes(2)
+    expect(recovered).toBe(recovery)
+    expect(await replacement.get(keys.link(did))).toBeUndefined()
+    expect(await fresh.connect(recovered)).toEqual(binding)
+    const restored = await replacement.get(keys.link(did))
+    expect(restored.generation).toBe(previous.generation)
+    expect(restored.secret).not.toBe(previous.secret)
+    expect(records).toEqual(saved)
+    await replacement.close()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('named passkeys are independently managed, origin-bound and erased with the Space', async () => {

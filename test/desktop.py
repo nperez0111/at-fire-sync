@@ -150,8 +150,8 @@ def check_passkeys(m,original):
     wait("document.querySelector('#passkey-result').textContent.includes('correct Sync key')")
     print("PASS: session recovery, two passkeys added in Settings without retyping the key")
 
-def run_profile(recovery=None, space=None):
-    target="https://127.0.0.2:8443" if space else origin
+def run_profile(recovery=None, space=None, *, readback=False):
+    target="https://127.0.0.2:8443" if space or readback else origin
     with tempfile.TemporaryDirectory() as profile:
         db="sql:"+profile
         sp.run(["certutil","-N","-d",db,"--empty-password"],check=True)
@@ -193,6 +193,8 @@ def run_profile(recovery=None, space=None):
                   login.init("https://example.org","https://example.org",null,
                     "at-fire-sync-login","at-fire-sync-password","username","password");
                   await Services.logins.addLoginAsync(login);""")
+            elif readback:
+                assert not post_recovery_bookmark(m)
             else:
                 chrome(m,"""await PlacesUtils.bookmarks.insert({
                   parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/local-only-before-sync",
@@ -221,7 +223,7 @@ def run_profile(recovery=None, space=None):
                 assert m.execute_script("return document.querySelector('#recovery').value === arguments[0]",script_args=[original])
                 m.find_element("id","key-saved").click()
                 m.find_element("id","key-submit").click()
-            elif space:
+            elif space or readback:
                 assert m.execute_script("return !document.querySelector('#key-saved') && !localStorage.getItem('at-fire-sync:recovery')")
                 field=m.find_element("id","recovery")
                 for _ in range(50):
@@ -229,18 +231,21 @@ def run_profile(recovery=None, space=None):
                     time.sleep(.1)
                 assert m.execute_script("return document.querySelector('#unlock-passkey').hidden && document.querySelector('#manual-key').open")
                 assert not m.find_element("id","unlock-passkey").is_displayed()
-                before=space.read_bytes()
-                wrong=recovery[:14]+("A" if recovery[14]!="A" else "B")+recovery[15:]
-                field.send_keys(wrong)
-                m.find_element("id","key-submit").click()
-                for _ in range(100):
-                    if m.execute_script("return document.querySelector('output').textContent.startsWith('Recovery key does not match')"):break
-                    time.sleep(.1)
-                else:raise RuntimeError("Expected wrong-key rejection on the new host")
-                assert space.read_bytes()==before
-                print("PASS: new host rejected a well-formed wrong key without changing the Space")
-                field.clear()
-                load_key_file(m,recovery,"loaded from the file")
+                if readback:
+                    field.send_keys(recovery)
+                else:
+                    before=space.read_bytes()
+                    wrong=recovery[:14]+("A" if recovery[14]!="A" else "B")+recovery[15:]
+                    field.send_keys(wrong)
+                    m.find_element("id","key-submit").click()
+                    for _ in range(100):
+                        if m.execute_script("return document.querySelector('output').textContent.startsWith('Recovery key does not match')"):break
+                        time.sleep(.1)
+                    else:raise RuntimeError("Expected wrong-key rejection on the new host")
+                    assert space.read_bytes()==before
+                    print("PASS: new host rejected a well-formed wrong key without changing the Space")
+                    field.clear()
+                    load_key_file(m,recovery,"loaded from the file")
                 m.find_element("id","key-submit").click()
             else:
                 for _ in range(50):
@@ -254,7 +259,7 @@ def run_profile(recovery=None, space=None):
                 time.sleep(.25)
             assert message.startswith("Firefox accepted"),message
             print(message)
-            if recovery:
+            if recovery and not readback:
                 assert_local_bookmark(m, "after sign-in")
             if not recovery:
                 check_passkeys(m,original)
@@ -294,6 +299,7 @@ def run_profile(recovery=None, space=None):
             # consume the manual sync attempts on a busy test host.
             deadline=time.monotonic()+120
             attempts=0
+            written=None
             while time.monotonic()<deadline and attempts<5:
                 time.sleep(2)
                 result=chrome(m,"""
@@ -319,11 +325,19 @@ def run_profile(recovery=None, space=None):
                 attempts+=1
                 if (result["bookmark"] and result["history"] and result["loginSaved"]
                     and result.get("sync")=="success.sync"):
-                    if not recovery:
+                    if readback:
+                        if not post_recovery_bookmark(m):continue
+                        print("PASS: fourth clean profile synced the post-recovery bookmark alongside the original data")
+                        return
+                    if not recovery or written:
                         result["encrypted"]=m.execute_async_script("""
                           const done=arguments[arguments.length-1];
-                          fetch('/test-encryption').then(r=>r.json()).then(done);
-                        """,script_timeout=5000)
+                          fetch('/test-encryption?bookmark='+arguments[0]).then(r=>r.json()).then(done);
+                        """,script_args=[written or ""],script_timeout=5000)
+                        if written:
+                            if not result["encrypted"]:continue
+                            print("PASS: post-recovery bookmark published encrypted in the Space")
+                            return
                     if space:
                         # The new installation has no device registrations from
                         # the old host. Read the record with Firefox's own Hawk
@@ -354,12 +368,25 @@ def run_profile(recovery=None, space=None):
                             time.sleep(.2)
                         else:raise RuntimeError("Account dashboard did not open after confirmed sync")
                         print("PASS: first transfer opened the account dashboard")
+                    if space:
+                        written=chrome(m,"""return (await PlacesUtils.bookmarks.insert({
+                          parentGuid:PlacesUtils.bookmarks.toolbarGuid,
+                          url:"https://example.org/at-fire-sync-after-recovery",
+                          title:"Written after recovery"})).guid;""")
+                        assert written
+                        attempts=0
+                        deadline=time.monotonic()+120
+                        continue
                     return None if recovery else original
-            phase="restore" if recovery else "upload"
+            phase="readback" if readback else "restore" if recovery and not written else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
         finally:
             ff.terminate()
             ff.wait(timeout=15)
+
+def post_recovery_bookmark(m):
+    return chrome(m,"""return (await PlacesUtils.bookmarks.fetch({
+      url:"https://example.org/at-fire-sync-after-recovery"}))?.title === "Written after recovery";""")
 
 def assert_local_bookmark(m, phase):
     title=chrome(m,"""return (await PlacesUtils.bookmarks.fetch({
@@ -381,14 +408,19 @@ with tempfile.TemporaryDirectory() as provider:
         server=sp.Popen(["node","--import","tsx","test/desktop.ts",host,str(space)],
                         env={**os.environ,"NODE_ENV":"test","DB_ENCRYPTION_KEY":os.urandom(32).hex()},stdout=sp.PIPE,text=True)
         try:
-            assert server.stdout.readline().strip()=="ready"
+            status,fingerprint=server.stdout.readline().split()
+            assert status=="ready"
             if host=="127.0.0.1":
+                old_signing_key=fingerprint
                 key=run_profile()
                 run_profile(True)
                 print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
             else:
+                assert fingerprint!=old_signing_key,"OAuth signing key reused across installations"
+                print("PASS: replacement server publishes a different OAuth signing key")
                 run_profile(key,space)
                 print("PASS: new installation restored bookmark, history, login and decrypted tab record with only AT identity, recovery key and Space")
+                run_profile(key,readback=True)
         finally:
             server.terminate()
             server.wait()

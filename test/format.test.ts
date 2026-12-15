@@ -7,7 +7,12 @@ import { generationDigest } from '../src/space/generation.ts'
 import { collection } from '../src/space/personal.ts'
 import { dashboard } from '../src/ui/settings.tsx'
 
-test('a different snapshot format blocks enrollment without replacing any data', async () => {
+test.each([
+  [2, 409],
+  [99, 409],
+  ['2', 503],
+  [undefined, 503],
+] as const)('head format %s blocks enrollment without replacing data', async (format, status) => {
   const origin = 'https://sync.example.org'
   const did = 'did:plc:abcdefghijklmnopqrstuvwx'
   const kid = '1700000000000-abcdefghijklmnopqrstuv'
@@ -23,7 +28,7 @@ test('a different snapshot format blocks enrollment without replacing any data',
         return {
           value: { $type: collection, version: 1, digest: generationDigest(did, kid, proof) },
         }
-      return { value: { $type: collection, format: 2, version: 9 } }
+      return { value: { $type: collection, format, version: 9 } }
     },
   })
   const headers = pageHeaders(origin, did, await browserCookie(db, did))
@@ -39,14 +44,24 @@ test('a different snapshot format blocks enrollment without replacing any data',
       jwe: 'encrypted',
     }),
   })
-  expect(response.status).toBe(409)
-  expect(await response.json()).toEqual({ code: 'unsupported_format' })
+  expect(response.status).toBe(status)
+  if (status === 409) expect(await response.json()).toEqual({ code: 'unsupported_format' })
   expect(reads).toEqual(['getRecord:generation', `getRecord:head-${hash(kid)}`])
   expect(await db.get(keys.link(did))).toBeUndefined()
+  expect(await db.get(keys.retainedSpace(did))).toEqual(
+    format === 2
+      ? {
+          did,
+          kid,
+          origin,
+          generation: generationDigest(did, kid, proof),
+        }
+      : undefined,
+  )
   await db.close()
 })
 
-test('a blocked device points to an explicit reset and explains the consequences', () => {
+test('a blocked device recommends recovery instead of resetting the Space', () => {
   const page = String(
     dashboard({
       name: 'Firefox',
@@ -59,6 +74,7 @@ test('a blocked device points to an explicit reset and explains the consequences
     }),
   )
   expect(page).toContain('erases the synced copy')
-  expect(page).toContain('href="/reset"')
+  expect(page).toContain('recovering your Space')
+  expect(page).not.toContain('Review reset options')
   expect(page).not.toContain('Choose Sync Now')
 })
