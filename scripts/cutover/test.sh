@@ -9,7 +9,7 @@ cd "$tmp"
 export GITHUB_REPOSITORY=example/test GITHUB_REF=refs/heads/main GITHUB_RUN_ID=99 GITHUB_RUN_ATTEMPT=1
 export CI_RUN=123 CI_ATTEMPT=1 PROJECT=production
 export GITHUB_SHA INVENTORY DIGEST
-GITHUB_SHA=$(printf 'a%.0s' {1..40})
+GITHUB_SHA=$(printf 'a%.0s' {1..64})
 INVENTORY=$(printf 'b%.0s' {1..64})
 DIGEST=sha256:$(printf 'c%.0s' {1..64})
 jq -n '{sha:env.GITHUB_SHA, converter:env.GITHUB_SHA, codec:env.INVENTORY,
@@ -18,6 +18,10 @@ jq -n '{sha:env.GITHUB_SHA, converter:env.GITHUB_SHA, codec:env.INVENTORY,
 approval() { bash "$dir/approval.sh"; }
 approved=$(approval)
 [[ $approved =~ ^[a-f0-9]{64}$ ]]
+cp candidate.json original.json
+jq '.converter |= .[:40]' original.json > candidate.json
+if approval; then exit 1; fi
+mv original.json candidate.json
 [[ $(GITHUB_RUN_ATTEMPT=2 approval) != "$approved" ]]
 [[ $(INVENTORY=${DIGEST#*:} approval) != "$approved" ]]
 if GITHUB_REF=refs/heads/feature approval || GITHUB_SHA=wrong approval ||

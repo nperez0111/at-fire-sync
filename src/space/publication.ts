@@ -77,18 +77,29 @@ export async function publish(
     }
   }
 
+  const cleanup = { calls: 0, incomplete: false }
   async function collect(refs: Iterable<string> | AsyncIterable<string>) {
     const deadline = performance.now() + 10_000
     const deletes: Write[] = []
     try {
       for await (const id of refs) {
-        if (performance.now() >= deadline) return
+        if (performance.now() >= deadline) {
+          cleanup.incomplete = true
+          return
+        }
         deletes.push(write('delete', prefix + id))
-        if (deletes.length === 200) await apply(deletes.splice(0))
+        if (deletes.length === 200) {
+          cleanup.calls++
+          await apply(deletes.splice(0))
+        }
       }
-      if (deletes.length) await apply(deletes)
+      if (deletes.length) {
+        cleanup.calls++
+        await apply(deletes)
+      }
     } catch {
       // Failed traversal or deletes do not change the commit result.
+      cleanup.incomplete = true
     }
   }
 
@@ -136,5 +147,5 @@ export async function publish(
   // immediately; retain edited catalog paths until enumeration is finished.
   if (detached) await collect(detached)
   await collect(chunks.retired)
-  return Buffer.byteLength(next.manifest)
+  return { manifest: Buffer.byteLength(next.manifest), cleanup }
 }

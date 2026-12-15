@@ -228,5 +228,16 @@ export async function planReset(call: Call, did: string) {
       close()
     }
   }
-  return { records, revision: records.revision, fence, erase, close }
+  function* chunks(owner: string) {
+    const prefix = `chunk-${owner}-`
+    for (const { k } of db.prepare("SELECT k FROM records WHERE k GLOB 'chunk-*'").iterate()) {
+      if (
+        typeof k === 'string' &&
+        k.startsWith(prefix) &&
+        /^[\w-]{43}-[\w-]{22}$/.test(k.slice(prefix.length))
+      )
+        yield k.slice(prefix.length)
+    }
+  }
+  return { records, revision: records.revision, fence, erase, close, chunks }
 }

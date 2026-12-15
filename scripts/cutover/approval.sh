@@ -12,7 +12,7 @@ jq -se '
     .image == ("ghcr.io/" + env.GITHUB_REPOSITORY) and .digest == env.DIGEST and
     .sha == env.GITHUB_SHA and .ref == env.GITHUB_REF and
     .run == env.CI_RUN and .attempt == env.CI_ATTEMPT and
-    ([.converter,.sha] | all(test("^[a-f0-9]{40}$"))) and
+    ([.converter,.sha] | all(test("^[a-f0-9]{64}$"))) and
     (.codec | test("^[a-f0-9]{64}$")) and
     ([.amd64,.arm64] | all(test("^sha256:[a-f0-9]{64}$"))))
 ' candidate.json >/dev/null

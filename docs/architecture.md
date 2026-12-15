@@ -7,6 +7,28 @@ with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
 encryption key and Space type. Admission limits and verified content caches are
 per process; authorization and account serialization must work on every replica.
 
+## Storage decision: keep format 3
+
+Store immutable pages and their indexes together in the owner's AT Space.
+Keep SQL for service state and coordination. Do not add a persistent SQL item
+index, a second layout for small accounts or a record per Firefox item.
+
+The same layout supports [selective reads](load.md) and [recovery on an empty
+installation](portability.md) without rebuilding a local index. A SQL projection
+would need reconciliation after interrupted writes, and individual records
+would still need atomic publication for batches exceeding provider limits.
+Accept the extra traffic for scattered reads, full restores and small edits.
+
+Reconsider only if a 30-day production window shows either:
+
+- Scattered reads and restores account for more than half of PDS bytes and
+  consistently miss the agreed latency objective for those operations.
+- Page amplification causes provider quota failures on more than 1% of
+  ordinary incremental syncs.
+
+These are decision criteria, not observed failures. Tune the implementation
+within format 3 otherwise. [Cutover readiness](cutover.md) is a separate decision.
+
 ## Where changes belong
 
 - `app/service.ts` creates the shared runtime. Tests supply that same service

@@ -110,7 +110,12 @@ export async function open(
   const name = scope?.collection
   const missing = name && !state.collections[':' + name]
   let { summary, summaryScope } = snapshot
-  const usage = {
+  const usage: {
+    bytes: number
+    manifest: number
+    manifestLimit: number
+    cleanup?: Awaited<ReturnType<typeof publish>>['cleanup']
+  } = {
     bytes: summary.bytes,
     manifest: Buffer.byteLength(head.manifest),
     manifestLimit: manifestBytes,
@@ -159,7 +164,7 @@ export async function open(
         : { bytes: 0, collections: {} }
       : await pending.summary()
     const detached = !scope || scope.clear ? view.refs(name) : undefined
-    usage.manifest = await publish(call, did, key, get, head, updated, chunks, detached)
+    Object.assign(usage, await publish(call, did, key, get, head, updated, chunks, detached))
     state.modified = updated.modified
     usage.bytes = totals.bytes
     summary = totals

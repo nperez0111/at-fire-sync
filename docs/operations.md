@@ -16,18 +16,50 @@ The audit exception is guarded by `test/zod-patch.test.ts`. Remove both the
 patch and exception when upgrading the SDK to a fixed Zod version.
 
 CI builds, runs and scans Linux amd64 and arm64 images on native runners.
-After all checks pass, the publish workflow combines those same images,
-signs the index with Cosign and attaches GitHub provenance. Pull requests
-cannot publish. Main pushes, weekly rebuilds and manual runs on main update
-`ghcr.io/nperez0111/at-fire-sync:main`. Stable tags such as `v1.2.3` publish
-`:1.2.3`, `:1.2` and `:latest`. Both publish `:sha-<full-commit>`.
+After checks pass on main or a release tag, CI combines those same images,
+signs the candidate index with Cosign and attaches GitHub provenance. Pull
+requests cannot publish. A successful build alone does not move the deployment
+tags or restart the service. Follow the [indexed Space release gate](cutover.md)
+to verify and promote the exact digest with independent approval.
 Restrict `v*` tag creation and changes to release maintainers.
-Only the publish job gets package write access. Record the pushed digest, project name, origin,
+Record the approved digest, project name, origin,
 `SPACE_TYPE`, proxy configuration and release commit outside the volumes.
 To pin a deployment, set `AT_FIRE_SYNC_IMAGE` in `.env` to
 `ghcr.io/nperez0111/at-fire-sync@sha256:<digest>`. Keep `ORIGIN` set for all
-Compose commands. The hosted service deploys from `main` after publication
-through its configured Portainer webhook. Release tags don't deploy.
+Compose commands. Hosted promotion from `main` uses a Portainer webhook and
+verifies the running image against the candidate. Release tags don't deploy.
+
+## Inspect and reclaim a format-3 Space
+
+Use the deployed revision's source checkout with dependencies installed and
+the service's `ORIGIN`, `SPACE_TYPE`, `DB_ENCRYPTION_KEY` and explicit `DB`
+or `DATABASE_URL`. Set `SYNC_DID` to one linked account. **Stop the SQLite
+service first**: its locks are process-local. PostgreSQL uses the shared
+account lock. Schedule a quiet window: both modes hold the lock while reading
+the entire profile into memory and checking every index and payload. The
+account needs a working provider grant. A check can refresh that grant.
+
+Never run maintenance alongside the converter. Both inspection and `--apply`
+refuse to run if a conversion journal exists for the linked generation or a
+recovery journal exists for the account. Resume the converter to finish or
+roll back first. Do not delete the journal: apparently unused chunks may
+still be needed for rollback.
+
+```sh
+corepack pnpm exec tsx scripts/maintain-space.ts
+corepack pnpm exec tsx scripts/maintain-space.ts --apply
+corepack pnpm exec tsx scripts/maintain-space.ts
+```
+
+The default reports unreachable owned chunks (`orphans`) and expired rows
+(`expired`) without writing to the Space. Use it after conversion to check a
+linked account or when investigating provider quota pressure. `--apply`
+rechecks everything and removes those entries. It rotates the publication
+guard even for orphan-only work, invalidating pending upload batches, but
+preserves Firefox modification times. An empty pass does not publish.
+`incomplete: true` means publication succeeded but cleanup stopped early.
+After interruption or failure, inspect again and repeat as needed: remaining
+garbage is discovered from the Space itself. No reset or recovery key is needed.
 
 ## Recovery secrets
 

@@ -23,7 +23,7 @@ function warmDashboard() {
   render(content, 'dashboard')
 }
 
-export async function createService() {
+export async function createService({ maintenance = true } = {}) {
   process.umask(0o077)
   if (!process.env.ORIGIN) throw new Error('Set ORIGIN to the public HTTPS origin of AT Fire Sync.')
   const origin = https(process.env.ORIGIN)
@@ -41,7 +41,7 @@ export async function createService() {
     throw error
   }
   warmDashboard()
-  setInterval(() => maintain(db, path), 60000).unref()
+  if (maintenance) setInterval(() => maintain(db, path), 60000).unref()
   return {
     getRemote: (client: Parameters<typeof remote>[0], did: string) =>
       remote(client, did, db.lockSignal()),

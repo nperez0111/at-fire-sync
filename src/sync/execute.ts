@@ -1,7 +1,7 @@
 import { log } from '../core/log.ts'
 import { check, Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
-import type { Call } from '../space/remote.ts'
+import { ProviderFailure, type Call } from '../space/remote.ts'
 import { open } from '../space/publish.ts'
 import type { Selection } from '../space/snapshot.ts'
 import { recordSuccess, recordFailure } from './diagnostics.ts'
@@ -10,13 +10,28 @@ import { recordSuccess, recordFailure } from './diagnostics.ts'
 let activeCollections = 0
 export type Space = Awaited<ReturnType<typeof open>>
 
+function workload({ req, url }: RequestContext, selection: Selection) {
+  if (selection.clear) return 'clear'
+  if (!selection.readOnly)
+    return req.method === 'POST' || (selection.ids && selection.ids.length > 1)
+      ? 'batch'
+      : 'mutation'
+  if (selection.ids) return selection.ids.length > 1 ? 'scattered' : 'point'
+  if (!selection.stream) return 'metadata'
+  const q = url.searchParams
+  return q.has('newer') || q.has('older') || q.has('limit') || q.has('offset') ? 'range' : 'restore'
+}
+
 export async function withSpace(
   c: RequestContext,
   user: { did: string; kid: string; generation: string; grant: string },
   selection: Selection,
   run: (store: Space) => Promise<unknown>,
 ) {
-  const { oauth, getRemote, req, res } = c
+  const { oauth, getRemote, res } = c
+  let chunk_gets = 0
+  let provider_failure: ProviderFailure['reason'] | undefined
+  let usage: Space['usage'] | undefined
   const start = Date.now()
   let calls = 0,
     read_bytes = 0,
@@ -29,6 +44,7 @@ export async function withSpace(
     const measured: Call = async (op, data, missing) => {
       c.db.lockSignal()
       calls++
+      if (op === 'getRecord' && String(data.rkey).startsWith('chunk-')) chunk_gets++
       if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
       const started = performance.now()
       let response
@@ -57,6 +73,7 @@ export async function withSpace(
         return true
       },
     })
+    usage = store.usage
     if (c.timings) c.timings.snapshot = performance.now() - opening
     const result = await run(store)
     c.db.lockSignal()
@@ -67,6 +84,7 @@ export async function withSpace(
     c.db.lockSignal()
     return result
   } catch (error) {
+    if (error instanceof ProviderFailure) provider_failure = error.reason
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
     await recordFailure(c, user.did, status, error)
     throw error
@@ -74,7 +92,12 @@ export async function withSpace(
     if (reserved) activeCollections--
     log({
       event: 'space',
-      operation: req.method === 'GET' ? 'read' : 'write',
+      operation: selection.readOnly ? 'read' : 'write',
+      workload: workload(c, selection),
+      chunk_gets,
+      provider_failure,
+      cleanup_calls: usage?.cleanup?.calls ?? 0,
+      cleanup_incomplete: usage?.cleanup?.incomplete ?? false,
       auth_ms: Math.round(c.timings?.auth ?? 0),
       diagnostics_ms: Math.round(c.timings?.diagnostics ?? 0),
       queue_ms: Math.round(c.timings?.queue ?? 0),
