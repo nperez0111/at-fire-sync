@@ -120,7 +120,7 @@ jobs:
           fi
           docker buildx imagetools create --metadata-file promoted.json "${tags[@]}" "$image@$DIGEST"
           test "$(jq -er '."containerimage.descriptor".digest' promoted.json)" = "$DIGEST"
-      - name: Redeploy and verify pinned runtime
+      - name: Refresh main and verify the approved runtime
         if: github.ref == 'refs/heads/main'
         env: *deployment
         run: bash scripts/cutover/deploy.sh

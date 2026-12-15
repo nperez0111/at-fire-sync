@@ -27,14 +27,14 @@ mv original.json candidate.json
 if GITHUB_REF=refs/heads/feature approval || GITHUB_SHA=wrong approval ||
   DIGEST=sha256:$INVENTORY approval || CI_RUN=999 approval; then exit 1; fi
 
-jq '[{Image:(.image+"@"+.digest), ImageID:.amd64, State:"running", Status:"Up (healthy)",
+jq '[{Image:(.image+":main"), ImageID:.amd64, State:"running", Status:"Up (healthy)",
   Labels:{"com.docker.compose.project":"production", "com.docker.compose.service":"sync",
     "org.opencontainers.image.revision":.sha}}]' candidate.json > running.json
 verify() {
   jq "$1" running.json | jq -e --slurpfile candidate candidate.json -f "$dir/running.jq" >/dev/null
 }
 verify '.'
-for bad in '[]' '.+.' '.[0].Image="old"' '.[0].ImageID="other"' '.[0].Status="Up (unhealthy)"'; do
+for bad in '[]' '.+.' '.[0].Labels["org.opencontainers.image.revision"]="old"' '.[0].Image="ghcr.io/example/test:latest"' '.[0].Image="old"' '.[0].ImageID="other"' '.[0].Status="Up (unhealthy)"'; do
   if verify "$bad"; then exit 1; fi
 done
 
