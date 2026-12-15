@@ -70,18 +70,18 @@ export function list({ c, store, col, ids, query }: Resource) {
     c.req.headers.accept = format
   }
   check(query)
+  const indexed = query.sort === 'index' && c.req.method !== 'HEAD'
+  const skipped = !ids && !indexed ? query.offset : 0
   const rows = !ids
     ? store.scan({
         newer: query.min,
         older: query.max,
         reverse: query.sort === 'newest',
-        limit:
-          query.sort === 'index' && c.req.method !== 'HEAD'
-            ? undefined
-            : query.limit + query.offset + 1,
+        offset: skipped,
+        limit: indexed ? undefined : query.limit + 1,
       })
     : undefined
-  return listRecords(c, col, query, rows)
+  return listRecords(c, col, query, rows, skipped)
 }
 
 export function read({ item }: Resource) {

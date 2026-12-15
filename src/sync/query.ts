@@ -62,6 +62,7 @@ export async function listRecords(
   col: Collection,
   { min, max = Infinity, offset, limit, sort }: NonNullable<ReturnType<typeof listQuery>>,
   scan?: AsyncIterable<Item>,
+  skipped = 0,
 ) {
   const full = url.searchParams.has('full')
   const lines = req.headers.accept === 'application/newlines'
@@ -77,7 +78,7 @@ export async function listRecords(
           (a.modified - b.modified || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
       )
   const spool = head ? undefined : new Spool()
-  let seen = 0
+  let seen = skipped
   try {
     for await (const item of source) {
       check(!res.signal?.aborted, 503)

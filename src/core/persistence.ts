@@ -122,6 +122,14 @@ type LockSession = {
 type LockScope = { session: LockSession; key: string; signal: AbortSignal; parent?: LockScope }
 
 export class Postgres {
+  private activeLocks = 0
+  private pressure = { lock_pool_max_ms: 0, lock_pool_failures: 0, lock_peak: 0 }
+
+  takePressure() {
+    const snapshot = this.pressure
+    this.pressure = { lock_pool_max_ms: 0, lock_pool_failures: 0, lock_peak: this.activeLocks }
+    return snapshot
+  }
   private readonly database: Database
   private readonly locks: Pool
   private readonly holder = new AsyncLocalStorage<LockScope>()
@@ -223,14 +231,28 @@ export class Postgres {
 
   private async acquire<T>(key: string, fn: Work<T>): Promise<T> {
     await this.init()
-    const client = await this.locks.connect()
+    const start = performance.now()
+    let client: PoolClient
+    try {
+      client = await this.locks.connect()
+    } catch (error) {
+      this.pressure.lock_pool_failures++
+      throw error
+    } finally {
+      this.pressure.lock_pool_max_ms = Math.max(
+        this.pressure.lock_pool_max_ms,
+        performance.now() - start,
+      )
+    }
+    this.pressure.lock_peak = Math.max(this.pressure.lock_peak, ++this.activeLocks)
     const session = {
       id: ++nextSession,
       client,
       lost: new AbortController(),
       holders: 1,
-      release() {
+      release: () => {
         if (--session.holders) return
+        this.activeLocks--
         client.off('error', disconnected)
         client.release(session.lost.signal.aborted)
       },

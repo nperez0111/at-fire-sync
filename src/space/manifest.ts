@@ -123,6 +123,20 @@ export class Index {
     return { modified, collections: await this.tree.edit([[name, null]]) }
   }
 
+  // Maintenance only removes rows that are already invisible. Preserve both
+  // Firefox clocks even when several collections share the same catalog path.
+  async prune(expired: Map<string, Map<string, null>>): Promise<Manifest> {
+    if (!expired.size) return this.index
+    const changes: [string, Descriptor][] = []
+    for (const [name, rows] of expired) {
+      const descriptor = await this.descriptor(name)
+      check(descriptor, 503)
+      const col = new IndexedCollection(this.io, descriptor, -1)
+      changes.push([name, await col.edit(rows, descriptor.modified)])
+    }
+    return { modified: this.index.modified, collections: await this.tree.edit(changes) }
+  }
+
   async *refs(name?: string): AsyncGenerator<string> {
     if (name !== undefined) {
       yield* (await this.collection(name)).refs()

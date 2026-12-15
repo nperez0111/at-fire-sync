@@ -11,7 +11,7 @@ export { validateDescriptor, type Descriptor } from './directory.ts'
 // Record ids consist entirely of printable ASCII.
 const afterIds = '\x7f'
 type Run = { last: Key; page: Page; wanted: Key[]; additions: Item[] }
-type Bounds = { newer?: number; older?: number; reverse?: boolean; limit?: number }
+type Bounds = { newer?: number; older?: number; reverse?: boolean; limit?: number; offset?: number }
 const slots = 6
 
 // Keep workers supplied without creating an unbounded queue of pending lookups.
@@ -33,6 +33,7 @@ async function parallel<T>(values: Iterable<T>, visit: (value: T) => Promise<voi
 }
 
 export class IndexedCollection {
+  private allLive = false
   private readonly io: ChunkIO
   private readonly descriptor: Descriptor
   private readonly time: number
@@ -56,6 +57,7 @@ export class IndexedCollection {
     const { count, bytes } = this.descriptor
     if (this.time < 0) return { count, bytes }
     const expired = await this.trees.expiry.prefix([this.time, afterIds])
+    this.allLive = expired.count === 0
     check(
       expired.count <= count &&
         expired.bytes <= bytes &&
@@ -178,16 +180,35 @@ export class IndexedCollection {
   // Limit is a read-ahead hint: offsets, sorting and the extra continuation
   // record belong to the caller. Pending pages contribute at most page.count
   // matches. Replace that estimate with the actual live matches as we consume.
-  async *scan({ newer = -1, older = Infinity, reverse = false, limit = Infinity }: Bounds = {}) {
+  async *scan({
+    newer = -1,
+    older = Infinity,
+    reverse = false,
+    limit = Infinity,
+    offset = 0,
+  }: Bounds = {}) {
     const source = this.matchingPages(newer, older, reverse)
     const pending: Promise<Item[]>[] = []
-    let width = newer >= 0 || older < Infinity ? 1 : slots
+    let width = offset > 0 || newer >= 0 || older < Infinity ? 1 : slots
     let covered = 0
     try {
       while (true) {
-        while (pending.length < width && (!pending.length || covered < limit)) {
+        while (pending.length < width && (!pending.length || covered < limit + offset)) {
           const entry = await source.next()
           if (entry.done) break
+          // Only count whole, in-range pages before the first outstanding read.
+          // A mixed TTL page's count includes dead rows, so require live totals.
+          const [last, page] = entry.value
+          if (
+            !pending.length &&
+            this.allLive &&
+            page.count <= offset &&
+            page.first[0] > newer &&
+            last[0] < older
+          ) {
+            offset -= page.count
+            continue
+          }
           const request = readPage(this.io, ...entry.value)
           covered += entry.value[1].count
           // A later read can fail before the consumer reaches it, or the
@@ -201,6 +222,10 @@ export class IndexedCollection {
         if (reverse) rows.reverse()
         for (const row of rows) {
           if (row.modified <= newer || row.modified >= older || !this.live(row)) continue
+          if (offset > 0) {
+            offset--
+            continue
+          }
           covered++
           yield row
         }

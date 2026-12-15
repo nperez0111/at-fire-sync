@@ -8,7 +8,7 @@ export async function maintain(db: Store, path: string) {
   try {
     await db.prune()
     if (db.backend === 'postgres') {
-      log({ event: 'postgres', ...db.takeMetrics() })
+      log({ event: 'postgres', ...db.takeMetrics(), ...db.takeLockPressure() })
       return
     }
     const memory = path === ':memory:'

@@ -43,6 +43,10 @@ export class Store {
     this.metrics = emptyMetrics()
     return snapshot
   }
+  takeLockPressure() {
+    if (!(this.driver instanceof Postgres)) throw new Error('Expected PostgreSQL')
+    return this.driver.takePressure()
+  }
   // Kysely logs each SQL operation, including transaction control, but not callback time.
   private log: Logger = ({ level, queryDurationMillis: elapsed }) => {
     if (level === 'error') this.metrics.failures++
