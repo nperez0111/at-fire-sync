@@ -1,0 +1,175 @@
+import { isDeepStrictEqual as same } from 'node:util'
+import { hash, random } from '../src/core/crypto.ts'
+import { check } from '../src/core/validation.ts'
+import type { Store } from '../src/core/store.ts'
+import type { Link } from '../src/firefox/link.ts'
+import type { Call } from '../src/space/remote.ts'
+import { collection, ref } from '../src/space/personal.ts'
+import { requireGeneration } from '../src/space/generation.ts'
+import { encode, restore } from '../src/space/manifest.ts'
+import { readSnapshot } from '../src/space/publish.ts'
+import { restore as legacy } from './format-two.ts'
+
+type Head = {
+  $type: string
+  format: number
+  version: number
+  prefix: string
+  manifest: string
+  digest: string
+}
+type Journal = {
+  source: Head
+  target: Head
+  uploads: string[]
+  retired: string[]
+  verified?: boolean
+}
+
+// Offline only. Keep the existing identity, generation, grants and passkeys.
+export async function convert(
+  db: Store,
+  call: Call,
+  { did, kid, generation }: Pick<Link, 'did' | 'kid' | 'generation'>,
+  mode: 'check' | 'apply' | 'cleanup' | 'rollback',
+) {
+  const repo = { space: ref(did), repo: did }
+  const key = 'head-' + hash(kid)
+  const prefix = 'chunk-' + hash(kid) + '-'
+  const journal = 'convert3:' + hash(JSON.stringify([did, generation]))
+  const get = async (rkey: string) => {
+    const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
+    if (record === null) return null
+    check(record?.value?.$type === collection, 503)
+    return record.value
+  }
+  const chunk = (id: string) => get(prefix + id)
+  const write = (op: string, rkey: string, value?: object) => ({
+    $type: 'com.atproto.space.applyWrites#' + op,
+    collection,
+    rkey,
+    ...(value && { value: { $type: collection, ...value } }),
+  })
+  const apply = (writes: ReturnType<typeof write>[]) => call('applyWrites', { ...repo, writes })
+  await requireGeneration(call, did, generation)
+  const head: Head | null = await get(key)
+  let plan: Journal | undefined = await db.get(journal)
+  if (!head) {
+    check(!plan && !(await get(key + '-1')), 503)
+    return 'empty'
+  }
+  if (mode === 'rollback') {
+    if (!plan) {
+      check(head.format === 2, 409)
+      return 'unchanged'
+    }
+    // If publication timed out with the old head still visible, consume its
+    // intended guard so a late commit cannot win after rollback.
+    const fenced = { ...plan.source, version: plan.target.version, prefix: plan.target.prefix }
+    const previous =
+      same(head, plan.source) || same(head, fenced)
+        ? fenced
+        : { ...fenced, version: plan.target.version + 1 }
+    check(Number.isSafeInteger(previous.version), 409)
+    if (!same(head, previous)) {
+      // Never undo even one subsequent Sync write. Verify every source chunk
+      // is still available before returning the head to the old format.
+      check(same(head, plan.target) || same(head, plan.source), 409)
+      await legacy(previous.manifest, previous.digest, chunk)
+      await requireGeneration(call, did, generation)
+      await apply([
+        write('create', `${key}-${previous.version}`, { version: previous.version }),
+        write('update', key, previous),
+      ])
+      check(same(await get(key), previous), 503)
+    }
+    // Never delete data during rollback.
+    await db.del(journal)
+    return 'rolled-back'
+  }
+  if (head.format === 3) {
+    const current = await readSnapshot(get, key)
+    check(same(head, current.head), 409)
+    if (!plan) return 'current'
+    if (!plan.verified) {
+      check(same(head, plan.target), 409)
+      const old = await legacy(plan.source.manifest, plan.source.digest, chunk)
+      check(same(old.state, current.state), 503)
+      if (mode === 'apply') await db.set(journal, { ...plan, verified: true }, 'permanent')
+    }
+    if (mode !== 'cleanup') return 'verified'
+    check(plan.verified && head.version >= plan.target.version, 409)
+    const active = new Set(current.refs.values())
+    check(
+      plan.retired.every((id) => !active.has(id)),
+      409,
+    )
+    // Missing records on retry mean a previous delete may have committed.
+    while (plan.retired.length) {
+      const remaining = []
+      for (const id of plan.retired.splice(0, 80))
+        if (await chunk(id)) remaining.push(write('delete', prefix + id))
+      if (remaining.length) await apply(remaining)
+      await db.set(journal, plan, 'permanent')
+    }
+    await db.del(journal)
+    return 'cleaned'
+  }
+  check(
+    mode !== 'cleanup' &&
+      head.format === 2 &&
+      Number.isSafeInteger(head.version + 1) &&
+      Number.isSafeInteger(head.version) &&
+      head.version > 0 &&
+      /^[a-f0-9]{64}$/.test(head.prefix),
+    409,
+  )
+  const old = await legacy(head.manifest, head.digest, chunk)
+  const { data, added } = encode(old.state, new Map())
+  const local = await restore(data, hash(data), async (id) => ({ content: added.get(id) }))
+  check(same(old.state, local.state), 503)
+  const resume = !!plan
+  if (plan) check(same(head, plan.source) && !plan.verified, 409)
+  else {
+    plan = {
+      source: head,
+      target: {
+        $type: collection,
+        format: 3,
+        version: head.version + 1,
+        prefix: random(),
+        manifest: data,
+        digest: hash(data),
+      },
+      uploads: [...added.keys()],
+      retired: [...old.refs.values()],
+    }
+    if (mode === 'apply') check(await db.claim(journal, plan, 'permanent'), 409)
+  }
+  if (mode === 'check') return resume ? 'pending' : 'ready'
+  const byDigest = new Map([...added].map(([id, content]) => [id.slice(0, 43), content]))
+  const batch = []
+  for (const id of plan.uploads) {
+    const content = byDigest.get(id.slice(0, 43))
+    check(content, 503)
+    const existing = resume && (await chunk(id))
+    if (existing) check(existing.content === content, 409)
+    else batch.push(write('create', prefix + id, { content }))
+    if (batch.length === 14) await apply(batch.splice(0))
+  }
+  if (batch.length) await apply(batch)
+  const { target } = plan
+  const staged = await restore(target.manifest, target.digest, chunk)
+  check(same(old.state, staged.state), 503)
+  await requireGeneration(call, did, generation)
+  check(same(await get(key), head), 409)
+  // An ambiguous result is resolved by re-running apply with the same journal.
+  await apply([
+    write('create', `${key}-${target.version}`, { version: target.version }),
+    write('update', key, target),
+  ])
+  const committed = await readSnapshot(get, key)
+  check(same(committed.head, target) && same(committed.state, old.state), 503)
+  await db.set(journal, { ...plan, verified: true }, 'permanent')
+  return 'converted'
+}
