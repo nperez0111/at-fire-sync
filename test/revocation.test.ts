@@ -22,6 +22,30 @@ const id = deviceId(grant)
 // Drain the in-memory handlers' microtasks while the remote commit is paused.
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
+test('logout invalidates a disconnect waiting for the Sync lock', async () => {
+  const db = new Store(':memory:')
+  const app = testApp(db, origin)
+  const headers = { origin, cookie: await browserCookie(db, did) }
+  const root = keys.mobileRefresh(grant)
+  await db.set(root, { did, sessionId: hash(session) })
+  await trackGrant(db, did, grant, true)
+  let disconnect!: Promise<Response>
+  await db.locked('sync:' + did, async () => {
+    disconnect = app.request('/settings/disconnect', {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ id }),
+    })
+    await nextTurn()
+    const logout = await app.request('/settings/logout', { method: 'POST', headers })
+    assert.equal(logout.status, 303)
+  })
+  assert.equal((await disconnect).status, 403)
+  assert.ok(await db.get(root))
+  assert.equal(await db.get(keys.deviceGrant(did, id)), root)
+  await db.close()
+})
+
 for (const path of [
   '/settings/disconnect',
   '/v1/session/destroy',

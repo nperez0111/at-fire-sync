@@ -90,11 +90,18 @@ Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect
 
 **Breaking storage change:** this build reads and writes format 3 only.
 Do not mix snapshots from different formats or roll out mixed-format workers.
-Before upgrading an older instance, tell users to keep a local copy of their
-Firefox data. Existing snapshots are left untouched and will block Sync until
-the user [resets Sync](guide.md#lost-your-recovery-key) and reconnects.
-The reset deletes the remote copy, including passkey backups. Restoring the
-server database does not restore a Space.
+Pin the existing image by digest before upgrading. Keep local Firefox data.
+For format 2, use the [one-time offline converter](https://github.com/nperez0111/at-fire-sync/blob/ops/convert-indexed-spaces/scripts/CONVERSION.md)
+with the existing SQLite database before deploying this image. Validate the
+published lexicon, finish cleanup and pass the full readiness check before
+reopening traffic. Switch databases separately. Unconverted snapshots block
+Sync; [reset](guide.md#lost-your-recovery-key) is a destructive last resort that
+also deletes passkey backups. Restoring SQLite does not restore a Space.
+
+The upstream workflow gates publishing and deployment on the repository variable
+`SPACE_FORMAT_3_READY=true`. Set it only after conversion and an indexed Sync
+canary pass, then dispatch CI on the intended revision. A green build with the
+gate closed does not publish an image. `/health` does not verify Space compatibility.
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.
 After backing up the `sync` volume and verifying your saved encryption key,

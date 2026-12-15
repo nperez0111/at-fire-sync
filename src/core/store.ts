@@ -36,6 +36,9 @@ export class Store {
   locked<T>(key: string, fn: () => T | PromiseLike<T>): Promise<T> {
     return this.driver.locked(key, fn)
   }
+  lockSignal() {
+    return this.driver instanceof Postgres ? this.driver.checkLock() : undefined
+  }
   takeMetrics() {
     const snapshot = this.metrics
     this.metrics = emptyMetrics()
@@ -75,9 +78,17 @@ export class Store {
   get(k: string) {
     return this.read(k, this.backend === 'postgres' && !!this.current.getStore())
   }
-  // Nonlocking scan; revalidate matching candidates with get before updating.
-  peek(k: string) {
-    return this.read(k, false)
+  // Page by key, not offset: callers can delete matches during the scan.
+  // Recheck matching candidates with get before mutating; never lock other owners.
+  async *scan(start: string, end: string) {
+    const size = 128
+    let after: string | undefined
+    for (;;) {
+      const rows = await this.rows(start, end, size, after)
+      for (const { k, v } of rows) yield { key: k, value: JSON.parse(this.vault.open(k, v)) }
+      if (rows.length < size) return
+      after = rows[rows.length - 1].k
+    }
   }
   private read(k: string, lock: boolean) {
     return this.query(async (db) => {
@@ -188,18 +199,21 @@ export class Store {
       db.deleteFrom('kv').where('k', '>=', start).where('k', '<', end).execute(),
     )
   }
-  async page(start: string, end: string, limit: number) {
-    const rows = await this.query((db) =>
+  private rows(start: string, end: string, limit: number, after?: string) {
+    return this.query((db) =>
       db
         .selectFrom('kv')
         .select(['k', 'v'])
-        .where('k', '>=', start)
+        .where('k', after === undefined ? '>=' : '>', after ?? start)
         .where('k', '<', end)
         .where('expires', '>', now())
         .orderBy('k')
-        .limit(limit + 1)
+        .limit(limit)
         .execute(),
     )
+  }
+  async page(start: string, end: string, limit: number) {
+    const rows = await this.rows(start, end, limit + 1)
     const values = rows.slice(0, limit).map(({ k, v }) => JSON.parse(this.vault.open(k, v)))
     return { values, last: !limit || rows.length <= limit }
   }

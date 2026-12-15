@@ -29,9 +29,8 @@ async function* entries(
   family: typeof keys.session,
   matches: (value: Stored) => boolean,
 ) {
-  for (const key of await db.keys(family.prefix, family.end)) {
-    const candidate = await db.peek(key)
-    if (candidate === undefined || !matches(candidate)) continue
+  for await (const { key, value: candidate } of db.scan(family.prefix, family.end)) {
+    if (!matches(candidate)) continue
     const value = await db.get(key)
     if (value !== undefined && matches(value))
       yield { key, value, id: key.slice(family.prefix.length) }

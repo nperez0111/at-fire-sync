@@ -68,19 +68,20 @@ export async function managedDevices(db: Store, did: string) {
 
 // Session sign-out knows its root even when the device index is absent.
 export async function revokeSession(db: Store, did: string, grantId: string, mobile: boolean) {
-  return revokeDevice(db, did, deviceId(grantId), grantKey(grantId, mobile))
+  return deviceTransaction(db, did, () =>
+    revokeDeviceInTransaction(db, did, deviceId(grantId), grantKey(grantId, mobile)),
+  )
 }
 
 // Let in-flight storage finish (including activity writes) before acknowledging
 // revocation. Storage queued behind us rechecks its grant under this same lock.
-export async function revokeDevice(db: Store, did: string, id: string, knownRoot?: string) {
-  return deviceTransaction(db, did, async () => {
-    const root = knownRoot ?? (await deviceGrant(db, did, id))
-    await removeDevice(db, did, id, root)
-  })
-}
-
-async function removeDevice(db: Store, did: string, id: string, root?: string) {
+export async function revokeDeviceInTransaction(
+  db: Store,
+  did: string,
+  id: string,
+  knownRoot?: string,
+) {
+  const root = knownRoot ?? (await deviceGrant(db, did, id))
   const grant = root && (await db.get(root))
   if (root && grant?.did === did) {
     if (grant.sessionId) await db.del(keys.mobileSession(grant.sessionId))

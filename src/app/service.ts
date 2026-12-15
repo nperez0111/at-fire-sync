@@ -43,7 +43,8 @@ export async function createService() {
   warmDashboard()
   setInterval(() => maintain(db, path), 60000).unref()
   return {
-    getRemote: remote,
+    getRemote: (client: Parameters<typeof remote>[0], did: string) =>
+      remote(client, did, db.lockSignal()),
     db,
     origin,
     scope,

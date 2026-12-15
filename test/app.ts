@@ -9,6 +9,15 @@ import { pageBinding } from '../src/account/page-binding.ts'
 import { type Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
+import { grantStore, withGrant } from '../src/oauth/client.ts'
+
+export function rejectGrant(db: Store, did: string) {
+  const grants = grantStore(db)
+  return withGrant(did, async () => {
+    await grants.get(did)
+    await grants.del(did)
+  })
+}
 
 // Mount the same file handlers in an isolated H3 instance for each in-memory database.
 const files = readdirSync(new URL('../src/routes/', import.meta.url), {

@@ -106,12 +106,20 @@ function pool(connectionString: string) {
   return connections
 }
 
-type LockSession = { client: PoolClient; active: boolean; holders: number; release: () => void }
+let nextSession = 0
+type LockSession = {
+  id: number
+  client: PoolClient
+  lost: AbortController
+  holders: number
+  release: () => void
+}
+type LockScope = { session: LockSession; key: string; signal: AbortSignal; parent?: LockScope }
 
 export class Postgres {
   private readonly database: Database
   private readonly locks: Pool
-  private readonly holder = new AsyncLocalStorage<LockSession>()
+  private readonly holder = new AsyncLocalStorage<LockScope>()
   private ready?: Promise<void>
 
   constructor(url: string, log: Logger) {
@@ -152,7 +160,8 @@ export class Postgres {
 
   checkLock() {
     const lock = this.holder.getStore()
-    if (lock && !lock.active) throw new Error('PostgreSQL advisory lock lost')
+    if (lock?.signal.aborted) throw new Error('PostgreSQL advisory lock lost')
+    return lock?.signal
   }
 
   async session<T>(run: (db: Database) => Promise<T>): Promise<T> {
@@ -167,13 +176,22 @@ export class Postgres {
     const parent = this.holder.getStore()
     if (parent) {
       this.checkLock()
+      // Session locks are reentrant in PostgreSQL. Queue siblings locally,
+      // but never wait on a lock held by this callback's own ancestry.
+      for (let owner: LockScope | undefined = parent; owner; owner = owner.parent) {
+        if (!owner.signal.aborted && owner.key === key)
+          throw new Error('Recursive PostgreSQL advisory lock')
+      }
+      const { session } = parent
       // An OAuth refresh may outlive the caller's timeout. Pin the session
       // synchronously, before the outer lock can release its own reference.
-      parent.holders++
+      session.holders++
       try {
-        return await this.withLock(parent, key, fn)
+        return await locked(`postgres-session:${session.id}:${key}`, () =>
+          this.withLock(session, key, fn),
+        )
       } finally {
-        parent.release()
+        session.release()
       }
     }
     return locked('postgres:' + key, () => this.acquire(key, fn))
@@ -183,38 +201,44 @@ export class Postgres {
     await this.init()
     const client = await this.locks.connect()
     const session = {
+      id: ++nextSession,
       client,
-      active: true,
+      lost: new AbortController(),
       holders: 1,
       release() {
         if (--session.holders) return
         client.off('error', disconnected)
-        client.release(!session.active)
-        session.active = false
+        client.release(session.lost.signal.aborted)
       },
     }
-    const disconnected = () => {
-      session.active = false
-    }
+    const disconnected = () => session.lost.abort()
     client.on('error', disconnected)
     try {
-      return await this.holder.run(session, () => this.withLock(session, key, fn))
+      return await this.withLock(session, key, fn)
     } finally {
       session.release()
     }
   }
 
   private async withLock<T>(session: LockSession, key: string, fn: Work<T>): Promise<T> {
+    if (session.lost.signal.aborted) throw new Error('PostgreSQL advisory lock lost')
     const { client } = session
     try {
       await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key])
     } catch (error) {
-      session.active = false
+      session.lost.abort()
       throw error
     }
+    // A nested refresh can outlive its caller. End only this scope on normal
+    // release, but cancel every outstanding scope on a session disconnect.
+    const released = new AbortController()
+    const signal = AbortSignal.any([released.signal, session.lost.signal])
+    const scope = { session, key, signal, parent: this.holder.getStore() }
     try {
-      return await fn()
+      if (signal.aborted) throw new Error('PostgreSQL advisory lock lost')
+      return await this.holder.run(scope, fn)
     } finally {
+      released.abort()
       await this.unlock(session, key)
     }
   }
@@ -227,7 +251,7 @@ export class Postgres {
       )
       if (!result.rows[0].ok) throw new Error('PostgreSQL advisory lock lost')
     } catch (error) {
-      session.active = false
+      session.lost.abort()
       throw error
     }
   }

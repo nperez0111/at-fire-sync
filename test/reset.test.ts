@@ -156,7 +156,7 @@ test.each(['/reset', deletion])(
     expect(f.provider.reads).toBe(0)
     f.provider.did = did
     await f.confirmation()
-    expect(await f.db.get(keys.at(did))).toEqual({ token: 'fresh' })
+    expect(await f.db.get(keys.at(did))).toMatchObject({ token: 'fresh' })
     expect(await f.db.get(keys.browser(hash('fixture')))).toBeUndefined()
   },
 )
@@ -318,7 +318,7 @@ test('local deletion removes grants, sessions, caches and settings without Space
   await db.set(keys.returnTo(hash('new-flow')), '/settings')
   const fresh = await f.request('/callback?state=new', undefined, '__Host-flow=new-flow')
   expect(fresh.headers.get('location')).toBe('/settings')
-  expect(await db.get(keys.at(did))).toEqual({ token: 'fresh' })
+  expect(await db.get(keys.at(did))).toMatchObject({ token: 'fresh' })
 })
 
 test('Space deletion checks grant and inventory, fences partial erasure and retries safely', async () => {

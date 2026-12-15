@@ -8,31 +8,37 @@ export class ProviderFailure extends Failure {
     super(503)
   }
 }
-async function deadline<T>(run: (signal: AbortSignal) => Promise<T>, budget = 15000) {
-  check(budget > 0, 503)
+async function deadline<T>(
+  lock: AbortSignal | undefined,
+  end: number,
+  run: (signal: AbortSignal) => Promise<T>,
+) {
+  const budget = end - Date.now()
+  check(!lock?.aborted && budget > 0, 503)
   const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout>
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => {
-        reject(new Failure(503))
-        controller.abort()
-      },
-      Math.min(15000, budget),
-    )
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, Math.min(15000, budget))
+  lock?.addEventListener('abort', cancel, { once: true })
+  const cancelled = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(new Failure(503)), { once: true })
   })
   try {
-    return await Promise.race([run(controller.signal), timeout])
+    return await Promise.race([run(controller.signal), cancelled])
   } finally {
-    clearTimeout(timer!)
+    clearTimeout(timer)
+    lock?.removeEventListener('abort', cancel)
   }
 }
-export async function remote(oauth: Pick<NodeOAuthClient, 'restore'>, did: string): Promise<Call> {
+export async function remote(
+  oauth: Pick<NodeOAuthClient, 'restore'>,
+  did: string,
+  lock?: AbortSignal,
+): Promise<Call> {
   const end = Date.now() + 45000
-  const session = await deadline(() => oauth.restore(did))
+  const session = await deadline(lock, end, () => oauth.restore(did))
   check(session.did === did, 403)
   return (op, data, missing) =>
-    deadline(async (signal) => {
+    deadline(lock, end, async (signal) => {
       const get = op.startsWith('get') || op === 'listRecords'
       const query = get ? '?' + new URLSearchParams(data as Record<string, string>) : ''
       const response = await session.fetchHandler(
@@ -80,5 +86,5 @@ export async function remote(oauth: Pick<NodeOAuthClient, 'restore'>, did: strin
         throw new ProviderFailure('unavailable')
       }
       return result
-    }, end - Date.now())
+    })
 }

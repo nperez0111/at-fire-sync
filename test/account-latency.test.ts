@@ -2,11 +2,10 @@ import { expect, test } from 'vitest'
 import { displayName, syncUsername } from '../src/account/handle.ts'
 import { Store } from '../src/core/store.ts'
 import type { Service } from '../src/app/service.ts'
-import { grantStore } from '../src/oauth/client.ts'
 import { markChecked, recentlyChecked } from '../src/oauth/checks.ts'
 import { now } from '../src/core/time.ts'
 import { scope } from '../src/space/personal.ts'
-import { browserCookie, testApp } from './app.ts'
+import { browserCookie, rejectGrant, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
@@ -67,7 +66,7 @@ test('parallel browsers wait for the same revocation check before renewing or re
       restores++
       started.release()
       await check.wait
-      await grantStore(db).del(did)
+      await rejectGrant(db, did)
       throw new Error('revoked')
     },
   } as unknown as Service['oauth']
@@ -112,7 +111,7 @@ test('a stale sync check cannot suppress a new restore or survive revocation', a
     await app.request('/settings', { headers })
     await app.request('/settings', { headers })
     expect(restores).toBe(1)
-    await grantStore(db).del(did)
+    await rejectGrant(db, did)
     expect(recentlyChecked(db, did)).toBe(false)
     expect(await (await app.request('/settings', { headers })).text()).toContain('action="/login"')
   } finally {
