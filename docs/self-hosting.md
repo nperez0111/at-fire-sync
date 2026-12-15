@@ -2,8 +2,9 @@
 
 ## Install with Docker Compose
 
-AT Fire Sync supports one deployment model: one `sync` service, one HTTPS
-origin and one SQLite database. The same AT authorization covers sign-in
+Start with one `sync` service, one HTTPS origin and one SQLite database.
+For multiple replicas, use [PostgreSQL and the cluster example](cluster.md).
+The same AT authorization covers sign-in
 and access to SyncStorage records. The service checks or creates the personal
 Space when you connect.
 
@@ -31,6 +32,10 @@ Compose pulls `ghcr.io/nperez0111/at-fire-sync:main`. Only `ORIGIN` and
 `at-fire-sync`, uses one volume, `at-fire-sync_sync`, mounted at `/data`.
 On first start the server generates a private OAuth signing JWK and stores
 it encrypted in SQLite. It reuses that key on subsequent starts.
+Large Firefox downloads also use temporary files on this volume. Leave
+free disk space for simultaneous downloads. When using a custom read-only
+image configuration, set `TMPDIR` and `SQLITE_TMPDIR` to a writable
+disk-backed directory owned by the service user.
 
 Protect `.env` with `chmod 600 .env`. Never commit it or share the output of
 `docker compose config`, which includes the key. Save `DB_ENCRYPTION_KEY`
@@ -60,7 +65,7 @@ Proxy the public HTTPS origin to `127.0.0.1:8000`. Preserve the encoded request 
 query order, `Authorization` and conditional headers: Firefox signs the request
 target. Allow requests up to 2,700,000 bytes. Disable caching, redact credentials,
 query strings and bodies from logs, rate-limit requests and restrict outbound
-access to private networks. Run one process per database.
+access to private networks. Run one process per SQLite database.
 
 The service limits requests and concurrent work per connection address and
 across the process, separately for login, account traffic and SyncStorage.
@@ -80,12 +85,26 @@ so slow uploads cannot hold admission slots indefinitely.
 at most three SyncStorage requests can work on snapshots at once. Respect
 `Retry-After` on 429 and 503 responses.
 
-Check `/health` for an HTTP and SQLite read check. Verify that
+Check `/health` for an HTTP and database read check. Verify that
 `/.well-known/fxa-client-configuration` points at your origin and that the AT
 provider can fetch `/client-metadata.json` and `/jwks.json` without signing in.
 Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect Firefox.
 
 ## Backups, upgrades and sessions
+
+**Breaking storage change:** this build reads and writes format 3 only.
+Do not mix snapshots from different formats or roll out mixed-format workers.
+Pin the existing image by digest before upgrading. Keep local Firefox data.
+For format 2, use the [one-time offline converter](https://github.com/nperez0111/at-fire-sync/blob/ops/convert-indexed-spaces/scripts/CONVERSION.md)
+with the existing SQLite database before deploying this image. Validate the
+published lexicon, finish cleanup and pass the full readiness check before
+reopening traffic. Switch databases separately. Unconverted snapshots block
+Sync; [reset](guide.md#lost-your-recovery-key) is a destructive last resort that
+also deletes passkey backups. Restoring SQLite does not restore a Space.
+
+Upstream CI stages a candidate. [Promotion](cutover.md) requires evidence for
+that exact image and a successful Sync canary. `/health` alone does not verify
+Space compatibility.
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.
 After backing up the `sync` volume and verifying your saved encryption key,

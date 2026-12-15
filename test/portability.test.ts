@@ -40,9 +40,9 @@ function provider(exists = false) {
   return { records, call }
 }
 
-function instance(call: Call, origin = 'https://new.example') {
+async function instance(call: Call, origin = 'https://new.example') {
   const db = new Store(':memory:')
-  const cookie = browserCookie(db, did)
+  const cookie = await browserCookie(db, did)
   const app = testApp(db, origin, {
     getRemote: async (_, account) => {
       assert.equal(account, did)
@@ -75,7 +75,7 @@ test('only submitted key mismatches get recovery guidance on sign-in and pairing
   await verifyGeneration(call, did, kid, proof, 'initialize')
   const db = new Store(':memory:')
   const origin = 'https://other.example'
-  const headers = pageHeaders(origin, did, browserCookie(db, did))
+  const headers = pageHeaders(origin, did, await browserCookie(db, did))
   let missing = false
   const app = testApp(db, origin, { getRemote: async () => (missing ? async () => null : call) })
   vi.stubGlobal('document', { querySelector: () => null })
@@ -102,10 +102,10 @@ test('only submitted key mismatches get recovery guidance on sign-in and pairing
     await finish(kid)
     await assert.rejects(finish(other), { message: mismatch })
     await assert.rejects(pair(), { message: mismatch })
-    db.set(keys.resetPending(did), true)
+    await db.set(keys.resetPending(did), true)
     await assert.rejects(finish(kid), { message: /reset is in progress/ })
     await assert.rejects(pair(), { message: /Pairing expired or unavailable/ })
-    db.del(keys.resetPending(did))
+    await db.del(keys.resetPending(did))
     records.get('generation')!.value.digest = hash('changed')
     await assert.rejects(finish(kid), { message: /verify your Firefox Space/ })
     await assert.rejects(post('/pair/start', { kid, proof }), {
@@ -115,105 +115,109 @@ test('only submitted key mismatches get recovery guidance on sign-in and pairing
     await assert.rejects(finish(kid), { message: /verify your Firefox Space/ })
   } finally {
     vi.unstubAllGlobals()
-    db.db.close()
+    await db.close()
   }
 })
 
 test('logout during generation verification leaves no local link or credentials', async () => {
   const { call } = provider()
-  const local = instance(async (op, args) => {
+  const local = await instance(async (op, args) => {
     const response = await call(op, args)
     if (op === 'applyWrites') {
-      for (const key of local.db.liveKeys([keys.browser.kind])) local.db.del(key)
+      for (const key of await local.db.liveKeys([keys.browser.kind])) await local.db.del(key)
     }
     return response
   })
   await assert.rejects(local.login(), { status: 403 })
-  assert.equal(local.link(), undefined)
+  assert.equal(await local.link(), undefined)
   assert.deepEqual(
-    local.db.liveKeys([keys.session.kind, keys.code.kind, keys.onboarding.kind, keys.unlock.kind]),
+    await local.db.liveKeys([
+      keys.session.kind,
+      keys.code.kind,
+      keys.onboarding.kind,
+      keys.unlock.kind,
+    ]),
     [],
   )
 })
 
 test('a fresh instance recovers the same generation but issues independent credentials', async () => {
   const { call, records } = provider()
-  const first = instance(call, 'https://first.example')
-  const second = instance(call)
+  const first = await instance(call, 'https://first.example')
+  const second = await instance(call)
   await first.login()
   const marker = JSON.stringify([...records.values()])
-  for (const secret of [proof, first.link().secret, kid]) assert.ok(!marker.includes(secret))
+  const initial = await first.link()
+  for (const secret of [proof, initial.secret, kid]) assert.ok(!marker.includes(secret))
   await assert.rejects(second.login(other), { status: 409 })
   await assert.rejects(second.login(kid, hash('wrong')), { status: 409 })
-  assert.equal(second.link(), undefined)
+  assert.equal(await second.link(), undefined)
   assert.equal(JSON.stringify([...records.values()]), marker)
-  const snapshot = await open(call, did, first.link().kid, first.link().generation)
+  const snapshot = await open(call, did, initial.kid, initial.generation)
   snapshot.state.modified = 123
   await snapshot.commit()
   assert.ok((await second.login()).code)
-  assert.notEqual(first.link().secret, second.link().secret)
-  assert.equal(second.link().origin, second.origin)
-  assert.equal(
-    (await open(call, did, second.link().kid, second.link().generation)).state.modified,
-    123,
-  )
+  const recovered = await second.link()
+  assert.notEqual(initial.secret, recovered.secret)
+  assert.equal(recovered.origin, second.origin)
+  assert.equal((await open(call, did, recovered.kid, recovered.generation)).state.modified, 123)
 })
 
 test('a missing committed head never appears empty, even with a valid marker', async () => {
   const { call, records } = provider()
-  const local = instance(call)
+  const local = await instance(call)
   await local.login()
-  await (await open(call, did, kid, local.link().generation)).commit()
+  await (await open(call, did, kid, (await local.link()).generation)).commit()
   records.delete('head-' + hash(kid))
-  await assert.rejects(open(call, did, kid, local.link().generation), { status: 503 })
-  await assert.rejects(instance(call).login(), { status: 503 })
+  await assert.rejects(open(call, did, kid, (await local.link()).generation), { status: 503 })
+  await assert.rejects((await instance(call)).login(), { status: 503 })
 })
 
 test('neither a matching snapshot nor a local link can replace a missing marker', async () => {
   for (const snapshot of [true, false]) {
     const { call, records } = provider()
-    const local = instance(call)
+    const local = await instance(call)
     await local.login()
-    if (snapshot) await (await open(call, did, kid, local.link().generation)).commit()
+    if (snapshot) await (await open(call, did, kid, (await local.link()).generation)).commit()
     else records.set('a'.repeat(64) + '-0', { value: { content: 'YQ==' } })
     records.delete('generation')
     const before = new Map(records)
-    const fresh = instance(call)
+    const fresh = await instance(call)
     await assert.rejects(fresh.login(other), { status: 409 })
     await assert.rejects(fresh.login(), { status: 409 })
     await assert.rejects(local.login(), { status: 409 })
-    assert.equal(fresh.link(), undefined)
+    assert.equal(await fresh.link(), undefined)
     assert.deepEqual(records, before)
   }
 })
 
 test('first login reconciles a lost marker response in an empty Space', async () => {
   const { call } = provider(true)
-  const local = instance(async (op, data, missing) => {
+  const local = await instance(async (op, data, missing) => {
     const response = await call(op, data, missing)
     if (op === 'applyWrites') throw new Failure(503)
     return response
   })
   await local.login()
-  const old = local.link()
+  const old = await local.link()
   await assert.rejects(local.login(other), { status: 409 })
   await local.login()
-  assert.deepEqual(local.link(), old)
-  await instance(call).login()
+  assert.deepEqual(await local.link(), old)
+  await (await instance(call)).login()
 })
 
 test('an unconfirmed generation write leaves no local link and can be retried', async () => {
   const { call } = provider()
   let outage = true
-  const fresh = instance(async (op, data, missing) => {
+  const fresh = await instance(async (op, data, missing) => {
     if (outage && op === 'applyWrites') throw new Failure(503)
     return call(op, data, missing)
   })
   await assert.rejects(fresh.login(), { status: 503 })
-  assert.equal(fresh.link(), undefined)
+  assert.equal(await fresh.link(), undefined)
   outage = false
   await fresh.login()
-  assert.equal(fresh.link().kid, kid)
+  assert.equal((await fresh.link()).kid, kid)
 })
 
 test('concurrent initializations cannot claim two generations', async () => {

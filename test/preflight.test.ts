@@ -18,32 +18,32 @@ test.each([did, 'did:plc:other'])(
     const oauth = { callback: async () => ({ session: { did } }) } as unknown as Service['oauth']
     try {
       const app = testApp(db, origin, { oauth, getRemote: async () => async () => null })
-      const cookie = browserCookie(db, previous)
+      const cookie = await browserCookie(db, previous)
       const headers = { cookie }
       expect((await app.request('/connect', { headers })).status).toBe(200)
       const browser = hash('fixture')
-      const draft = db.get(keys.setupDraft(browser))
+      const draft = await db.get(keys.setupDraft(browser))
       expect(draft).toBeTruthy()
-      db.set(keys.unlock(browser), 'short-lived')
-      db.set(keys.state('fixture'), { appState: 'flow' })
-      db.set(keys.returnTo(hash('flow')), '/settings')
+      await db.set(keys.unlock(browser), 'short-lived')
+      await db.set(keys.state('fixture'), { appState: 'flow' })
+      await db.set(keys.loginFlow(hash('flow')), { started: Date.now(), target: '/settings' })
       const response = await app.request('/callback?state=fixture', {
         headers: { cookie: cookie + '; __Host-flow=flow' },
       })
       const sid = response.headers.get('set-cookie')!.match(/__Host-session=([^;]+)/)![1]
-      expect(db.get(keys.setupDraft(hash(sid)))).toBe(previous === did ? draft : undefined)
-      expect(db.get(keys.setupDraft(browser))).toBeUndefined()
-      expect(db.get(keys.unlock(hash(sid)))).toBeUndefined()
-      expect(db.get(keys.unlock(browser))).toBeUndefined()
+      expect(await db.get(keys.setupDraft(hash(sid)))).toBe(previous === did ? draft : undefined)
+      expect(await db.get(keys.setupDraft(browser))).toBeUndefined()
+      expect(await db.get(keys.unlock(hash(sid)))).toBeUndefined()
+      expect(await db.get(keys.unlock(browser))).toBeUndefined()
     } finally {
-      db.db.close()
+      await db.close()
     }
   },
 )
 
 test('direct connect checks remote records without a fresh positive hint and reuses the result', async () => {
   const db = new Store(':memory:')
-  const headers = { cookie: browserCookie(db, did) }
+  const headers = { cookie: await browserCookie(db, did) }
   const calls: string[] = []
   const app = testApp(db, origin, {
     getRemote: async () => async (op, args) => {
@@ -55,7 +55,7 @@ test('direct connect checks remote records without a fresh positive hint and reu
   })
   try {
     for (const hint of [undefined, false, true]) {
-      if (hint !== undefined) db.set(keys.existing(did), hint, hint ? 0 : 600)
+      if (hint !== undefined) await db.set(keys.existing(did), hint, hint ? 0 : 600)
       calls.length = 0
       for (let i = 0; i < 2; i++) {
         const page = await (await app.request('/connect', { headers })).text()
@@ -65,13 +65,13 @@ test('direct connect checks remote records without a fresh positive hint and reu
       expect(calls).toEqual(['getSpace', 'listRecords'])
     }
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('connect fails closed on uncertain Space state and retries without caching the failure', async () => {
   const db = new Store(':memory:')
-  const headers = { cookie: browserCookie(db, did) }
+  const headers = { cookie: await browserCookie(db, did) }
   let state = 'offline'
   const app = testApp(db, origin, {
     getRemote: async () => async (op, args) => {
@@ -89,18 +89,18 @@ test('connect fails closed on uncertain Space state and retries without caching 
       const page = await response.text()
       expect(page).toContain('href="/connect"')
       expect(page).not.toContain('id="key-form"')
-      expect(db.get(keys.setupDraft(hash('fixture')))).toBeUndefined()
+      expect(await db.get(keys.setupDraft(hash('fixture')))).toBeUndefined()
     }
     state = 'empty'
     expect(await (await app.request('/connect', { headers })).text()).toContain('data-draft-key')
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
 test('a concurrent initialization mismatch switches setup to recovery on reload without issuing a link', async () => {
   const db = new Store(':memory:')
-  const headers = pageHeaders(origin, did, browserCookie(db, did))
+  const headers = pageHeaders(origin, did, await browserCookie(db, did))
   const kid = '1700000000000-abcdefghijklmnopqrstuv'
   let initialized = false
   const calls: string[] = []
@@ -132,12 +132,12 @@ test('a concurrent initialization mismatch switches setup to recovery on reload 
     })
     expect(finish.status).toBe(409)
     expect(await finish.json()).toMatchObject({ code: 'recovery_key_mismatch' })
-    expect(db.get(keys.link(did))).toBeUndefined()
+    expect(await db.get(keys.link(did))).toBeUndefined()
     const page = await (await app.request('/connect', { headers })).text()
     expect(page).toContain('autocomplete="current-password"')
     expect(calls).toEqual(['getSpace', 'listRecords', 'getSpace', 'getRecord'])
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -163,18 +163,21 @@ async function callback(respond: (space: string) => Response, grant = scope, flo
     restore: async () => session,
   } as unknown as Service['oauth']
   try {
-    db.set('state:fixture', { appState: 'flow' })
-    if (flow === 'mobile') db.set('mobile-flow:' + hash('flow'), mobile)
-    if (flow === 'pair') db.set('return:' + hash('flow'), '/pair')
+    await db.set('state:fixture', { appState: 'flow' })
+    await db.set(keys.loginFlow(hash('flow')), {
+      started: Date.now(),
+      mobile: flow === 'mobile' ? mobile : undefined,
+      target: flow === 'pair' ? '/pair' : undefined,
+    })
     const app = testApp(db, origin, { oauth })
     const response = await app.request('/callback?state=fixture', {
       headers: { cookie: '__Host-flow=flow', accept: 'text/html' },
     })
     const sid = response.headers.get('set-cookie')?.match(/__Host-session=([^;]+)/)?.[1]
-    const native = sid && db.get('mobile-browser:' + hash(sid))
-    return { response, calls, native, existing: db.get('existing:' + did) }
+    const native = sid && (await db.get('mobile-browser:' + hash(sid)))
+    return { response, calls, native, existing: await db.get('existing:' + did) }
   } finally {
-    db.db.close()
+    await db.close()
   }
 }
 

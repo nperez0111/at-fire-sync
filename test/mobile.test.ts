@@ -17,10 +17,10 @@ const origin = 'https://sync.example.org'
 const sync = 'https://identity.mozilla.com/apps/oldsync'
 const scope = `profile ${sync} https://identity.mozilla.com/tokens/session`
 
-function fixture(client_id = iosClient) {
+async function fixture(client_id = iosClient) {
   const db = new Store(':memory:')
   const relink = () => createLink(db, did, origin, kid, hash('proof'))
-  relink()
+  await relink()
   const headers: Record<string, string> = {}
   const app = testApp(db, origin, {
     oauth: {
@@ -40,12 +40,12 @@ function fixture(client_id = iosClient) {
     Object.assign(headers, Object.fromEntries(response.headers))
     return result(response)
   }
-  function authorize() {
+  async function authorize() {
     const code_verifier = random()
-    const { code } = nativeCode(db, {
+    const { code } = await nativeCode(db, {
       did,
       clientId: client_id,
-      binding: hash(db.get(keys.link(did)).secret),
+      binding: hash((await db.get(keys.link(did))).secret),
       scope,
       challenge: hash(code_verifier),
       jwe: 'encrypted',
@@ -69,30 +69,49 @@ function fixture(client_id = iosClient) {
     })
   const status = (token: string) =>
     call('POST /v1/introspect', { token, token_type_hint: 'refresh_token' })
-  return { call, authorize, refresh, status, db, headers, relink }
+  async function signIn() {
+    const exchange = await authorize()
+    return exchange()
+  }
+  return { call, authorize, signIn, refresh, status, db, headers, relink }
 }
 
+test('account status checks the UID and validates mobile credentials before responding', async () => {
+  const { db, signIn, call, relink } = await fixture()
+  const { refresh_token, session_token } = await signIn()
+  const session = 'fxs_' + sessionKeys(session_token).id
+  const route = `GET /v1/account/status?uid=${profile(did).uid}`
+  assert.deepEqual(await call('GET /v1/account/status?uid=unknown'), { exists: false })
+  assert.deepEqual(await call(route), { exists: true })
+  assert.deepEqual(await call(route, undefined, refresh_token), { exists: true })
+  await assert.rejects(call(route, undefined, session), { status: 403 })
+  await relink()
+  await assert.rejects(call(route, undefined, refresh_token), { status: 401 })
+  await assert.rejects(call(route, undefined, session), { status: 401 })
+  await db.close()
+})
+
 test('only a successful refresh extends a live grant and the linked session', async () => {
-  const { db, authorize, refresh } = fixture()
-  const login = await authorize()()
+  const { db, signIn, refresh } = await fixture()
+  const login = await signIn()
   const key = keys.mobileRefresh(hash(login.refresh_token))
   const session = keys.mobileSession(hash(sessionKeys(login.session_token).id))
-  db.set(key, db.get(key), 120)
-  db.set(session, db.get(session), 120)
+  await db.set(key, await db.get(key), 120)
+  await db.set(session, await db.get(session), 120)
   const expires = (k: string) =>
     Number(db.db.prepare('select expires from kv where k=?').get(k)?.expires)
   await assert.rejects(refresh(login.refresh_token, 'invalid'), { status: 403 })
   assert.ok(expires(key) <= now() + 120)
   await refresh(login.refresh_token, 'profile')
   for (const k of [key, session]) assert.ok(expires(k) > now() + 179 * 86400)
-  db.set(key, db.get(key), -1)
+  await db.set(key, await db.get(key), -1)
   await assert.rejects(refresh(login.refresh_token, 'profile'), { status: 401 })
-  db.db.close()
+  await db.close()
 })
 
 test('mobile exchanges a single-use PKCE code, discards broad access and refreshes by scope', async () => {
-  const { call, authorize, refresh, status, headers, db } = fixture()
-  const exchange = authorize()
+  const { call, authorize, refresh, status, headers, db } = await fixture()
+  const exchange = await authorize()
   await assert.rejects(exchange({ client_id: '5882386c6d801776' }), { status: 401 })
   await assert.rejects(exchange({ code_verifier: random() }), { status: 401 })
   const login = await exchange()
@@ -122,9 +141,9 @@ test('mobile exchanges a single-use PKCE code, discards broad access and refresh
   const result = await call(endpoint, undefined, s.access_token, kid)
   assert.ok(Math.abs(+headers['x-timestamp'] - now()) < 5)
   const verify = () => credential(db, origin, String(result.uid), result.id)
-  assert.equal(verify().key, result.key)
+  assert.equal((await verify()).key, result.key)
   await call('POST /v1/destroy', { refresh_token: token })
-  assert.throws(verify, { status: 401 })
+  await assert.rejects(verify(), { status: 401 })
   assert.deepEqual(await status(token), { active: false })
   await assert.rejects(call(endpoint, undefined, s.access_token, kid), { status: 401 })
   await assert.rejects(refresh(token, sync), { status: 401 })
@@ -132,8 +151,8 @@ test('mobile exchanges a single-use PKCE code, discards broad access and refresh
 
 for (const clientId of [iosClient, androidClient])
   test(`${clientId} preserves its session after dropping the first access token and revokes both ways`, async () => {
-    const { call, authorize, status, refresh } = fixture(clientId)
-    const login = await authorize()()
+    const { call, signIn, status, refresh } = await fixture(clientId)
+    const login = await signIn()
     assert.match(login.session_token, /^[a-f0-9]{64}$/)
     const bearer = 'fxs_' + sessionKeys(login.session_token).id
     await call('POST /v1/destroy', { token: login.access_token })
@@ -148,21 +167,21 @@ for (const clientId of [iosClient, androidClient])
     assert.equal((await refresh(login.refresh_token, 'profile')).session_token, undefined)
     await call('POST /v1/destroy', { refresh_token: login.refresh_token })
     await assert.rejects(call(attached, undefined, bearer), { status: 401 })
-    const next = await authorize()()
+    const next = await signIn()
     await call('POST /v1/session/destroy', {}, 'fxs_' + sessionKeys(next.session_token).id)
     assert.deepEqual(await status(next.refresh_token), { active: false })
   })
 
 test('settings isolates accounts, escapes names and disconnects only the selected grant', async () => {
-  const { db, authorize, call, status } = fixture()
-  const a = await authorize()(),
-    b = await authorize()()
+  const { db, signIn, call, status } = await fixture()
+  const a = await signIn(),
+    b = await signIn()
   const phone = await call('POST /v1/account/device', { name: 'My phone' }, a.refresh_token)
   const endpoint = 'GET /1.0/sync/1.5'
   const first = await call(endpoint, undefined, a.access_token, kid)
   const second = await call(endpoint, undefined, b.access_token, kid)
   const verify = (token: typeof first) => credential(db, origin, String(token.uid), token.id)
-  assert.equal(verify(first).key, first.key)
+  assert.equal((await verify(first)).key, first.key)
   let html = ''
   const app = testApp(db, origin)
   const request = async (route: string, user = did, source = origin) => {
@@ -174,7 +193,7 @@ test('settings isolates accounts, escapes names and disconnects only the selecte
           method === 'POST'
             ? new URLSearchParams({ id: phone.id, name: '<img src=x>' })
             : undefined,
-        headers: { origin: source, cookie: browserCookie(db, user) },
+        headers: { origin: source, cookie: await browserCookie(db, user) },
       }),
     )
   }
@@ -187,18 +206,18 @@ test('settings isolates accounts, escapes names and disconnects only the selecte
   assert.match(html, /&lt;img src=x&gt;/)
   assert.ok(!html.includes('<img src=x>'))
   await request('POST /settings/disconnect')
-  assert.throws(() => verify(first), { status: 401 })
-  assert.equal(verify(second).key, second.key)
+  await assert.rejects(verify(first), { status: 401 })
+  assert.equal((await verify(second)).key, second.key)
   await assert.rejects(call(endpoint, undefined, a.access_token, kid), { status: 401 })
   assert.deepEqual(await status(a.refresh_token), { active: false })
   assert.deepEqual(await status(b.refresh_token), { active: true })
-  db.db.close()
+  await db.close()
 })
 
 test('device registration and sign-out are isolated to the current mobile refresh token', async () => {
-  const { call, authorize, status } = fixture()
-  const a = await authorize()()
-  const b = await authorize()()
+  const { call, signIn, status } = await fixture()
+  const a = await signIn()
+  const b = await signIn()
   const update = 'POST /v1/account/device'
   const list = 'GET /v1/account/devices'
   await assert.rejects(call(list, undefined, a.access_token), { status: 401 })
@@ -227,12 +246,12 @@ test('device registration and sign-out are isolated to the current mobile refres
 })
 
 test('replacing a link invalidates pending mobile codes, refresh, device and access credentials', async () => {
-  const { call, authorize, status, refresh, relink, db } = fixture()
-  const pending = authorize()
-  const { access_token, refresh_token } = await authorize()()
+  const { call, authorize, signIn, status, refresh, relink, db } = await fixture()
+  const pending = await authorize()
+  const { access_token, refresh_token } = await signIn()
   const token = await call('GET /1.0/sync/1.5', undefined, access_token, kid)
-  relink()
-  assert.throws(() => credential(db, origin, String(token.uid), token.id), { status: 401 })
+  await relink()
+  await assert.rejects(credential(db, origin, String(token.uid), token.id), { status: 401 })
   await assert.rejects(pending(), { status: 401 })
   assert.deepEqual(await status(refresh_token), { active: false })
   await assert.rejects(refresh(refresh_token, sync), { status: 401 })

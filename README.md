@@ -64,6 +64,8 @@ Your Atmosphere account gets you into your Space, but it can’t decrypt your Fi
 
 Docker Compose needs just `ORIGIN` (your public HTTPS origin) and `DB_ENCRYPTION_KEY` (64 hex digits from `openssl rand -hex 32`). Protect `.env` and save the key separately from your database backup. The server generates its OAuth signing key and stores it encrypted in SQLite. Follow the [self-hosting guide](docs/self-hosting.md) to use the published image or build from source.
 
+For multiple replicas behind one origin, use the [PostgreSQL cluster example](docs/cluster.md). Upgrading an existing server? Read the [format 3 reset requirements](docs/self-hosting.md#backups-upgrades-and-sessions) first.
+
 ---
 
 [Setup & troubleshooting](docs/guide.md) · [Compatibility](docs/guide.md#compatibility-and-limits) · [Trust model](docs/guide.md#trust-model) · [Privacy](https://at-fire-sync.nickthesick.com/privacy) · [Self-hosting](docs/self-hosting.md)

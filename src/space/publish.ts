@@ -1,14 +1,20 @@
 import * as v from 'valibot'
 import { check, jsonObject } from '../core/validation.ts'
-import { hash, random } from '../core/crypto.ts'
-import type { Snapshot } from './snapshot.ts'
-import { encode, remember, restore, profileBytes, manifestBytes } from './manifest.ts'
+import { hash } from '../core/crypto.ts'
+import { timestamp, type Item, type Selection, type Snapshot, type Summary } from './snapshot.ts'
+import { IndexedCollection } from './indexed.ts'
+import { decodeManifest, Index, manifestBytes } from './manifest.ts'
+import { Chunks } from './chunks.ts'
+import { checkFormat } from './format.ts'
 import type { Call } from './remote.ts'
 import { requireGeneration } from './generation.ts'
 import { collection, ref } from './personal.ts'
+import { publish } from './publication.ts'
+
+export { initialWrites } from './publication.ts'
 
 const headSchema = v.object({
-  format: v.literal(2),
+  format: v.literal(3),
   version: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
   prefix: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
   count: v.optional(v.never()),
@@ -16,13 +22,11 @@ const headSchema = v.object({
   digest: v.string(),
 })
 
-function write(op: string, rkey: string, value?: object) {
-  return {
-    $type: `com.atproto.space.applyWrites#${op}`,
-    collection,
-    rkey,
-    ...(value ? { value: { $type: collection, ...value } } : {}),
-  }
+type SummaryScope = 'full' | 'modified' | 'single' | 'none'
+
+async function single(col: IndexedCollection, name: string, modified: number): Promise<Summary> {
+  const stats = await col.stats()
+  return { bytes: stats.bytes, collections: { [name]: { modified, ...stats } } }
 }
 
 export async function readSnapshot(
@@ -30,25 +34,62 @@ export async function readSnapshot(
   key: string,
   namespace?: string,
   policy?: Promise<unknown>,
+  selection?: Selection,
 ) {
+  const time = selection?.time ?? Date.now() / 1000
   const [, head] = await Promise.all([policy, get(key)])
-  // Every first publish creates its guard in the same transaction. Losing
-  // just the head must not make an established account look brand new.
-  const prefix = `chunk-${key.slice(5)}-`
-  if (!head) {
-    check(!(await get(`${key}-1`)), 503)
-    const state: Snapshot = { modified: 0, collections: {} }
-    return { head, version: 0, prefix, state, refs: new Map<string, string>(), bytes: 0 }
-  }
+  // The generation read can precede a reset that removes both head and
+  // sentinel. Only generation initialization may create the first revision.
+  check(head, 503)
+  checkFormat(head)
   check(v.is(headSchema, head), 503)
   const { version } = head
-  const snapshot = await restore(head.manifest, head.digest, (ref) => get(prefix + ref), namespace)
-  return { head, version, prefix, ...snapshot }
+  const revision = `${version}:${head.prefix}:${head.digest}`
+  const prefix = `chunk-${key.slice(5)}-`
+  const chunks = new Chunks((id) => get(prefix + id), namespace)
+  const index = decodeManifest(head.manifest, head.digest)
+  const view = new Index(chunks, index, selection ? time : -1)
+  const name = selection?.collection
+  const descriptor = name ? await view.descriptor(name) : undefined
+  const modified = name ? (descriptor?.modified ?? 0) : index.modified
+  const skipped = selection?.beforeLoad?.(modified, revision, index.modified) === false
+  let state: Snapshot = { modified: index.modified, collections: {} }
+  let summary: Summary = { bytes: 0, collections: {} }
+  let summaryScope: SummaryScope = 'none'
+  let col: IndexedCollection | undefined
+  if (!selection) {
+    state = await view.materialize()
+    summary = await new Index(chunks, index, time).summary()
+    summaryScope = 'full'
+  } else if (name) {
+    if (!skipped && !selection.clear) {
+      summaryScope = 'single'
+      col = new IndexedCollection(chunks, descriptor, time)
+    }
+    if (descriptor) {
+      const items: Record<string, Item> = {}
+      state.collections[':' + name] = { modified, items }
+      if (col) {
+        summary = await single(col, name, modified)
+        if (selection.ids)
+          for (const [id, row] of await col.getMany(selection.ids)) items[':' + id] = row
+      }
+    }
+  } else if (!selection.clear && !skipped) {
+    const modifiedOnly = selection.info === 'collections'
+    summary = await view.summary(modifiedOnly)
+    summaryScope = modifiedOnly ? 'modified' : 'full'
+  }
+  return { head, revision, index, view, time, chunks, state, col, skipped, summary, summaryScope }
 }
 
-// Large snapshots stage unreferenced chunks before atomically replacing the
-// head. A create-only revision guard fences competing writers.
-export async function open(call: Call, did: string, kid: string, generation: string) {
+export async function open(
+  call: Call,
+  did: string,
+  kid: string,
+  generation: string,
+  selection?: Selection,
+) {
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
   const get = async (rkey: string) => {
@@ -57,89 +98,91 @@ export async function open(call: Call, did: string, kid: string, generation: str
     check(v.is(jsonObject, record?.value), 503)
     return record.value
   }
-  const namespace = `${repo.space}/${key}/`
-  // Overlap policy, marker and head reads. Validate all three before following references.
-  const { head, state, version, prefix, refs, bytes } = await readSnapshot(
+  const scope = selection && { ...selection, ids: selection.ids?.slice() }
+  const snapshot = await readSnapshot(
     get,
     key,
-    namespace,
+    `${repo.space}/${key}/`,
     requireGeneration(call, did, generation),
+    scope,
   )
-  const usage = {
-    bytes,
-    limit: profileBytes,
-    manifest: Buffer.byteLength(head?.manifest ?? ''),
+  const { head, state, time, chunks, view, revision, index, col } = snapshot
+  const name = scope?.collection
+  const missing = name && !state.collections[':' + name]
+  let { summary, summaryScope } = snapshot
+  const usage: {
+    bytes: number
+    manifest: number
+    manifestLimit: number
+    cleanup?: Awaited<ReturnType<typeof publish>>['cleanup']
+  } = {
+    bytes: summary.bytes,
+    manifest: Buffer.byteLength(head.manifest),
     manifestLimit: manifestBytes,
   }
-  const apply = (writes: ReturnType<typeof write>[]) => call('applyWrites', { ...repo, writes })
-  async function collect(keys: string[]) {
-    while (keys.length) {
-      try {
-        await apply(keys.splice(0, 80).map((k) => write('delete', k)))
-      } catch {
-        // Cleanup is best effort; never turn a confirmed commit into a failure.
-        return
-      }
-    }
+  async function* scan(options: Parameters<IndexedCollection['scan']>[0]) {
+    check(scope?.stream && col, 503)
+    yield* col.scan(options)
   }
-  async function commit() {
-    check(Number.isSafeInteger(version + 1), 503)
-    const { data, added, live, bytes } = encode(state, refs)
-    const retired: string[] = []
-    for (const [digest, ref] of refs) if (!live.has(digest)) retired.push(prefix + ref)
-    const chunks = Array.from(added, ([ref, content]) => write('create', prefix + ref, { content }))
-    const next = {
-      format: 2,
-      version: version + 1,
-      prefix: random(),
-      manifest: data,
-      digest: hash(data),
+  // Only an unscoped import replaces state. Scoped writes never diff a partial snapshot.
+  async function prepare(modified?: number, edits?: Map<string, Item | null>) {
+    if (!scope) {
+      check(modified === undefined && !edits, 503)
+      return view.replace(state)
     }
-    // Leave room for the manifest, guard and deletes under the 1 MB JSON cap.
-    const staged: string[] = []
-    while (chunks.length > 13) {
-      const batch = chunks.splice(0, 14)
-      const keys = batch.map((w) => w.rkey)
-      try {
-        await apply(batch)
-      } catch (error) {
-        // No publish was attempted. Separate the uncertain batch: deleting
-        // missing records may fail atomically, leaving earlier batches behind.
-        await collect(staged)
-        await collect(keys)
-        throw error
-      }
-      staged.push(...keys)
+    check(!scope.stream && v.is(timestamp, modified) && modified >= index.modified, 503)
+    if (scope.clear) {
+      check(!scope.ids && !edits, 503)
+      return view.clear(name, modified)
     }
-    const writes = [
-      write('create', `${key}-${version + 1}`, { version: version + 1 }),
-      ...chunks,
-      write(head ? 'update' : 'create', key, next),
-      ...retired.splice(0, 80).map((k) => write('delete', k)),
-    ]
-    try {
-      await apply(writes)
-    } catch (error) {
-      // The PDS may have committed the transaction before losing the response.
-      const current = await get(key).catch(() => null)
-      if (!current || !Object.entries(next).every(([field, value]) => current[field] === value)) {
-        // A different winner at exactly this revision fences our upload.
-        // Otherwise the commit may still be pending or already superseded.
-        if (current?.version === next.version && current.prefix !== next.prefix)
-          await collect(staged)
-        throw error
-      }
+    check(name && scope.ids && edits, 503)
+    const allowed = new Set(scope.ids)
+    let deleting = edits.size > 0
+    for (const [id, row] of edits) {
+      check(allowed.has(id), 503)
+      if (row !== null) deleting = false
     }
-    usage.bytes = bytes
-    usage.manifest = Buffer.byteLength(data)
-    for (const [ref, content] of added) remember(namespace + ref, content)
-    await collect(retired)
+    // Deleting IDs from a missing collection advances only the global clock.
+    if (missing && deleting) return { ...index, modified }
+    return view.edit(name, new Map(edits), modified)
+  }
+  let attempted = false
+  async function commit(modified?: number, edits?: Map<string, Item | null>) {
+    check(
+      !attempted && !scope?.readOnly && !snapshot.skipped && Number.isSafeInteger(head.version + 1),
+      503,
+    )
+    attempted = true
+    const updated = await prepare(modified, edits)
+    // Resolve every fallible stats read against the pending tree before the
+    // transaction. Summaries are pinned to this request's TTL cutoff.
+    const pending = new Index(chunks, updated, time)
+    const descriptor = name ? await pending.descriptor(name) : undefined
+    const totals = name
+      ? descriptor
+        ? await single(new IndexedCollection(chunks, descriptor, time), name, descriptor.modified)
+        : { bytes: 0, collections: {} }
+      : await pending.summary()
+    const detached = !scope || scope.clear ? view.refs(name) : undefined
+    Object.assign(usage, await publish(call, did, key, get, head, updated, chunks, detached))
+    state.modified = updated.modified
+    usage.bytes = totals.bytes
+    summary = totals
+    summaryScope = name ? 'single' : 'full'
   }
   return {
     state,
+    time,
+    scan,
+    get summary() {
+      return summary
+    },
+    get summaryScope() {
+      return summaryScope
+    },
     commit,
-    owner: did,
+    selectedName: name,
     usage,
-    revision: `${version}:${head?.prefix ?? ''}:${head?.digest ?? ''}`,
+    revision,
   }
 }

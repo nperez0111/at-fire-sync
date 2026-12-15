@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import type { Service } from '../src/app/service.ts'
+import { hash } from '../src/core/crypto.ts'
+import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
+import { oauthClient } from '../src/oauth/client.ts'
 import { collection, ref, scope } from '../src/space/personal.ts'
 import { testApp } from './app.ts'
 
@@ -8,7 +11,12 @@ export const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 
 // Only the provider's JSON records survive an installation change. The OAuth
 // callback, Space preflight, remote transport and application routes run normally.
-export async function installation(origin: string, space = '[]', persist?: (data: string) => void) {
+export async function installation(
+  origin: string,
+  space = '[]',
+  persist?: (data: string) => void,
+  clientOrigin = origin,
+) {
   const records = new Map<string, unknown>(JSON.parse(space))
   const db = new Store(':memory:')
   const session = {
@@ -48,6 +56,7 @@ export async function installation(origin: string, space = '[]', persist?: (data
     },
   }
   const oauth = {
+    jwks: (await oauthClient(db, clientOrigin, scope)).jwks,
     callback: async () => ({ session }),
     restore: async (account: string) => {
       assert.equal(account, did)
@@ -55,7 +64,8 @@ export async function installation(origin: string, space = '[]', persist?: (data
     },
   } as unknown as Service['oauth']
   const app = testApp(db, origin, { oauth })
-  db.set('state:fixture', { appState: 'flow' })
+  await db.set('state:fixture', { appState: 'flow' })
+  await db.set(keys.loginFlow(hash('flow')), { started: Date.now() })
   const response = await app.request('/callback?state=fixture', {
     headers: { cookie: '__Host-flow=flow' },
   })

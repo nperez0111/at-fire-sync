@@ -37,15 +37,8 @@ export function output({ expires: _expires, ...item }: Item) {
   const json = JSON as JSON & { rawJSON(value: string): unknown }
   return { ...item, modified: json.rawJSON(item.modified.toFixed(2)) }
 }
-export function size(items: Update[]) {
-  return items.reduce((n, i) => n + Buffer.byteLength(i.payload ?? ''), 0)
-}
 export function index(id: string) {
   return ':' + id
-}
-
-export function isVisible(item: Item, time: number) {
-  return item.expires === undefined || item.expires > time
 }
 
 export function parseRecords({ req, body, url }: Context, id: string, name: string) {
@@ -103,16 +96,16 @@ export function parseRecords({ req, body, url }: Context, id: string, name: stri
   return { records, success, failed, bytes, batch, commit }
 }
 
-export function applyUpdates(
+export function recordEdits(
   col: Collection,
   updates: Record<string, Update>,
   time: number,
   t: number,
 ) {
+  const edits = new Map<string, Item>()
   for (const [key, b] of Object.entries(updates)) {
     const old = col.items[key]
-    const row: Item =
-      old && isVisible(old, time) ? { ...old } : { id: b.id, payload: '', modified: t }
+    const row: Item = old ? { ...old } : { id: b.id, payload: '', modified: t }
     if ('payload' in b) {
       row.payload = b.payload ?? ''
       row.modified = t
@@ -122,7 +115,7 @@ export function applyUpdates(
       row.modified = t
     }
     if ('ttl' in b) row.expires = b.ttl == null ? undefined : time + b.ttl
-    col.items[key] = row
+    edits.set(b.id, row)
   }
-  col.modified = t
+  return edits
 }

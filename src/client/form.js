@@ -39,6 +39,10 @@ export async function post(path, data) {
   })
   if (r.status === 409 && (path === '/finish' || path === '/pair/start')) {
     const conflict = await r.json().catch(() => null)
+    if (conflict?.code === 'unsupported_format')
+      throw Error(
+        'This server can’t read the format of your saved Sync data. Keep your recovery key private. Ask the server operator about recovering your Space. Don’t reset Sync — that erases the synced copy.',
+      )
     if (conflict?.code === 'recovery_key_mismatch')
       throw new KeyMismatch(
         'Recovery key does not match. Check the account, then try another saved file or the key in your password manager.',

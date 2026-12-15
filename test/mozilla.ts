@@ -1,5 +1,5 @@
 // Line-delimited request bridge for mozilla.py. No listening socket or external PDS.
-import { marker } from './generation.ts'
+import { initialized } from './generation.ts'
 import { createInterface } from 'node:readline'
 import { random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
@@ -30,8 +30,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (!path) {
     const did = 'did:plc:' + random().slice(0, 24)
     const kid = '1700000000000-abcdefghijklmnopqrstuv'
-    spaces.set(did, new Map([['generation', marker(did, kid)]]))
-    const token = testDevice(db, origin, did, kid)()
+    spaces.set(did, initialized(did, kid))
+    const issue = await testDevice(db, origin, did, kid)
+    const token = await issue()
     console.log(JSON.stringify({ ...token, did, kid, origin }))
     continue
   }

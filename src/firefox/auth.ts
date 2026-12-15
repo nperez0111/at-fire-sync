@@ -1,27 +1,31 @@
-import { grantKey, linked } from './grants.ts'
+import { grantKey, linked, type DesktopGrant, type NativeGrant } from './grants.ts'
 import { keys } from '../core/keys.ts'
 import type { Link } from './link.ts'
 import { check } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
-import { authenticateSession } from './desktop.ts'
+import { withDesktop } from './desktop.ts'
+import { withGrant } from './registry.ts'
 import { bearerId, mobileRefresh, mobileSession } from './mobile.ts'
 
-export function desktopSession(context: Context) {
-  const { id, user } = authenticateSession(context)
-  const data = context.body ? JSON.parse(context.body) : {}
-  return { id, did: user, data, grant: undefined }
+const desktopSession = async (id: string, { did }: DesktopGrant) => ({ id, did, grant: undefined })
+
+export async function requireSession(context: Context) {
+  return (await mobileSession(context)) ?? withDesktop(context, desktopSession)
 }
 
-export function requireSession(context: Context) {
-  return mobileSession(context) ?? desktopSession(context)
+export async function requireDevice(context: Context) {
+  check(!(await mobileSession(context)), 403)
+  return (await mobileRefresh(context)) ?? withDesktop(context, desktopSession)
 }
 
-export function requireDevice(context: Context) {
-  check(!mobileSession(context), 403)
-  const mobile = mobileRefresh(context)
-  if (mobile) return mobile
-  const { id, user } = authenticateSession(context)
-  return { id, did: user, grant: undefined }
+export async function withDevice<T>(
+  context: Context,
+  run: (id: string, grant: DesktopGrant | NativeGrant) => Promise<T>,
+) {
+  check(!(await mobileSession(context)), 403)
+  const id = bearerId(context)
+  if (!id) return withDesktop(context, run)
+  return withGrant(context.db, keys.mobileRefresh(id), (grant) => run(id, grant))
 }
 
 type Access = {
@@ -31,16 +35,16 @@ type Access = {
   mobile: boolean
 }
 
-export function requireAccess(context: Context): Access {
+export async function requireAccess(context: Context): Promise<Access> {
   const { db } = context
-  check(!mobileSession(context), 403)
+  check(!(await mobileSession(context)), 403)
   const id = bearerId(context)
   check(id, 401)
-  const mobileAccess = db.get(keys.mobileAccess(id))
+  const mobileAccess = await db.get(keys.mobileAccess(id))
   const mobile = !!mobileAccess
-  const token = mobileAccess ?? db.get(keys.access(id))
-  const grant = token && db.get(grantKey(token.id, mobile))
-  const link = linked(db, grant)
+  const token = mobileAccess ?? (await db.get(keys.access(id)))
+  const grant = token && (await db.get(grantKey(token.id, mobile)))
+  const link = await linked(db, grant)
   check(link, 401)
   return { did: grant.did, link, token, mobile }
 }

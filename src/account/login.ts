@@ -1,8 +1,11 @@
+import { IdentityResolverError } from '@atproto-labs/identity-resolver'
+import { OAuthResolverError } from '@atproto/oauth-client-node'
+import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import { getCookie, type H3Event } from 'h3'
 import type { RequestContext } from '../http/context.ts'
 import { resetCallback } from './reset.ts'
-import { authorization, currentLogin } from '../oauth/client.ts'
+import { authorization, currentLogin, type LoginFlow } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
 import { render, renderPage } from '../http/render.ts'
 import { ResetFailure } from '../http/errors.tsx'
@@ -17,20 +20,38 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
   const handle = form.get('handle')?.trim().replace(/^@/, '').toLowerCase()
   check(handle && handle.length <= 253 && /^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/.test(handle))
   const flow = random()
-  db.set(keys.loginStart(hash(flow)), Date.now(), 600)
-  const mobile = form.get('mobile')
-  const target = form.get('return') || ''
-  if (!mobile && ['/settings', '/settings/clients', '/pair'].includes(target))
-    db.set(keys.returnTo(hash(flow)), target, 600)
-  if (mobile) {
-    check(mobile.length <= 8192)
-    db.set(
-      keys.mobileFlow(hash(flow)),
-      nativeRequest(new URLSearchParams(Buffer.from(mobile, 'base64url').toString())),
-      600,
+  const mobile = form.get('mobile') || undefined
+  const requested = form.get('return')
+  const target =
+    !mobile &&
+    (requested === '/settings' || requested === '/settings/clients' || requested === '/pair')
+      ? requested
+      : undefined
+  if (mobile) check(mobile.length <= 8192)
+  const native = mobile
+    ? nativeRequest(new URLSearchParams(Buffer.from(mobile, 'base64url').toString()))
+    : undefined
+  await db.set(keys.loginFlow(hash(flow)), { started: Date.now(), target, mobile: native }, 600)
+  let dest: URL
+  try {
+    dest = await oauth.authorize(handle, { scope, state: flow })
+  } catch (error) {
+    if (!(error instanceof OAuthResolverError)) throw error
+    // Discovery also wraps provider and transport failures. Only a failed
+    // identity check without an underlying error points to the handle.
+    const unresolved = error.cause instanceof IdentityResolverError && error.cause.cause == null
+    if (!event.req.headers.get('accept')?.includes('text/html')) {
+      if (unresolved) throw new Failure(400)
+      throw error
+    }
+    const response = render(
+      login(target, mobile, { handle, unresolved }),
+      'picker',
+      unresolved ? 400 : 503,
     )
+    if (!unresolved) response.headers.set('retry-after', '10')
+    return response
   }
-  const dest = await oauth.authorize(handle, { scope, state: flow })
   return redirectWithCookie(event, '__Host-flow', flow, dest.href)
 }
 
@@ -38,12 +59,12 @@ export async function callback(ctx: RequestContext, event: H3Event) {
   const { db, url, oauth } = ctx
   const state = getCookie(event, '__Host-flow')
   const param = url.searchParams.get('state')
-  const expected = param && db.get(keys.state(param))?.appState
+  const expected = param && (await db.get(keys.state(param)))?.appState
   const valid = param && expected === state && url.searchParams.getAll('state').length === 1
   // An unmatched state can select only the retry page, never authorize a callback.
   const hint = typeof expected === 'string' && expected ? expected : state
   if (hint?.startsWith('reset-')) {
-    const flow = db.get(keys.resetFlow(hash(hint)))
+    const flow = await db.get(keys.resetFlow(hash(hint)))
     const action =
       flow?.action === 'delete' || hint.startsWith('reset-delete-') ? 'delete' : 'reset'
     if (!valid || !state) throw new ResetFailure(action, new Failure(403))
@@ -55,25 +76,31 @@ export async function callback(ctx: RequestContext, event: H3Event) {
     }
   }
   check(valid && state, 403)
-  const started = db.get(keys.loginStart(hash(state))) ?? 0
-  const result = await authorization.run({ started }, () => oauth.callback(url.searchParams))
+  const pending = await db.consume(keys.loginFlow(hash(state)))
+  check(pending && Number.isSafeInteger(pending.started), 403)
+  const { started, target, mobile } = pending
+  const loginFlow: LoginFlow = { started }
+  const result = await authorization.run(loginFlow, () => oauth.callback(url.searchParams))
   // The account isn't known at /login. Don't turn an older, still outstanding
   // OAuth flow into a new browser session after that account has been reset.
-  db.del(keys.loginStart(hash(state)))
   const current = () => currentLogin(db, result.session.did, started)
-  current()
-  const target = db.get(keys.returnTo(hash(state)))
-  db.del(keys.returnTo(hash(state)))
-  const mobile = db.get(keys.mobileFlow(hash(state)))
-  if (mobile) db.del(keys.mobileFlow(hash(state)))
+  await current()
   // Keep device revocation available even when the PDS is offline.
   if (target !== '/settings' && target !== '/settings/clients') {
     const flow = mobile ? 'mobile' : target === '/pair' ? 'pair' : 'signin'
     const failure = await preflight(ctx, result.session, flow)
     if (failure) return preflightError(flow, failure === 'denied')
-    current()
   }
-  return session(ctx, event, result.session.did, mobile, target || '/connect').response
+  return accountTransaction(db, result.session.did, async () => {
+    await current()
+    // Refresh can revoke the newly stored grant during preflight.
+    if (loginFlow.issued)
+      check(
+        loginFlow.issued === result.session.did && (await db.get(keys.at(loginFlow.issued))),
+        403,
+      )
+    return (await session(ctx, event, result.session.did, mobile, target || '/connect')).response
+  })
 }
 
 function preflightError(flow: 'mobile' | 'pair' | 'signin', denied: boolean) {

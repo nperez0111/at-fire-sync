@@ -1,3 +1,4 @@
+import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import type { Context } from '../http/context.ts'
 import { perAccount } from './pending.ts'
@@ -7,29 +8,42 @@ type Resolver = Pick<Context, 'db' | 'oauth'>
 const resolveOnce = perAccount<string>()
 const fallback = 'AT Fire Sync'
 
-export function lookupHandle({ db, oauth }: Resolver, did: string) {
-  return resolveOnce(db, did, async () => {
-    const key = keys.display(did)
-    const cached = db.get(key)
-    if (cached) return cached
-    if (db.get(keys.displayMiss(did))) return fallback
+// Wait only for local cache reads when warming a handle alongside Space I/O.
+export async function startLookup({ db, oauth }: Resolver, did: string) {
+  let local: Promise<[unknown, unknown]> | undefined
+  const name = resolveOnce(db, did, async () => {
     const started = Date.now()
-    const current = () => started > (db.get(keys.deletedAt(hash(did))) ?? -1)
+    const key = keys.display(did)
+    local = Promise.all([db.get(key), db.get(keys.displayMiss(did))])
+    const [cached, miss] = await local
+    if (typeof cached === 'string') return cached
+    if (miss) return fallback
+    const cache = (slot: string, value: string | true, ttl: number) =>
+      accountTransaction(db, did, async () => {
+        if (started > ((await db.get(keys.deletedAt(hash(did)))) ?? -1))
+          await db.set(slot, value, ttl)
+      })
     try {
       const identity = await oauth.identityResolver.resolve(did, {
         signal: AbortSignal.timeout(3500),
       })
       if (identity.did === did && identity.handle && identity.handle !== 'handle.invalid') {
         const name = '@' + identity.handle
-        if (current()) db.set(key, name, 3600)
+        await cache(key, name, 3600)
         return name
       }
     } catch {
       // Briefly suppress retries during provider outages.
     }
-    if (current()) db.set(keys.displayMiss(did), true, 30)
+    await cache(keys.displayMiss(did), true, 30)
     return fallback
-  })
+  }).catch(() => fallback)
+  await local
+  return { name }
+}
+
+export async function lookupHandle(context: Resolver, did: string) {
+  return (await startLookup(context, did)).name
 }
 
 export async function displayName(context: Resolver, did: string) {

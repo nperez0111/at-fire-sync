@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import type { H3Event } from 'h3'
 import type { Service } from '../src/app/service.ts'
-import { mac, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
-import { now } from '../src/core/time.ts'
 import { gate, source } from '../src/http/admission.ts'
 import { readBody } from '../src/http/protocol.ts'
 import { browserCookie, testApp, testDevice } from './app.ts'
+import { hawkAuthorization } from './hawk.ts'
+import { space } from './space.ts'
 
 const origin = 'https://sync.example.org'
 
@@ -73,7 +73,7 @@ test('slow OAuth starts reject excess work before body parsing and leave other r
   } finally {
     release()
     await Promise.allSettled(pending)
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -86,9 +86,9 @@ test('background checks retain slots without delaying pages or renewing rejected
   })
   const oauth = { restore: () => wait } as unknown as Service['oauth']
   try {
-    db.set('at:' + did, {})
+    await db.set('at:' + did, {})
     const app = testApp(db, origin, { oauth })
-    const headers = { cookie: browserCookie(db, did) }
+    const headers = { cookie: await browserCookie(db, did) }
     for (let i = 0; i < 12; i++) expect((await app.request('/', { headers })).status).toBe(200)
     const rejected = await app.request('/settings', { headers })
     expect(rejected.status).toBe(429)
@@ -100,7 +100,7 @@ test('background checks retain slots without delaying pages or renewing rejected
     expect(accepted.headers.get('set-cookie')).toContain('__Host-session=')
   } finally {
     release()
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -117,34 +117,41 @@ test('fragmented bodies preserve UTF-8 bytes and enforce limits across chunks', 
   await expect(readBody(request(2699998), true)).rejects.toMatchObject({ status: 413 })
 })
 
-test('signed Sync requests back off before opening excess snapshots and recover after errors', async () => {
+test('signed Sync requests back off for excess collections but still admit metadata', async () => {
   const db = new Store(':memory:')
   let release!: () => void
   const wait = new Promise<void>((resolve) => {
     release = resolve
   })
   let calls = 0
+  const kid = '1700000000000-abcdefghijklmnopqrstuv'
   const app = testApp(db, origin, {
-    async getRemote() {
-      calls++
-      if (calls <= 3) await wait
-      throw new Error('offline')
+    async getRemote(_, did) {
+      const pds = space(did, kid)
+      await pds.seed({
+        modified: 1,
+        collections: {
+          ':tabs': { modified: 1, items: { ':tab': { id: 'tab', modified: 1, payload: did } } },
+        },
+      })
+      return async (op, args, missing) => {
+        if (String(args.rkey).startsWith('chunk-')) {
+          calls++
+          await wait
+        }
+        return pds.call(op, args, missing)
+      }
     },
   })
-  function read(suffix: string) {
+  async function read(suffix: string, resource = 'storage/tabs') {
     const did = 'did:plc:abcdefghijklmnopqrstuvw' + suffix
-    const auth = testDevice(db, origin, did, '1700000000000-abcdefghijklmnopqrstuv')()
-    const path = `/1.5/${auth.uid}/info/collections`
-    const nonce = random()
-    const ts = now()
-    const signature = mac(
-      auth.key,
-      `hawk.1.header\n${ts}\n${nonce}\nGET\n${path}\nsync.example.org\n443\n\n\n`,
-    )
-    const authorization = `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+    const issue = await testDevice(db, origin, did, kid)
+    const auth = await issue()
+    const path = `/1.5/${auth.uid}/${resource}`
+    const authorization = hawkAuthorization(auth, 'GET', path, { host: 'sync.example.org' })
     return app.request(path, { headers: { authorization } })
   }
-  const pending = ['a', 'b', 'c'].map(read)
+  const pending = ['a', 'b', 'c'].map((suffix) => read(suffix))
   try {
     await new Promise((resolve) => setImmediate(resolve))
     expect(calls).toBe(3)
@@ -154,13 +161,15 @@ test('signed Sync requests back off before opening excess snapshots and recover 
     expect(busy.headers.get('x-weave-backoff')).toBe('10')
     expect(await busy.text()).toBe('0')
     expect(calls).toBe(3)
+    expect((await read('m', 'info/collections')).status).toBe(200)
+    expect(calls).toBe(3)
     release()
-    await Promise.all(pending)
-    await read('e')
+    for (const response of await Promise.all(pending)) expect(response.status).toBe(200)
+    expect((await read('e')).status).toBe(200)
     expect(calls).toBe(4)
   } finally {
     release()
     await Promise.allSettled(pending)
-    db.db.close()
+    await db.close()
   }
 })

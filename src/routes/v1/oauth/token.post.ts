@@ -1,11 +1,7 @@
 import { handler } from '../../../http/handler.ts'
-import { desktopSession } from '../../../firefox/auth.ts'
 import { desktopToken } from '../../../firefox/desktop.ts'
 import { mobileToken } from '../../../firefox/mobile-grants.ts'
 
-export default handler((ctx) => {
-  const token = mobileToken(ctx.db, ctx.body)
-  if (token) return token
-  const { id, data } = desktopSession(ctx)
-  return desktopToken(ctx.db, id, data)
+export default handler(async (ctx) => {
+  return (await mobileToken(ctx.db, ctx.body)) ?? desktopToken(ctx)
 })

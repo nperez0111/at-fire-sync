@@ -10,9 +10,7 @@ export const keys = {
   oauthSigningKey: 'oauth-signing-key',
   at: family('at'),
   state: family('state'),
-  loginStart: family('login-start'),
-  returnTo: family('return'),
-  mobileFlow: family('mobile-flow'),
+  loginFlow: family('login-flow'),
   browser: family('browser'),
   mobileBrowser: family('mobile-browser'),
   login: family('login'),
@@ -35,6 +33,7 @@ export const keys = {
   deletedAt: family('deleted-at'),
 
   link: family('link'),
+  retainedSpace: family('recover2'),
   uid: family('uid'),
   session: family('session'),
   access: family('access'),

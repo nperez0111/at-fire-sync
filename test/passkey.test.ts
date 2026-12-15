@@ -1,13 +1,18 @@
 import { keys } from '../src/core/keys.ts'
-import { expect, test } from 'vitest'
-import { hash } from '../src/core/crypto.ts'
+import { expect, test, vi } from 'vitest'
+// @ts-expect-error Browser entrypoint is plain JS.
+import { derive } from '../src/client/keys.js'
+// @ts-expect-error Browser entrypoint is plain JS.
+import { register, unlock, wrap } from '../src/client/passkey.js'
+import { hash, mac, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
+import { authorization, grantStore } from '../src/oauth/client.ts'
 import { verifyGeneration } from '../src/space/generation.ts'
 import type { Call } from '../src/space/remote.ts'
 import { planReset } from '../src/space/reset.ts'
 import { collection, ref } from '../src/space/personal.ts'
-import { browserCookie, pageHeaders, testApp } from './app.ts'
+import { browserCookie, pageHeaders, result, testApp } from './app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
@@ -19,10 +24,9 @@ const save = { did, kid, proof, envelope, name: 'Laptop' }
 const remove = { did, kid, proof, id: envelope.id, confirmLast: false }
 const rename = { did, kid, proof, id: envelope.id, name: 'Office' }
 
-async function fixture() {
-  const db = new Store(':memory:')
+function personalSpace() {
   const records = new Map<string, any>()
-  const provider = { exists: true, onRead: () => {} }
+  const provider = { exists: true, onRead: async () => {} }
   const call: Call = async (op, args: any) => {
     expect(args.space).toBe(ref(did))
     expect(JSON.stringify(args)).not.toContain(proof)
@@ -51,12 +55,18 @@ async function fixture() {
     if (op === 'listRecords')
       return { records: [...records.keys()].map((rkey) => ({ rkey, collection, cid: hash(rkey) })) }
     expect(op).toBe('getRecord')
-    provider.onRead()
+    await provider.onRead()
     return records.has(args.rkey) ? { value: records.get(args.rkey) } : null
   }
+  return { records, provider, call }
+}
+
+async function fixture() {
+  const db = new Store(':memory:')
+  const { records, provider, call } = personalSpace()
   await verifyGeneration(call, did, kid, proof, 'initialize')
-  createLink(db, did, origin, kid, proof)
-  const cookie = browserCookie(db, did)
+  await createLink(db, did, origin, kid, proof)
+  const cookie = await browserCookie(db, did)
   function client(site: string) {
     const app = testApp(db, site, { getRemote: async () => call })
     return (action: string, body: unknown = {}, headers = {}) =>
@@ -82,7 +92,7 @@ test('stale account pages cannot start flows, unlock keys or access passkeys', a
       return call
     },
   })
-  const cookie = browserCookie(db, did)
+  const cookie = await browserCookie(db, did)
   async function rendered(path: string) {
     const page = await (await app.request(path, { headers: { cookie } })).text()
     expect(page).not.toContain(hash('fixture'))
@@ -119,28 +129,28 @@ test('stale account pages cannot start flows, unlock keys or access passkeys', a
     expect((await post(path, body, cookie)).status, path).toBe(403)
   }
   const other = 'did:plc:other'
-  createLink(db, other, origin, kid, proof)
+  await createLink(db, other, origin, kid, proof)
   // Even identical recovery keys must not allow a tab to follow the cookie.
   for (const [account, sid] of [
     [did, 'new-session'],
     [other, 'fixture'],
   ]) {
-    const changed = browserCookie(db, account, sid)
-    db.set(keys.unlock(hash(sid)), 'unlocked', 900)
+    const changed = await browserCookie(db, account, sid)
+    await db.set(keys.unlock(hash(sid)), 'unlocked', 900)
     for (const [path, body, binding] of actions) {
       expect((await post(path, body, changed, binding)).status, path).toBe(403)
     }
-    expect(db.get(keys.unlock(hash(sid)))).toBe('unlocked')
+    expect(await db.get(keys.unlock(hash(sid)))).toBe('unlocked')
   }
   expect(remoteCalls).toBe(0)
-  expect(db.liveKeys([keys.login.kind, keys.qr.kind])).toEqual([])
+  expect(await db.liveKeys([keys.login.kind, keys.qr.kind])).toEqual([])
 })
 
-test('first login creates only the generation, without enrolling a passkey', async () => {
+test('first login creates the generation and guarded head without enrolling a passkey', async () => {
   const { db, records, call } = await fixture()
-  db.del(keys.link(did))
+  await db.del(keys.link(did))
   records.clear()
-  const cookie = browserCookie(db, did)
+  const cookie = await browserCookie(db, did)
   const writes: unknown[] = []
   const remote: Call = async (op, args, missing) => {
     if (op === 'applyWrites') writes.push(args.writes)
@@ -159,8 +169,91 @@ test('first login creates only the generation, without enrolling a passkey', asy
       .status,
   ).toBe(200)
   expect(writes).toHaveLength(1)
-  expect(writes[0]).toHaveLength(1)
+  expect(writes[0]).toHaveLength(4)
   expect(await (await post('/passkey/load', {})).json()).toEqual({ did, entries: [] })
+})
+
+test('same-origin passkey restores the existing generation after server database loss', async () => {
+  const { records, call } = personalSpace()
+  const rawId = crypto.getRandomValues(new Uint8Array(32))
+  const secret = random()
+  const credentials = {
+    create: async () => ({ rawId, getClientExtensionResults: () => ({ prf: { enabled: true } }) }),
+    get: vi.fn(async ({ publicKey }) => {
+      expect(publicKey.allowCredentials[0].id).toEqual(rawId)
+      const salt = Buffer.from(publicKey.extensions.prf.eval.first).toString('base64url')
+      const first = Uint8Array.from(Buffer.from(mac(secret, salt), 'base64')).buffer
+      return {
+        id: Buffer.from(rawId).toString('base64url'),
+        getClientExtensionResults: () => ({ prf: { results: { first } } }),
+      }
+    }),
+  }
+
+  async function authorize(db: Store) {
+    const grants = grantStore(db)
+    const tokenSet = { sub: did, access_token: random() }
+    await authorization.run({ started: Date.now() }, () => grants.set(did, { tokenSet }))
+    const cookie = await browserCookie(db, did, random())
+    const app = testApp(db, origin, {
+      getRemote: async (_, account) => {
+        expect((await grants.get(account))?.tokenSet).toEqual(tokenSet)
+        return call
+      },
+    })
+    async function post(path: string, body = {}) {
+      return result(
+        await app.request(path, {
+          method: 'POST',
+          headers: { ...pageHeaders(origin, did, cookie), 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      )
+    }
+    async function connect(recovery: string) {
+      const { kid, proof } = await derive(/^(\d{13})-([\w-]{86})$/.exec(recovery))
+      const { transaction } = await post('/begin')
+      const login = await post('/finish', {
+        transaction,
+        kid,
+        proof,
+        challenge: hash('pkce'),
+        jwe: 'encrypted',
+      })
+      expect(login.sessionToken).toBeTruthy()
+      return { kid, proof }
+    }
+    return { post, connect }
+  }
+
+  vi.stubGlobal('location', { origin })
+  vi.stubGlobal('navigator', { credentials })
+  try {
+    const original = new Store(':memory:')
+    const recovery = '1700000000000-' + bytes(64)
+    const first = await authorize(original)
+    const binding = await first.connect(recovery)
+    const envelope = await wrap(did, await register(did), recovery)
+    await first.post('/passkey/save', { did, ...binding, envelope, name: 'Laptop' })
+    const previous = await original.get(keys.link(did))
+    const saved = structuredClone(records)
+    await original.close()
+
+    const replacement = new Store(':memory:')
+    const fresh = await authorize(replacement)
+    const recovered = await unlock(await fresh.post('/passkey/load'))
+    expect(credentials.get).toHaveBeenCalledTimes(2)
+    expect(recovered).toBe(recovery)
+    expect(await replacement.get(keys.link(did))).toBeUndefined()
+    expect(await fresh.connect(recovered)).toEqual(binding)
+    const restored = await replacement.get(keys.link(did))
+    expect(restored.generation).toBe(previous.generation)
+    expect(restored.secret).not.toBe(previous.secret)
+    expect(records).toEqual(saved)
+    await replacement.close()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 test('named passkeys are independently managed, origin-bound and erased with the Space', async () => {
@@ -173,8 +266,8 @@ test('named passkeys are independently managed, origin-bound and erased with the
   expect((await post('save', { ...save, name: 'Duplicate' })).status).toBe(409)
   expect((await post('rename', { ...rename, name: 'phone' })).status).toBe(409)
   expect((await post('rename', rename)).status).toBe(200)
-  expect(records.size).toBe(2)
-  db.del(keys.link(did))
+  expect(records.size).toBe(5)
+  await db.del(keys.link(did))
   expect(await (await post('load')).json()).toEqual({
     did,
     entries: [
@@ -184,7 +277,7 @@ test('named passkeys are independently managed, origin-bound and erased with the
   })
   const another = client('https://other.example.org')
   expect(await (await another('load')).json()).toEqual({ did, entries: [] })
-  createLink(db, did, origin, kid, proof)
+  await createLink(db, did, origin, kid, proof)
   expect((await post('remove', { ...remove, id: bytes(2) })).status).toBe(409)
   const last = { ...remove, id: other.envelope.id }
   const results = await Promise.all([post('remove', remove), post('remove', last)])
@@ -221,9 +314,9 @@ test('every action requires a current same-origin browser and respects the reset
   for (const [action, body] of Object.entries({ load: {}, save, rename, remove })) {
     expect((await post(action, body, { cookie: '' })).status).toBe(403)
     expect((await post(action, body, { origin: 'https://other.example.org' })).status).toBe(403)
-    db.set(keys.resetPending(did), true)
+    await db.set(keys.resetPending(did), true)
     expect((await post(action, body)).status).toBe(409)
-    db.del(keys.resetPending(did))
+    await db.del(keys.resetPending(did))
   }
 })
 
@@ -233,15 +326,15 @@ test('writes need matching local and remote proof and cannot bootstrap a generat
     if (action === 'remove') expect((await post('save', save)).status).toBe(200)
     expect((await post(action, { ...body, did: 'did:plc:other' })).status).toBe(403)
     expect((await post(action, { ...body, proof: hash('wrong') })).status).toBe(409)
-    db.del(keys.link(did))
+    await db.del(keys.link(did))
     expect((await post(action, body)).status).toBe(409)
-    createLink(db, did, origin, kid, proof)
+    await createLink(db, did, origin, kid, proof)
     const generation = records.get('generation')
     records.set('generation', { ...generation, digest: hash('other') })
     expect((await post(action, body)).status).toBe(409)
     records.delete('generation')
     expect((await post(action, body)).status).toBe(409)
-    expect(records.size).toBe(action === 'save' ? 0 : 1)
+    expect(records.size).toBe(action === 'save' ? 3 : 4)
     records.set('generation', generation)
   }
   provider.exists = false
@@ -253,8 +346,8 @@ test('logout during remote reads fences writes and disclosure', async () => {
   const { db, post, provider, records } = await fixture()
   provider.onRead = () => db.del(keys.browser(hash('fixture')))
   expect((await post('save', save)).status).toBe(403)
-  expect(records.size).toBe(1)
-  browserCookie(db, did)
+  expect(records.size).toBe(4)
+  await browserCookie(db, did)
   expect((await post('load')).status).toBe(403)
 })
 

@@ -1,153 +1,232 @@
+import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import * as v from 'valibot'
-import { check, json, parse } from '../core/validation.ts'
-import { hash, random } from '../core/crypto.ts'
-import { snapshotSchema, timestamp, validate, type Snapshot } from './snapshot.ts'
+import { hash } from '../core/crypto.ts'
+import { check, Failure, jsonObject } from '../core/validation.ts'
+import { checkRef, Chunks } from './chunks.ts'
+import {
+  checkName,
+  directory,
+  validateDescriptor,
+  validationIO,
+  type Descriptor,
+} from './directory.ts'
+import { IndexedCollection } from './indexed.ts'
+import { timestamp, validate, type Item, type Snapshot, type Summary } from './snapshot.ts'
+import { Tree, type ChunkIO, type Root } from './tree.ts'
 
-export const profileBytes = 32 * 1024 * 1024
 export const manifestBytes = 64000
-const chunkBytes = 48000
-const chunkContent = v.pipe(v.string(), v.nonEmpty(), v.maxLength((chunkBytes * 4) / 3))
-const manifestText = v.pipe(
-  v.string(),
-  v.check((data) => Buffer.byteLength(data) <= manifestBytes),
-)
-const chunkRef = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
-const manifestSchema = snapshotSchema(
-  v.strictObject({
-    modified: timestamp,
-    chunks: v.pipe(v.array(chunkRef), v.nonEmpty()),
-  }),
-)
-type Manifest = v.InferOutput<typeof manifestSchema>
+const rootBytes = 40000
+// Leave space for the timestamp and JSON envelope even with incompressible keys.
+const inlineBytes = rootBytes - 128
+export type Manifest = { modified: number; collections: Root<string, Descriptor> }
 
-// Keep boundaries local to the edit: after 32 bytes this rolling hash has
-// forgotten the previous bytes. Cut on an anchor or at the PDS record limit.
-function* split(raw: Buffer) {
-  let start = 0
-  while (start < raw.length) {
-    const limit = Math.min(start + chunkBytes, raw.length)
-    let end = limit
-    let rolling = 0
-    for (let i = start + 38000 - 32; i < limit; i++) {
-      rolling = (rolling << 1) + Math.imul(raw[i] + 1, 0x9e3779b1)
-      if (i >= start + 38000 && rolling >>> 19 === 0) {
-        end = i + 1
-        break
+export function emptyManifest(): Manifest {
+  return { modified: 0, collections: { inline: [] } }
+}
+
+function compare(a: string, b: string) {
+  checkName(a)
+  checkName(b)
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+function collections(io: ChunkIO, index: Manifest) {
+  check(v.is(jsonObject, index) && Object.keys(index).length === 2, 503)
+  const { modified, collections: root } = index
+  check(v.is(timestamp, modified), 503)
+  const tree = new Tree<string, Descriptor>(
+    io,
+    root,
+    compare,
+    ({ count, bytes }) => ({ count, bytes }),
+    (name, descriptor) => {
+      validateDescriptor(name, descriptor)
+      check(descriptor.modified <= modified, 503)
+    },
+    inlineBytes,
+  )
+  if ('ref' in root && io.checkRef !== checkRef) checkRef(root.ref)
+  return tree
+}
+
+export function encodeManifest(index: Manifest) {
+  collections(validationIO, index)
+  const raw = JSON.stringify(index)
+  check(Buffer.byteLength(raw) <= rootBytes, 413)
+  const data = deflateRawSync(raw).toString('base64')
+  check(data.length <= manifestBytes, 413)
+  return { data, digest: hash(data) }
+}
+
+export function decodeManifest(data: string, digest: string): Manifest {
+  check(typeof data === 'string' && data.length <= manifestBytes && hash(data) === digest, 503)
+  const compressed = Buffer.from(data, 'base64')
+  check(compressed.toString('base64') === data, 503)
+  try {
+    const raw = inflateRawSync(compressed, { maxOutputLength: rootBytes })
+    const text = raw.toString()
+    check(Buffer.from(text).equals(raw), 503)
+    const index = JSON.parse(text)
+    collections(validationIO, index)
+    return index
+  } catch {
+    throw new Failure(503)
+  }
+}
+
+export class Index {
+  private readonly io: ChunkIO
+  private readonly index: Manifest
+  private readonly time: number
+  private readonly tree: Tree<string, Descriptor>
+
+  constructor(io: ChunkIO, index: Manifest, time: number) {
+    this.io = io
+    this.index = index
+    this.time = time
+    this.tree = collections(io, index)
+  }
+
+  async descriptor(name: string) {
+    checkName(name)
+    return (await this.tree.get(name))?.[1]
+  }
+
+  async collection(name: string) {
+    return new IndexedCollection(this.io, await this.descriptor(name), this.time)
+  }
+
+  async summary(modifiedOnly = false): Promise<Summary> {
+    let bytes = 0
+    const result = new Map<string, Summary['collections'][string]>()
+    for await (const [name, descriptor] of this.tree.scan()) {
+      const stats = modifiedOnly
+        ? descriptor
+        : await new IndexedCollection(this.io, descriptor, this.time).stats()
+      result.set(name, { count: stats.count, bytes: stats.bytes, modified: descriptor.modified })
+      bytes += stats.bytes
+    }
+    return { bytes, collections: Object.fromEntries(result) }
+  }
+
+  async edit(name: string, rows: Map<string, Item | null>, modified: number): Promise<Manifest> {
+    check(v.is(timestamp, modified) && modified >= this.index.modified, 503)
+    const descriptor = await (await this.collection(name)).edit(rows, modified)
+    const tree = collections(this.io, { modified, collections: this.index.collections })
+    return { modified, collections: await tree.edit([[name, descriptor]]) }
+  }
+
+  async clear(name: string | undefined, modified: number): Promise<Manifest> {
+    check(v.is(timestamp, modified) && modified >= this.index.modified, 503)
+    if (name === undefined) return { modified, collections: { inline: [] } }
+    checkName(name)
+    return { modified, collections: await this.tree.edit([[name, null]]) }
+  }
+
+  // Maintenance only removes rows that are already invisible. Preserve both
+  // Firefox clocks even when several collections share the same catalog path.
+  async prune(expired: Map<string, Map<string, null>>): Promise<Manifest> {
+    if (!expired.size) return this.index
+    const changes: [string, Descriptor][] = []
+    for (const [name, rows] of expired) {
+      const descriptor = await this.descriptor(name)
+      check(descriptor, 503)
+      const col = new IndexedCollection(this.io, descriptor, -1)
+      changes.push([name, await col.edit(rows, descriptor.modified)])
+    }
+    return { modified: this.index.modified, collections: await this.tree.edit(changes) }
+  }
+
+  async *refs(name?: string): AsyncGenerator<string> {
+    if (name !== undefined) {
+      yield* (await this.collection(name)).refs()
+      return
+    }
+    // The consumer may delete each batch as it is yielded. Keep the catalog
+    // readable until the last collection has been traversed.
+    for await (const [, descriptor] of this.tree.scan())
+      yield* new IndexedCollection(this.io, descriptor, this.time).refs()
+    yield* this.tree.refs()
+  }
+
+  async materialize(verify = false): Promise<Snapshot> {
+    const state: Snapshot = { modified: this.index.modified, collections: {} }
+    for await (const [name, descriptor] of this.tree.scan()) {
+      const collection = new IndexedCollection(this.io, descriptor, this.time)
+      const items: Record<string, Item> = {}
+      let bytes = 0
+      for await (const row of collection.scan({})) {
+        const key = ':' + row.id
+        check(!items[key], 503)
+        items[key] = row
+        bytes += Buffer.byteLength(row.payload)
       }
+      const stats = await collection.stats()
+      check(Object.keys(items).length === stats.count && bytes === stats.bytes, 503)
+      if (verify) await verifyDirectories(this.io, descriptor, items)
+      state.collections[':' + name] = { modified: descriptor.modified, items }
     }
-    yield raw.subarray(start, end).toString('base64')
-    start = end
+    return validate(state)
   }
-}
 
-// A digest can be reused only from the opened revision. Newly introduced
-// digests have a private upload suffix, so even two identical concurrent
-// writes can never collect one another's staged data or resurrect retired keys.
-export function encode(state: Snapshot, previous: Map<string, string>) {
-  validate(state)
-  const manifest: Manifest = { modified: state.modified, collections: {} }
-  const upload = hash(random()).slice(0, 22)
-  const live = new Map<string, string>()
-  const added = new Map<string, string>()
-  let bytes = 0
-  for (const [name, { modified, items }] of Object.entries(state.collections)) {
-    const raw = Buffer.from(JSON.stringify(items))
-    bytes += raw.length
-    check(bytes <= profileBytes, 413)
-    const chunks: string[] = []
-    for (const content of split(raw)) {
-      const digest = hash(content)
-      const ref = previous.get(digest) ?? `${digest}-${upload}`
-      if (!previous.has(digest)) added.set(ref, content)
-      live.set(digest, ref)
-      chunks.push(ref)
+  // Build from scratch, including expired records. Publication owns retirement
+  // of the detached old tree once the new head is confirmed.
+  async replace(state: Snapshot): Promise<Manifest> {
+    validate(state)
+    const entries: [string, Descriptor][] = []
+    for (const [key, { items, modified }] of Object.entries(state.collections)) {
+      const rows = new Map(Object.values(items).map((row) => [row.id, row]))
+      const descriptor = await new IndexedCollection(this.io, undefined, -1).edit(rows, modified)
+      entries.push([key.slice(1), descriptor])
     }
-    manifest.collections[name] = { modified, chunks }
-  }
-  const data = JSON.stringify(manifest)
-  check(v.is(manifestText, data), 413)
-  return { data, added, live, bytes }
-}
-
-// Store only verified immutable strings. Each open rechecks policy and head,
-// and parses fresh objects so caller mutations cannot poison other requests.
-const cache = new Map<string, string>()
-let cached = 0
-export function remember(key: string, content: string) {
-  cached -= cache.get(key)?.length ?? 0
-  cache.delete(key)
-  cache.set(key, content)
-  cached += content.length
-  while (cached > 48 * 1024 * 1024 || cache.size > 4096) {
-    const oldest = cache.keys().next().value!
-    cached -= cache.get(oldest)!.length
-    cache.delete(oldest)
+    const modified = state.modified
+    const tree = collections(this.io, { modified, collections: { inline: [] } })
+    return { modified, collections: await tree.edit(entries) }
   }
 }
 
-export async function restore(
-  data: string,
-  digest: string,
-  get: (ref: string) => Promise<any>,
-  namespace?: string,
+// A valid digest authenticates bytes, but a directory can still omit a row
+// or point at the wrong revision. Offline verification checks both directions.
+async function verifyDirectories(io: ChunkIO, descriptor: Descriptor, items: Record<string, Item>) {
+  const { ids, expiry } = directory(io, descriptor)
+  let count = 0
+  for await (const [id, modified] of ids.scan()) {
+    check(items[':' + id]?.modified === modified, 503)
+    count++
+  }
+  check(count === descriptor.count, 503)
+  let expiring = 0
+  for (const row of Object.values(items)) if (row.expires !== undefined) expiring++
+  for await (const [[expires, id], bytes] of expiry.scan()) {
+    const row = items[':' + id]
+    check(row?.expires === expires && Buffer.byteLength(row.payload) === bytes, 503)
+    expiring--
+  }
+  check(expiring === 0, 503)
+}
+
+export async function buildSnapshot(state: Snapshot, allocate?: () => string) {
+  const io = new Chunks(async () => null, undefined, allocate)
+  const index = await new Index(io, emptyManifest(), -1).replace(state)
+  return { ...encodeManifest(index), added: io.added }
+}
+
+export async function verifySnapshot(
+  head: { manifest: string; digest: string },
+  fetch: (ref: string) => Promise<any>,
 ) {
-  check(v.is(manifestText, data) && hash(data) === digest, 503)
-  const index = parse(v.pipe(json, manifestSchema), data, 503)
-  const collections: Record<string, unknown> = {}
-  const refs = new Map<string, string>()
-  const counts = new Map<string, number>()
-  async function fetchChunk(ref: string) {
-    const key = namespace + ref
-    const hit = namespace && cache.get(key)
-    const content = parse(chunkContent, hit || (await get(ref))?.content, 503)
-    const raw = Buffer.from(content, 'base64')
-    check(hit || (hash(content) === ref.slice(0, 43) && raw.toString('base64') === content), 503)
-    if (namespace) remember(key, content)
-    return raw
-  }
-  for (const col of Object.values(index.collections)) {
-    for (const ref of col.chunks) {
-      const id = ref.slice(0, 43)
-      check(!refs.has(id) || refs.get(id) === ref, 503)
-      refs.set(id, ref)
-      counts.set(ref, (counts.get(ref) ?? 0) + 1)
+  // Traverse each physical tree exactly once, with no namespace cache. Every
+  // reference has one owner so detached subtrees can be retired independently.
+  const refs = new Set<string>()
+  class VerificationChunks extends Chunks {
+    override async get(ref: string) {
+      check(!refs.has(ref), 503)
+      refs.add(ref)
+      return super.get(ref)
     }
   }
-
-  // Share one queue across collections. Fetch once, charge every occurrence.
-  // Consume resident chunks before any miss can evict another account's hits.
-  const hits: [string, number][] = []
-  const misses: [string, number][] = []
-  for (const entry of counts) {
-    const resident = namespace && cache.has(namespace + entry[0])
-    ;(resident ? hits : misses).push(entry)
-  }
-  const queue = hits.concat(misses).values()
-  const chunks = new Map<string, Buffer>()
-  let bytes = 0
-  let failed = false
-  async function worker() {
-    try {
-      for (const [ref, count] of queue) {
-        if (failed) return
-        const raw = await fetchChunk(ref)
-        bytes += raw.length * count
-        check(bytes <= profileBytes, 503)
-        chunks.set(ref, raw)
-      }
-    } catch (error) {
-      failed = true
-      throw error
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(6, counts.size) }, worker))
-
-  for (const [name, col] of Object.entries(index.collections)) {
-    const parts = col.chunks.map((ref) => chunks.get(ref)!)
-    collections[name] = {
-      modified: col.modified,
-      items: parse(json, Buffer.concat(parts).toString(), 503),
-    }
-  }
-  return { state: validate({ modified: index.modified, collections }), refs, bytes }
+  const io = new VerificationChunks(fetch)
+  const index = new Index(io, decodeManifest(head.manifest, head.digest), -1)
+  const state = await index.materialize(true)
+  return { state, refs }
 }

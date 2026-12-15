@@ -1,5 +1,5 @@
 import { keys } from '../src/core/keys.ts'
-import { marker } from './generation.ts'
+import { initialized, marker } from './generation.ts'
 import { test } from 'vitest'
 import { recentlyChecked } from '../src/oauth/checks.ts'
 import { gunzipSync } from 'node:zlib'
@@ -10,17 +10,17 @@ import { personal } from '../src/space/personal.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { credential, issueForDevice } from '../src/firefox/tokens.ts'
 import { Failure } from '../src/core/validation.ts'
-import { hash, mac, random, sessionKeys } from '../src/core/crypto.ts'
+import { hash, random, sessionKeys } from '../src/core/crypto.ts'
 import { now } from '../src/core/time.ts'
 import { Store } from '../src/core/store.ts'
+import { hawkAuthorization } from './hawk.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://storage.example.org'
 function fixture() {
   const db = new Store(':memory:')
-  const records = new Map()
-  records.set('generation', marker(did, kid))
+  const records = initialized(did, kid)
   let outage = false
   const call = async (op: string, args: any) => {
     if (op === 'getSpace')
@@ -31,23 +31,17 @@ function fixture() {
     assert.ok(JSON.stringify(args).length < 1000000)
     if (outage) throw new Failure(503)
     for (const w of args.writes)
-      if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
+      if (w.$type.endsWith('#create') === records.has(w.rkey)) throw new Failure(503)
     for (const w of args.writes)
       if (w.value) records.set(w.rkey, { value: w.value })
       else records.delete(w.rkey)
   }
   const app = testApp(db, origin, { getRemote: async () => call })
-  const signed = (auth: ReturnType<typeof issueForDevice>) =>
+  const signed = (auth: Awaited<ReturnType<typeof issueForDevice>>) =>
     function request(path: string, method = 'GET', body = '') {
       const full = '/1.5/' + auth.uid + path
-      const nonce = random(),
-        ts = now()
-      const signature = mac(
-        auth.key,
-        `hawk.1.header\n${ts}\n${nonce}\n${method}\n${full}\nstorage.example.org\n443\n\n\n`,
-      )
       const headers = new Headers({
-        authorization: `Hawk id="${auth.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`,
+        authorization: hawkAuthorization(auth, method, full),
       })
       return {
         headers,
@@ -62,8 +56,8 @@ function fixture() {
 }
 test('browser renewal and page capabilities are independent', async () => {
   const { app, db } = fixture()
-  testDevice(db, origin, did, kid)
-  const headers = { cookie: browserCookie(db, did) }
+  await testDevice(db, origin, did, kid)
+  const headers = { cookie: await browserCookie(db, did) }
   for (const [path, renew, capability] of [
     ['/signin', false, 'picker'],
     ['/setup', false, 'default'],
@@ -84,7 +78,8 @@ test('browser renewal and page capabilities are independent', async () => {
 
 test('signed conditional and newline responses preserve wire metadata and bodies', async () => {
   const { signed, db } = fixture()
-  const request = signed(testDevice(db, origin, did, kid)())
+  const issue = await testDevice(db, origin, did, kid)
+  const request = signed(await issue())
   const path = '/storage/tabs'
   const modified = await request(path + '/one', 'PUT', '{"payload":"ok"}').run()
   const list = request(path)
@@ -105,7 +100,7 @@ test('signed conditional and newline responses preserve wire metadata and bodies
 
 test('only public guides share compressed HTML, independent of browser and query', async () => {
   const { app, db } = fixture()
-  const headers = { 'accept-encoding': 'gzip, br', cookie: browserCookie(db, did) }
+  const headers = { 'accept-encoding': 'gzip, br', cookie: await browserCookie(db, did) }
   for (const path of ['/', '/setup', '/setup/ios', '/setup/android', '/privacy']) {
     const response = await app.request(path + '?state=private-state', { headers })
     assert.equal(response.headers.get('content-encoding'), 'gzip')
@@ -136,13 +131,13 @@ test('only public guides share compressed HTML, independent of browser and query
   const account = await app.request('/settings', { headers })
   assert.equal(account.headers.get('content-encoding'), null)
   assert.equal(account.headers.get('cache-control'), 'no-store')
-  db.db.close()
+  await db.close()
 })
 
 test('social cards are purpose-specific and reveal no private request or account data', async () => {
   const { app, db } = fixture()
-  testDevice(db, origin, did, kid)
-  const cookie = browserCookie(db, did)
+  await testDevice(db, origin, did, kid)
+  const cookie = await browserCookie(db, did)
   try {
     for (const [path, name, canonical = path] of [
       ['/signin', 'signin'],
@@ -174,7 +169,7 @@ test('social cards are purpose-specific and reveal no private request or account
       assert.deepEqual(await readHead(''), await readHead(cookie), path)
     }
   } finally {
-    db.db.close()
+    await db.close()
   }
 })
 
@@ -186,7 +181,9 @@ test('Zen Sync from preferences opens connect without forwarding URL credentials
   assert.equal(start.status, 303)
   assert.equal(start.headers.get('location'), '/connect')
   assert.match(await (await app.request('/connect')).text(), /action="\/login"/)
-  const connected = await app.request('/connect', { headers: { cookie: browserCookie(db, did) } })
+  const connected = await app.request('/connect', {
+    headers: { cookie: await browserCookie(db, did) },
+  })
   assert.match(await connected.text(), /id="recovery"/)
   assert.equal((await app.request('/?service=sync')).status, 200)
 })
@@ -199,8 +196,9 @@ test('Zen Connect another device opens pairing without forwarding account hints'
   assert.equal(start.status, 303)
   assert.equal(start.headers.get('location'), '/pair')
   assert.match(await (await app.request('/pair')).text(), /action="\/login"/)
-  testDevice(db, origin, did, kid)()
-  const pairing = await app.request('/pair', { headers: { cookie: browserCookie(db, did) } })
+  const issue = await testDevice(db, origin, did, kid)
+  await issue()
+  const pairing = await app.request('/pair', { headers: { cookie: await browserCookie(db, did) } })
   assert.match(await pairing.text(), /id="qr-screen"/)
 })
 
@@ -208,9 +206,9 @@ test('desktop sign-out invalidates Hawk credentials even without the device inde
   const { db, app, signed } = fixture()
   const id = random()
   const grant = keys.session(hash(id))
-  const link = createLink(db, did, origin, kid, hash('proof'))
-  db.set(grant, { did, binding: hash(link.secret) })
-  const request = signed(issueForDevice({ db, origin }, link, grant))
+  const link = await createLink(db, did, origin, kid, hash('proof'))
+  await db.set(grant, { did, binding: hash(link.secret) })
+  const request = signed(await issueForDevice({ db, origin }, link, grant))
   await request('/info/collections').run()
   const response = await app.request('/v1/session/destroy', {
     method: 'POST',
@@ -222,8 +220,9 @@ test('desktop sign-out invalidates Hawk credentials even without the device inde
 })
 
 test('desktop PKCE, token exchange and session-bound storage credential revocation', async () => {
-  const { signed, app, db } = fixture()
-  const cookie = browserCookie(db, did)
+  const { signed, app, db, records } = fixture()
+  records.clear()
+  const cookie = await browserCookie(db, did)
   const post = async (path: string, data: object, authorization = '') =>
     responseBody(
       await app.request(path, {
@@ -249,7 +248,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const login = await finish()
   assert.equal((await post('/session-key', {})).wrappingKey, login.wrappingKey)
   assert.match(login.wrappingKey, /^[\w-]{43}$/)
-  const other = browserCookie(db, did, random())
+  const other = await browserCookie(db, did, random())
   const sessionKey = (cookie: string, from = origin) =>
     app.request('/session-key', {
       method: 'POST',
@@ -261,11 +260,11 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const expires = () =>
     Number(db.db.prepare('SELECT expires FROM kv WHERE k=?').get(unlock)?.expires)
   assert.ok(expires() > now() + 890 && expires() <= now() + 900)
-  db.set(unlock, db.get(unlock), 60)
+  await db.set(unlock, await db.get(unlock), 60)
   const cached = await post('/pair/start', { kid, proof: hash('proof'), cached: true })
   assert.equal(cached.wrappingKey, login.wrappingKey)
   assert.ok(expires() <= now() + 60)
-  db.set(unlock, db.get(unlock), 0)
+  await db.set(unlock, await db.get(unlock), 0)
   assert.equal((await sessionKey(cookie)).status, 403)
   assert.match(
     await (await app.request('/settings', { headers: { cookie } })).text(),
@@ -295,12 +294,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   assert.equal(access.keys_jwe, 'encrypted')
   const credentials = sessionKeys(login.sessionToken)
   const ts = now()
-  const nonce = random()
-  const signature = mac(
-    credentials.key,
-    `hawk.1.header\n${ts}\n${nonce}\nGET\n/v1/session/status\nstorage.example.org\n443\n\n\n`,
-  )
-  const hawk = `Hawk id="${credentials.id}", ts="${ts}", nonce="${nonce}", mac="${signature}"`
+  const hawk = hawkAuthorization(credentials, 'GET', '/v1/session/status', { ts })
   await assert.rejects(get('/v1/session/status', hawk), { status: 401 })
   await assert.rejects(exchange(verifier), { status: 401 })
   const bearer = 'Bearer ' + access.access_token
@@ -316,9 +310,9 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const dashboard = async () => (await app.request('/settings', { headers: { cookie } })).text()
   assert.match(await dashboard(), /You’re in orbit!/)
   assert.doesNotMatch(await dashboard(), /You’re in orbit!/)
-  await assert.rejects(activity(browserCookie(db, did, random())), { status: 403 })
+  await assert.rejects(activity(await browserCookie(db, did, random())), { status: 403 })
   await assert.rejects(read.run(), { status: 401 })
-  assert.throws(() => credential(db, 'https://other.example.org', String(token.uid), token.id), {
+  await assert.rejects(credential(db, 'https://other.example.org', String(token.uid), token.id), {
     status: 401,
   })
   await post('/v1/session/destroy', {}, 'Bearer fxs_' + credentials.id)
@@ -327,7 +321,8 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
 })
 test('batch stays invisible until commit; failed writes never replace a snapshot', async () => {
   const { signed, db, fail } = fixture()
-  const request = signed(testDevice(db, origin, did, kid)())
+  const issue = await testDevice(db, origin, did, kid)
+  const request = signed(await issue())
   const path = '/storage/tabs'
   const pending = request(path + '?batch=true', 'POST', '[{"id":"a","payload":"opaque"}]')
   const { batch } = (await pending.run()) as any
@@ -349,7 +344,7 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   await assert.rejects(stale.run(), { status: 412 })
   fail()
   await assert.rejects(request(path + '/a', 'DELETE').run(), { status: 503 })
-  const status = db.get(keys.syncStatus(did))
+  const status = await db.get(keys.syncStatus(did))
   assert.equal(status.error, 'unavailable')
   assert.equal(status.collections.tabs.bytes, 6)
   assert.equal(status.collections.tabs.count, 1)
@@ -358,17 +353,19 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
 })
 test('Sync rejects unverified links and missing or changed markers before writing', async () => {
   const { signed, db, records } = fixture()
-  const request = signed(testDevice(db, origin, did, kid)())
+  const issue = await testDevice(db, origin, did, kid)
+  const request = signed(await issue())
   const write = () => request('/storage/tabs/a', 'PUT', '{"payload":"x"}').run()
-  const link = db.get(keys.link(did))
-  db.set(keys.link(did), { ...link, generation: undefined })
+  const link = await db.get(keys.link(did))
+  await db.set(keys.link(did), { ...link, generation: undefined })
   await assert.rejects(write(), { status: 401 })
-  db.set(keys.link(did), link)
+  await db.set(keys.link(did), link)
+  const before = [...records.keys()].filter((k) => k !== 'generation')
   records.delete('generation')
   await assert.rejects(write(), { status: 409 })
   records.set('generation', marker(did, kid, hash('other')))
   await assert.rejects(write(), { status: 409 })
-  assert.deepEqual([...records.keys()], ['generation'])
+  assert.deepEqual([...records.keys()], [...before, 'generation'])
 })
 
 test('policy, generation and head reads overlap, but invalid policy blocks all dependent reads', async () => {
@@ -407,7 +404,7 @@ test('Space reload, large snapshots, competing commits, generation isolation and
   await a.commit()
   await assert.rejects(b.commit(), { status: 503 })
   assert.deepEqual((await open(call, did, kid, digest)).state, a.state)
-  assert.equal((await open(call, did, 'different', digest)).state.modified, 0)
+  await assert.rejects(open(call, did, 'different', digest))
   await assert.rejects(
     personal(async (_, args) => ({ ...args, policy: { $type: 'members' } }), did),
     { status: 403 },

@@ -23,17 +23,28 @@ function warmDashboard() {
   render(content, 'dashboard')
 }
 
-export async function createService() {
+export async function createService({ maintenance = true } = {}) {
   process.umask(0o077)
   if (!process.env.ORIGIN) throw new Error('Set ORIGIN to the public HTTPS origin of AT Fire Sync.')
   const origin = https(process.env.ORIGIN)
-  const path = process.env.DB || 'unified.sqlite'
+  const { DATABASE_URL } = process.env
+  if (DATABASE_URL !== undefined && !/^postgres(?:ql)?:\/\//.test(DATABASE_URL))
+    throw new Error('DATABASE_URL must be a PostgreSQL connection URL.')
+  const path = DATABASE_URL ?? (process.env.DB || 'unified.sqlite')
   const db = new Store(path)
-  const oauth = await oauthClient(db, origin, scope)
+  let oauth
+  try {
+    await db.init()
+    oauth = await oauthClient(db, origin, scope)
+  } catch (error) {
+    await db.close()
+    throw error
+  }
   warmDashboard()
-  setInterval(() => maintain(db, path), 60000).unref()
+  if (maintenance) setInterval(() => maintain(db, path), 60000).unref()
   return {
-    getRemote: remote,
+    getRemote: (client: Parameters<typeof remote>[0], did: string) =>
+      remote(client, did, db.lockSignal()),
     db,
     origin,
     scope,
@@ -43,5 +54,8 @@ export async function createService() {
 export type Service = Awaited<ReturnType<typeof createService>>
 let instance: Promise<Service> | undefined
 export function service() {
-  return (instance ??= createService())
+  return (instance ??= createService().catch((error) => {
+    instance = undefined
+    throw error
+  }))
 }

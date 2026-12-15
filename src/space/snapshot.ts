@@ -24,7 +24,7 @@ function indexed<T extends v.GenericSchema>(pattern: RegExp, value: T) {
   )
 }
 
-const item = v.strictObject({
+export const item = v.strictObject({
   id: recordId,
   payload: v.pipe(
     v.string(),
@@ -58,11 +58,21 @@ const snapshot = snapshotSchema(
 export type Item = v.InferOutput<typeof item>
 export type Snapshot = v.InferOutput<typeof snapshot>
 export type Collection = Snapshot['collections'][string]
-export type SyncStore = {
-  state: Snapshot
-  owner?: string
-  revision?: string
-  commit: () => Promise<void>
+// A selection names a single collection (without the internal ':' prefix).
+// Only explicit IDs load rows. Use stream for ranges, omit selection for a full snapshot.
+export type Selection = {
+  stream?: boolean
+  info?: string
+  collection?: string
+  ids?: string[]
+  time?: number
+  clear?: boolean
+  readOnly?: boolean
+  beforeLoad?: (modified: number, revision: string, globalModified: number) => boolean
+}
+export type Summary = {
+  bytes: number
+  collections: Record<string, { count: number; bytes: number; modified: number }>
 }
 
 function isSnapshot(value: unknown): value is Snapshot {

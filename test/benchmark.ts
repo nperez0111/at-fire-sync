@@ -1,62 +1,70 @@
 // Deterministic opaque records. Measures JSON bodies, not HTTP/TLS overhead.
-import { marker } from './generation.ts'
+import assert from 'node:assert/strict'
 import { hash } from '../src/core/crypto.ts'
-import { open } from '../src/space/publish.ts'
-import type { Call } from '../src/space/remote.ts'
+import type { Snapshot } from '../src/space/snapshot.ts'
+import { counters, space } from './space.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const records = new Map<string, unknown>()
-const generation = marker(did, 'benchmark')
-records.set('generation', generation)
-const latency = Number(process.env.PDS_LATENCY_MS ?? 0)
-let calls = 0,
-  read = 0,
-  written = 0
-const call: Call = async (op, args) => {
-  calls++
-  if (latency) await new Promise((resolve) => setTimeout(resolve, latency))
-  if (op === 'applyWrites') {
-    written += Buffer.byteLength(JSON.stringify(args))
-    for (const { rkey, value } of args.writes as { rkey: string; value?: object }[]) {
-      if (value) records.set(rkey, { value })
-      else records.delete(rkey)
+if (import.meta.main) {
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+  const latency = Number(process.env.PDS_LATENCY_MS ?? 0)
+  const stats = counters()
+  const client = space(did, 'benchmark', stats, latency)
+  const state: Snapshot = { modified: 3400, collections: {} }
+  for (const [name, n] of [
+    ['history', 3400],
+    ['bookmarks', 500],
+  ] as const) {
+    const items = Object.fromEntries(
+      Array.from({ length: n }, (_, i) => {
+        const id = name + i
+        return [':' + id, { id, modified: i + 1, payload: hash(id).repeat(20) }]
+      }),
+    )
+    state.collections[':' + name] = { modified: n, items }
+  }
+  for (const phase of ['initial', 'metadata', 'recent-cold', 'recent-warm', 'edit', 'reopen']) {
+    Object.assign(stats, counters())
+    const start = performance.now()
+    if (phase === 'initial') {
+      // Publish into another namespace so subsequent reads start cold.
+      const writer = space('did:plc:bbbbbbbbbbbbbbbbbbbbbbbb', 'benchmark', stats, latency)
+      const store = await writer.load()
+      Object.assign(store.state, state)
+      await store.commit()
+      client.records.clear()
+      for (const [k, v] of writer.records) client.records.set(k, v)
+    } else if (phase === 'metadata') {
+      const store = await client.load({})
+      assert.equal(store.summary.collections.history.count, 3400)
+      assert.equal(stats.chunks, 0)
+    } else if (phase.startsWith('recent')) {
+      const store = await client.load({
+        collection: 'history',
+        stream: true,
+      })
+      let seen = 0
+      for await (const row of store.scan({ reverse: true, limit: 101 })) {
+        assert.equal(row.modified, 3400 - seen)
+        if (++seen === 101) break
+      }
+      assert.equal(seen, 101)
+      if (phase === 'recent-warm') assert.equal(stats.chunks, 0)
+      else assert.ok(stats.chunks > 0)
+    } else {
+      const store = await client.load({ collection: 'bookmarks', ids: ['bookmarks250'] })
+      const bookmarks = store.state.collections[':bookmarks']
+      const item = bookmarks.items[':bookmarks250']
+      if (phase === 'edit') {
+        const row = { ...item, modified: 3401, payload: hash('edited').repeat(20) }
+        await store.commit(3401, new Map([[row.id, row]]))
+      } else assert.equal(item.payload, hash('edited').repeat(20))
     }
-    return {}
+    console.log({ phase, ...stats, ms: Math.round(performance.now() - start) })
   }
-  const result =
-    op === 'getSpace'
-      ? { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-      : (records.get(String(args.rkey)) ?? null)
-  read += Buffer.byteLength(JSON.stringify(result))
-  return result
-}
-
-for (const phase of ['initial', 'unchanged', 'edit']) {
-  calls = read = written = 0
-  const start = performance.now()
-  const store = await open(call, did, 'benchmark', generation.value.digest)
-  if (phase === 'initial') {
-    store.state.modified = 1
-    for (const [name, n] of [
-      ['history', 3400],
-      ['bookmarks', 500],
-    ] as const) {
-      const items = Object.fromEntries(
-        Array.from({ length: n }, (_, i) => {
-          const id = name + i
-          return [':' + id, { id, modified: 1, payload: hash(id).repeat(20) }]
-        }),
-      )
-      store.state.collections[':' + name] = { modified: 1, items }
-    }
-    await store.commit()
-  }
-  if (phase === 'edit') {
-    const bookmarks = store.state.collections[':bookmarks']
-    const item = bookmarks.items[':bookmarks250']
-    store.state.modified = bookmarks.modified = item.modified = 2
-    item.payload = hash('edited').repeat(20)
-    await store.commit()
-  }
-  console.log({ phase, calls, read, written, ms: Math.round(performance.now() - start) })
+  const { state: saved } = await client.verify()
+  assert.deepEqual(saved.collections[':history'], state.collections[':history'])
+  assert.equal(
+    saved.collections[':bookmarks'].items[':bookmarks250'].payload,
+    hash('edited').repeat(20),
+  )
 }

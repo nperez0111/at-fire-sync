@@ -1,9 +1,33 @@
 # AT Fire Sync
 
-One process serves the website, AT OAuth callback, Firefox account endpoints,
+Each replica serves the website, AT OAuth callback, Firefox account endpoints,
 token server and SyncStorage. Nitro routes are the public interface; Hono JSX
-renders the website. One origin and one SQLite store are shared. Account locks,
-rate limits and outstanding restore checks are process-local.
+renders the website. Use one process with SQLite or several identical processes
+with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
+encryption key and Space type. Admission limits and verified content caches are
+per process; authorization and account serialization must work on every replica.
+
+## Storage decision: keep format 3
+
+Store immutable pages and their indexes together in the owner's AT Space.
+Keep SQL for service state and coordination. Do not add a persistent SQL item
+index, a second layout for small accounts or a record per Firefox item.
+
+The same layout supports [selective reads](load.md) and [recovery on an empty
+installation](portability.md) without rebuilding a local index. A SQL projection
+would need reconciliation after interrupted writes, and individual records
+would still need atomic publication for batches exceeding provider limits.
+Accept the extra traffic for scattered reads, full restores and small edits.
+
+Reconsider only if a 30-day production window shows either:
+
+- Scattered reads and restores account for more than half of PDS bytes and
+  consistently miss the agreed latency objective for those operations.
+- Page amplification causes provider quota failures on more than 1% of
+  ordinary incremental syncs.
+
+These are decision criteria, not observed failures. Tune the implementation
+within format 3 otherwise. [Cutover readiness](cutover.md) is a separate decision.
 
 ## Where changes belong
 
@@ -27,8 +51,10 @@ rate limits and outstanding restore checks are process-local.
   updates are best effort and must never fail a confirmed write.
 - `space/` owns remote transport, personal policy, generation, passkey envelopes,
   snapshot validation, publication and reset inventory. It has no HTTP request,
-  Firefox credential or UI dependencies. `core/store.ts` owns local SQLite
-  queries and encrypted row access.
+  Firefox credential or UI dependencies. `core/store.ts` provides encrypted
+  row access, transactions and locks for both databases. Kysely builds typed
+  queries against one `kv` schema. `core/persistence.ts` owns SQLite statement
+  binding and file serialization, PostgreSQL pools and session advisory locks.
 
 ## Trust boundaries
 
@@ -48,15 +74,31 @@ must never log credentials, recovery material, or Sync payloads.
 
 Local keys are part of the backup format: the vault authenticates the exact key
 as associated data. Device indexes support discovery, not authorization. Reset
-must also invalidate unindexed grants. Keep synchronous SQLite transactions
-separate from remote work.
+must also invalidate unindexed grants. Await all database operations and keep
+transactions separate from remote work. A session lock can span a Space request;
+a transaction should only cover local state transitions.
 
 The personal Space is authoritative for the generation and snapshot. Only
 connection may initialize an empty generation. A missing head with a first
-revision guard is corruption. Stage immutable chunks before publishing the head
-and revision guard atomically; reconcile uncertain writes before cleanup.
+revision guard is corruption. The public lexicon accepts positive format numbers
+so publishing a new version does not invalidate records in existing Spaces.
+The application only reads format 3; it never treats a different version as
+an empty Space. Small indexes fit inside the head. As a collection grows,
+its indexes split into immutable nodes. Exact record IDs point to logical
+`(modified, id)` positions, so moving a page does not invalidate the IDs of
+its neighbors. A separate expiration index keeps live totals accurate without
+reading each record. The per-record size limit applies to a single node or
+page, not the combined profile.
 
-Take the link lock before the Sync lock when both are needed. Reset verifies
+Stage changed chunks before atomically consuming the previous head's random
+guard and publishing its replacement with a new guard. Readers check policy,
+generation and the head on every request. Cached immutable chunks only
+accelerate a read once those checks pass. An uncertain publication must be
+reconciled before retiring any prior content.
+
+Sync, link changes, reset and device revocation share one lock per DID. Take
+that lock before starting a short account transaction. On PostgreSQL the
+transaction releases its own advisory lock at commit or rollback. Reset verifies
 fresh consent and the inventory revision, persists the local fence and revokes
 credentials before deletion, deletes the generation last, and clears the fence
 only after verifying the collection is empty. See [operations](operations.md)

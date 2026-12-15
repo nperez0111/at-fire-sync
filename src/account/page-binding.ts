@@ -10,10 +10,10 @@ export function pageBinding({ origin, did, browser }: Pick<Context, 'origin' | '
   return hash(JSON.stringify(['account page', origin, did, browser]))
 }
 
-export function checkPage(context: Context) {
+export async function checkPage(context: Context) {
   const { db, did, browser, req, origin } = context
   check(did && browser && req.headers.origin === origin, 403)
   check(req.headers['x-account-binding'] === pageBinding(context), 403)
-  check(db.get(keys.browser(browser)) === did, 403)
+  check((await db.get(keys.browser(browser))) === did, 403)
   return { did, browser }
 }

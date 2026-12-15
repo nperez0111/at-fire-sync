@@ -8,10 +8,10 @@ import { verification } from '../../ui/verification.tsx'
 import { pageBinding } from '../../account/page-binding.ts'
 
 export default handler(
-  (ctx) => {
+  async (ctx) => {
     const { db, did, origin } = ctx
     if (!did) return renderPage(ctx, '/settings/recovery', accountIntro('/settings/recovery'))
-    const link = did && db.get(keys.link(did))
+    const link = await db.get(keys.link(did))
     check(link?.origin === origin && link.did === did, 403)
     return renderPage(
       ctx,

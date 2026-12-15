@@ -18,7 +18,7 @@ test.each([iosClient, androidClient])(
       did = 'did:plc:test'
     const kid = '1700000000000-abcdefghijklmnopqrstuv',
       proof = hash('test')
-    const cookie = browserCookie(db, did, browser)
+    const cookie = await browserCookie(db, did, browser)
     let generation = marker(did, kid, hash('other'))
     const app = testApp(db, origin, {
       getRemote: async () => async (op, args) =>
@@ -26,7 +26,7 @@ test.each([iosClient, androidClient])(
           ? { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
           : generation,
     })
-    const link = createLink(db, did, origin, kid, proof)
+    const link = await createLink(db, did, origin, kid, proof)
     const call = async (path: string, data: object, desktop = false): Promise<any> =>
       result(
         await app.request(path, {
@@ -52,14 +52,14 @@ test.each([iosClient, androidClient])(
     })
     await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
     generation = marker(did, kid, proof)
-    db.set(keys.link(did), { ...link, generation: undefined })
+    await db.set(keys.link(did), { ...link, generation: undefined })
     await expect(call('/pair/start', { kid, proof }, true)).rejects.toMatchObject({ status: 409 })
-    db.set(keys.link(did), link)
+    await db.set(keys.link(did), link)
     const { id, key, remaining } = await call('/pair/start', { kid, proof }, true)
     expect(remaining).toBe(120)
-    const channel = db.get(keys.qr(id))
+    const channel = await db.get(keys.qr(id))
     expect(await call('/pair/status', { id }, true)).not.toHaveProperty('key')
-    db.set(keys.qr(id), { ...channel, expires: channel.expires - 100 }, 20)
+    await db.set(keys.qr(id), { ...channel, expires: channel.expires - 100 }, 20)
     const renewed = await call('/pair/status', { id }, true)
     expect(renewed.remaining).toBe(120)
     expect(renewed.key).not.toBe(key)
@@ -102,10 +102,10 @@ test.each([iosClient, androidClient])(
       keys_jwe: 'encrypted',
       session_token: sessionToken,
     })
-    db.set(keys.activity(keys.mobileRefresh('another-device')), 100)
+    await db.set(keys.activity(keys.mobileRefresh('another-device')), 100)
     expect(await progress()).toEqual({ synced: false })
-    db.set(keys.activity(keys.mobileRefresh(hash(tokens.refresh_token))), 101)
+    await db.set(keys.activity(keys.mobileRefresh(hash(tokens.refresh_token))), 101)
     expect(await progress()).toEqual({ synced: true })
-    db.db.close()
+    await db.close()
   },
 )

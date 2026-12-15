@@ -1,8 +1,9 @@
 import * as v from 'valibot'
 import { check, parse } from '../core/validation.ts'
-import { type Context } from '../http/context.ts'
-import { output, size } from './records.ts'
-import type { Collection, Item, Snapshot } from '../space/snapshot.ts'
+import type { Context, RequestContext } from '../http/context.ts'
+import { Spool } from './spool.ts'
+import { output } from './records.ts'
+import type { Collection, Item, Summary } from '../space/snapshot.ts'
 
 const time = v.pipe(
   v.number(),
@@ -20,67 +21,84 @@ const filters = v.object({
   sort: v.picklist(['index', 'oldest', 'newest']),
 })
 
-export function preconditions({ res, req }: Context, ts: number) {
+export function preconditions({ req }: Context) {
   const since = parse(condition, req.headers['x-if-modified-since'])
   const until = parse(condition, req.headers['x-if-unmodified-since'])
   check(since === undefined || until === undefined)
-  if (since !== undefined && ts <= since) {
-    res.statusCode = 304
-    return false
+  return (ts: number) => {
+    if (since !== undefined && ts <= since) return 304
+    if (until !== undefined && ts > until) return 412
+    return 200
   }
-  if (until !== undefined) check(ts <= until, 412)
-  return true
 }
 
-export function collectionInfo(state: Snapshot, info: string, visible: (item: Item) => boolean) {
-  const values = Object.entries(state.collections).map(([key, v]) => {
-    const live = Object.values(v.items).filter(visible)
-    const value =
+export function collectionInfo({ bytes, collections }: Summary, info: string) {
+  if (info === 'quota') return [bytes / 1024, null]
+  return Object.fromEntries(
+    Object.entries(collections).map(([key, col]) => [
+      key,
       info === 'collections'
-        ? v.modified
+        ? col.modified
         : info === 'collection_counts'
-          ? live.length
-          : size(live) / 1024
-    return [key.slice(1), value] as const
-  })
-  return info === 'quota'
-    ? [values.reduce((sum, [, n]) => sum + n, 0), null]
-    : Object.fromEntries(values)
+          ? col.count
+          : col.bytes / 1024,
+    ]),
+  )
 }
 
-export function listRecords(
-  { req, res, url }: Context,
-  col: Collection,
-  ids: string[] | undefined,
-  visible: (item: Item) => boolean,
-) {
-  const q = url.searchParams
-  const {
-    min,
-    max = Infinity,
-    offset,
-    limit,
-    sort,
-  } = parse(filters, {
+export function listQuery(q: URLSearchParams) {
+  const parsed = v.safeParse(filters, {
     min: Number(q.get('newer') ?? -1),
     max: q.has('older') ? Number(q.get('older')) : undefined,
     offset: Number(q.get('offset') ?? 0),
     limit: Number(q.get('limit') ?? Number.MAX_SAFE_INTEGER),
     sort: q.get('sort') || 'newest',
   })
-  const list = Object.values(col.items).filter(
-    (i) => visible(i) && i.modified > min && i.modified < max && (!ids || ids.includes(i.id)),
-  )
-  const score = (i: Item) => (sort === 'index' ? (i.sortindex ?? -Infinity) : i.modified)
-  list.sort(
-    (a, b) => (score(a) - score(b) || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
-  )
-  const result = list.slice(offset, offset + limit).map((i) => (q.has('full') ? output(i) : i.id))
-  res.setHeader('X-Weave-Records', result.length)
-  if (offset + limit < list.length) res.setHeader('X-Weave-Next-Offset', offset + limit)
-  if (req.headers.accept === 'application/newlines') {
-    res.setHeader('content-type', 'application/newlines')
-    return res.end(result.map((x) => JSON.stringify(x) + '\n').join(''))
+  return parsed.success ? parsed.output : undefined
+}
+
+export async function listRecords(
+  { req, res, url }: Pick<RequestContext, 'req' | 'res' | 'url'>,
+  col: Collection,
+  { min, max = Infinity, offset, limit, sort }: NonNullable<ReturnType<typeof listQuery>>,
+  scan?: AsyncIterable<Item>,
+  skipped = 0,
+) {
+  const full = url.searchParams.has('full')
+  const lines = req.headers.accept === 'application/newlines'
+  const head = req.method === 'HEAD'
+  const indexed = !head && sort === 'index'
+  // Only an explicit ID list needs to be put into timestamp order locally.
+  const source =
+    scan ??
+    Object.values(col.items)
+      .filter((i) => i.modified > min && i.modified < max)
+      .sort(
+        (a, b) =>
+          (a.modified - b.modified || (a.id < b.id ? -1 : 1)) * (sort === 'oldest' ? 1 : -1),
+      )
+  const spool = head ? undefined : new Spool()
+  let seen = skipped
+  try {
+    for await (const item of source) {
+      check(!res.signal?.aborted, 503)
+      seen++
+      if (!indexed && seen <= offset) continue
+      // One extra live row proves the next offset exists.
+      if (!indexed && seen - offset > limit) break
+      if (!spool) continue
+      const body = JSON.stringify(full ? output(item) : item.id)
+      if (indexed) spool.add(body, item.sortindex ?? -1000000000, item.id)
+      else spool.add(body)
+    }
+    check(!res.signal?.aborted, 503)
+    const count = Math.min(limit, Math.max(0, seen - offset))
+    res.setHeader('X-Weave-Records', count)
+    if (seen - offset > limit) res.setHeader('X-Weave-Next-Offset', offset + limit)
+    if (lines) res.setHeader('content-type', 'application/newlines')
+    res.end(spool?.body(indexed ? offset : 0, count, lines, res.signal))
+  } catch (error) {
+    spool?.close()
+    throw error
   }
-  return result
 }

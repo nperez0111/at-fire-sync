@@ -1,8 +1,4 @@
 import { handler } from '../../../http/handler.ts'
-import { requireDevice } from '../../../firefox/auth.ts'
 import { updateDevice } from '../../../firefox/devices.ts'
 
-export default handler((ctx) => {
-  const { did, id, grant } = requireDevice(ctx)
-  return updateDevice(ctx, did, id, !!grant)
-})
+export default handler(updateDevice)

@@ -14,13 +14,13 @@ test('verify saved backup offline against the linked account without revealing t
   // @ts-expect-error Browser entrypoint is plain JS.
   const { derive } = await import('../src/client/keys.js')
   const { kid, proof } = await derive(['', prefix.slice(0, -1), secret])
-  const link = createLink(db, did, origin, kid, proof)
+  const link = await createLink(db, did, origin, kid, proof)
   const path = '/settings/recovery'
   const intro = await (await app.request(path)).text()
   expect(intro).toContain('Sign in to manage your account')
   expect(intro).not.toMatch(/data-checksum|data-account-binding|verify\.js/)
   const page = await (
-    await app.request(path, { headers: { cookie: browserCookie(db, did) } })
+    await app.request(path, { headers: { cookie: await browserCookie(db, did) } })
   ).text()
   for (const token of [proof, hash(proof), secret, link.secret]) expect(page).not.toContain(token)
   const listeners: Record<string, () => Promise<void>> = {}
@@ -60,6 +60,6 @@ test('verify saved backup offline against the linked account without revealing t
     expect(request).not.toHaveBeenCalled()
   } finally {
     vi.unstubAllGlobals()
-    db.db.close()
+    await db.close()
   }
 })

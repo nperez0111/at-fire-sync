@@ -11,15 +11,21 @@ export const grantKey = (id: string, mobile: boolean) =>
   mobile ? keys.mobileRefresh(id) : keys.session(id)
 export const deviceId = (id: string) => hash(id).slice(0, 32)
 
-export function issueAccess(db: Store, id: string, scope: string, mobile: boolean, ttl = 3600) {
+export async function issueAccess(
+  db: Store,
+  id: string,
+  scope: string,
+  mobile: boolean,
+  ttl = 3600,
+) {
   const expires_in = Math.min(ttl, 3600)
   const access_token = random()
   const key = mobile ? keys.mobileAccess : keys.access
-  db.set(key(hash(access_token)), { id, scope: scope.split(' ') }, expires_in)
+  await db.set(key(hash(access_token)), { id, scope: scope.split(' ') }, expires_in)
   return { access_token, token_type: 'bearer', expires_in, scope }
 }
 
-export function linked(db: Store, grant?: Binding): Link | undefined {
-  const link = grant && db.get(keys.link(grant.did))
+export async function linked(db: Store, grant?: Binding): Promise<Link | undefined> {
+  const link = grant && (await db.get(keys.link(grant.did)))
   return link && grant && hash(link.secret) === grant.binding ? link : undefined
 }

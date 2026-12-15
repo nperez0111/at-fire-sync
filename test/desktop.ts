@@ -20,10 +20,17 @@ const { app, db, cookie, records, oauth } = await installation(
   origin,
   readFileSync(file, 'utf8'),
   (data) => writeFileSync(file, data),
+  // OAuth metadata requires a DNS name; only the browser uses the loopback IP.
+  `https://sync-${host.at(-1)}.example.org`,
 )
-async function encryptedCollections(link: Link) {
+const { keys } = await (await app.request('/jwks.json')).json()
+const [{ x, y }] = keys
+if (!x || !y) throw new Error('Missing public signing key')
+const signingFingerprint = hash(JSON.stringify([x, y]))
+async function encryptedCollections(link: Link, bookmark: string | null) {
   if (!records.has('generation')) return false
   const { state } = await open(await remote(oauth, did), did, link.kid, link.generation)
+  if (bookmark && !state.collections[':bookmarks']?.items[':' + bookmark]) return false
   const data = JSON.stringify(state)
   for (const marker of [
     'AT Firefox integration bookmark',
@@ -32,6 +39,7 @@ async function encryptedCollections(link: Link) {
     'at-fire-sync-login',
     'at-fire-sync-password',
     'at-fire-sync-tab',
+    'at-fire-sync-after-recovery',
   ]) {
     if (data.includes(marker)) throw new Error(`Plaintext in Space: ${marker}`)
   }
@@ -48,11 +56,11 @@ async function encryptedCollections(link: Link) {
 }
 if (host === '127.0.0.1') {
   const phone = hash('test-grant').slice(0, 32)
-  db.set('display:' + did, '@' + 'alice'.repeat(10) + '.example.org')
-  db.set('devices:' + did, {
+  await db.set('display:' + did, '@' + 'alice'.repeat(10) + '.example.org')
+  await db.set('devices:' + did, {
     [phone]: { name: 'iPhone'.repeat(10), type: 'mobile', lastAccessTime: Date.now() },
   })
-  db.set('mobile-refresh:test-grant', { did })
+  await db.set('mobile-refresh:test-grant', { did })
 }
 {
   let expiredRename = true
@@ -62,9 +70,11 @@ if (host === '127.0.0.1') {
     const route = req.method + ' ' + url.pathname
     if (route === 'GET /at-fire-sync-tab') return html(res, '<title>at-fire-sync-tab</title>')
     if (route === 'GET /test-encryption') {
-      const link: Link = db.get('link:' + did)
+      const link: Link = await db.get('link:' + did)
       res.setHeader('content-type', 'application/json')
-      return res.end(JSON.stringify(await encryptedCollections(link)))
+      return res.end(
+        JSON.stringify(await encryptedCollections(link, url.searchParams.get('bookmark'))),
+      )
     }
     if (route === 'GET /narrow') {
       res.setHeader('content-type', 'text/html')
@@ -167,5 +177,5 @@ if (host === '127.0.0.1') {
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))
     if (res.statusCode >= 400) console.error(route, res.statusCode)
-  }).listen(port, host, () => console.log('ready'))
+  }).listen(port, host, () => console.log('ready', signingFingerprint))
 }

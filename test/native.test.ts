@@ -86,13 +86,13 @@ for (const client_id of [iosClient, androidClient])
         scope: `profile ${sync}`,
       })
       const db = new Store(':memory:')
-      db.set(keys.mobileBrowser(hash(browser)), nativeRequest(params))
+      await db.set(keys.mobileBrowser(hash(browser)), nativeRequest(params))
       params.set('redirect_uri', 'https://other.invalid/')
       expect(() => nativeRequest(params)).toThrow()
       const origin = 'https://accounts.example',
         did = 'did:plc:test'
       let created = false
-      const cookie = browserCookie(db, did, browser)
+      const cookie = await browserCookie(db, did, browser)
       const app = testApp(db, origin, {
         getRemote: async () => async (op, data) => {
           if (op === 'createSpace') {
@@ -100,7 +100,8 @@ for (const client_id of [iosClient, androidClient])
             return {}
           }
           if (op === 'applyWrites') {
-            expect(data.writes).toMatchObject([{ rkey: 'generation' }])
+            expect(data.writes).toHaveLength(4)
+            expect(data.writes).toContainEqual(expect.objectContaining({ rkey: 'generation' }))
             return {}
           }
           expect(op).toBe('getSpace')
@@ -159,7 +160,7 @@ for (const client_id of [iosClient, androidClient])
         fields['#key-saved'].checked = true
         await fields['#key-form'].onsubmit({ preventDefault() {} })
         expect(created).toBe(true)
-        expect(db.get(keys.link(did)).origin).toBe(origin)
+        expect((await db.get(keys.link(did))).origin).toBe(origin)
         expect(commands).toEqual([
           'fxaccounts:can_link_account',
           'fxaccounts:login',
@@ -191,7 +192,7 @@ for (const client_id of [iosClient, androidClient])
         expect(JSON.parse(new TextDecoder().decode(plaintext))[sync].k).toBe(key)
       } finally {
         vi.unstubAllGlobals()
-        db.db.close()
+        await db.close()
       }
     },
   )

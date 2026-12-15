@@ -9,6 +9,15 @@ import { pageBinding } from '../src/account/page-binding.ts'
 import { type Store } from '../src/core/store.ts'
 import { createLink } from '../src/firefox/link.ts'
 import { issueForDevice } from '../src/firefox/tokens.ts'
+import { grantStore, withGrant } from '../src/oauth/client.ts'
+
+export function rejectGrant(db: Store, did: string) {
+  const grants = grantStore(db)
+  return withGrant(did, async () => {
+    await grants.get(did)
+    await grants.del(did)
+  })
+}
 
 // Mount the same file handlers in an isolated H3 instance for each in-memory database.
 const files = readdirSync(new URL('../src/routes/', import.meta.url), {
@@ -19,11 +28,11 @@ const routes = await Promise.all(
   files
     .filter((file) => file.endsWith('.ts'))
     .map(async (file) => {
-      const [, name, method] = file.match(/^(.*)\.(get|put|post|delete)\.ts$/)!
+      const [, name, method] = file.match(/^(.*)\.(get|put|post|delete|patch)\.ts$/)!
       const path = ('/' + name).replace(/\/index$/, '') || '/'
       const { default: handler } = await import('../src/routes/' + file)
       return {
-        method: method as 'get' | 'put' | 'post' | 'delete',
+        method: method as 'get' | 'put' | 'post' | 'delete' | 'patch',
         path: path.replace(/\[(\w+)\]/g, ':$1'),
         handler,
       }
@@ -55,8 +64,8 @@ export function testApp(
   }
 }
 
-export function browserCookie(db: Store, did: string, session = 'fixture') {
-  db.set('browser:' + hash(session), did)
+export async function browserCookie(db: Store, did: string, session = 'fixture') {
+  await db.set('browser:' + hash(session), did)
   return `__Host-session=${session}`
 }
 
@@ -65,10 +74,10 @@ export function pageHeaders(origin: string, did: string, cookie: string) {
   return { origin, cookie, 'x-account-binding': pageBinding({ origin, did, browser }) }
 }
 
-export function testDevice(db: Store, origin: string, did: string, kid: string) {
-  const link = createLink(db, did, origin, kid, hash('proof'))
+export async function testDevice(db: Store, origin: string, did: string, kid: string) {
+  const link = await createLink(db, did, origin, kid, hash('proof'))
   const grant = 'session:' + hash(random())
-  db.set(grant, { did, binding: hash(link.secret) })
+  await db.set(grant, { did, binding: hash(link.secret) })
   return () => issueForDevice({ db, origin }, link, grant)
 }
 

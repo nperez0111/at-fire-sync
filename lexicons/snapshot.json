@@ -5,11 +5,15 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "A format 2 head (version, unique commit prefix, JSON collection manifest and SHA-256 digest), generation marker (version and digest), create-only revision guard (version), immutable base64 chunk (content) or passkey backup (version and entries). Format 2 references are base64url SHA-256 of content, a hyphen and a private upload suffix.",
+      "description": "A format 3 head (version, unique commit prefix, base64 raw-DEFLATE JSON collections tree root and SHA-256 digest of the manifest string), generation marker (version and digest), create-only revision guard (version), immutable base64 data or index chunk (content) or passkey backup (version and entries). Chunk references are base64url SHA-256 of the decoded bytes, a hyphen and a private 22-character base64url upload suffix.",
       "record": {
         "type": "object",
         "properties": {
-          "format": { "type": "integer", "const": 2 },
+          "format": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Head encoding version. Readers must reject versions they do not implement."
+          },
           "manifest": { "type": "string", "maxLength": 64000 },
           "version": { "type": "integer", "minimum": 1 },
           "prefix": { "type": "string", "maxLength": 64 },

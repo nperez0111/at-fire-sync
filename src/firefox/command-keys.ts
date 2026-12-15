@@ -1,7 +1,7 @@
 import { keys } from '../core/keys.ts'
 import type { Store } from '../core/store.ts'
 
-export function removeCommands(db: Store, did: string, id: string) {
+export async function removeCommands(db: Store, did: string, id: string) {
   const key = keys.commands(did, id)
-  db.deleteRange(key, key + ':')
+  await db.deleteRange(key, key + ':')
 }

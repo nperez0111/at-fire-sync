@@ -1,7 +1,8 @@
+import { accountTransaction } from '../account/transaction.ts'
 import { Failure } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
-import { lookupHandle } from '../account/handle.ts'
+import { startLookup } from '../account/handle.ts'
 import type { Service } from '../app/service.ts'
 import { ProviderFailure } from '../space/remote.ts'
 import { scope, ref, collection, isPersonal } from '../space/personal.ts'
@@ -59,20 +60,22 @@ export async function preflight(
   const { did } = session
   try {
     await requireSpaceGrant(session)
-    const linked = db.get(keys.link(did))
-    if (flow !== 'pair' || linked) void lookupHandle({ db, oauth }, did).catch(() => {})
+    const linked = await db.get(keys.link(did))
+    if (flow !== 'pair' || linked) await startLookup({ db, oauth }, did)
     const list = flow !== 'pair' && !linked
     const existing = await inspectSpace(service, did, list)
-    if (
-      list &&
-      started > (db.get(keys.deletedAt(hash(did))) ?? -1) &&
-      started > (db.get(keys.resetAt(did)) ?? -1)
-    ) {
-      const key = keys.existing(did)
-      if (existing) db.set(key, true, 600)
-      // One redirect only. Never overwrite a concurrent /finish mismatch.
-      else if (db.get(key) !== true) db.set(key, 'empty', 10)
-    }
+    if (list)
+      await accountTransaction(db, did, async () => {
+        if (
+          started > ((await db.get(keys.deletedAt(hash(did)))) ?? -1) &&
+          started > ((await db.get(keys.resetAt(did))) ?? -1)
+        ) {
+          const key = keys.existing(did)
+          if (existing) await db.set(key, true, 600)
+          // One redirect only. Never overwrite a concurrent /finish mismatch.
+          else if ((await db.get(key)) !== true) await db.set(key, 'empty', 10)
+        }
+      })
   } catch (error) {
     const denied =
       error instanceof ProviderFailure

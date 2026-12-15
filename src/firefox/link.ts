@@ -11,15 +11,27 @@ function verifier(kid: string, proof: string) {
   return hash(proof)
 }
 
-export function checkLink(db: Store, did: string, origin: string, kid: string, proof: string) {
+export async function checkLink(
+  db: Store,
+  did: string,
+  origin: string,
+  kid: string,
+  proof: string,
+) {
   const expected = verifier(kid, proof)
-  const old: Link | undefined = db.get(keys.link(did))
+  const old: Link | undefined = await db.get(keys.link(did))
   check(!old || old.origin === origin, 409)
   if (old && (old.proof !== expected || old.kid !== kid)) throw new RecoveryKeyMismatch()
   return old
 }
 
-export function createLink(db: Store, did: string, origin: string, kid: string, proof: string) {
+export async function createLink(
+  db: Store,
+  did: string,
+  origin: string,
+  kid: string,
+  proof: string,
+) {
   const link = {
     did,
     origin: https(origin),
@@ -28,8 +40,8 @@ export function createLink(db: Store, did: string, origin: string, kid: string, 
     proof: verifier(kid, proof),
     generation: generationDigest(did, kid, proof),
   }
-  db.set(keys.link(did), link)
+  await db.set(keys.link(did), link)
   return link
 }
 
-export type Link = ReturnType<typeof createLink>
+export type Link = Awaited<ReturnType<typeof createLink>>

@@ -39,13 +39,27 @@ and SQLite events. Counting only requests avoids counting a Space failure twice.
 ### `at-fire-sync-space-latency` — at least 3 rows
 
 ```sql
-SELECT _timestamp, operation, duration_ms FROM "at_fire_sync"
+SELECT _timestamp, operation, workload, chunk_gets, duration_ms FROM "at_fire_sync"
 WHERE service_name = 'at-fire-sync' AND event = 'space'
   AND duration_ms >= 5000
 ```
 
 Compare reads and writes. Inspect `queue_ms`, `restore_ms`, `snapshot_ms`
 and `publish_ms` to locate the delay. A single slow cold start won't trigger.
+
+Compare `read_bytes`, `written_bytes` and `chunk_gets` within each workload:
+`metadata`, `point`, `scattered` (multiple IDs), `range` (bounded or paged),
+`restore` (unbounded listing), `mutation`, `batch` and `clear`. These describe
+request shape, not whether a client finished downloading. `provider_failure`
+distinguishes quota, rate, authorization and availability failures.
+`cleanup_calls` counts separate post-publication delete requests; investigate
+repeated `cleanup_incomplete` with the [maintenance command](operations.md#inspect-and-reclaim-a-format-3-space).
+
+On each replica, compare high `queue_ms` with minute-level `postgres` events.
+`lock_peak` counts simultaneous checked-out lock sessions, `lock_pool_max_ms`
+measures the longest checkout including connection setup, and
+`lock_pool_failures` counts failed checkouts. Low checkout time with high
+queue time suggests account contention rather than pool exhaustion.
 
 ### `at-fire-sync-sqlite` — at least 1 row
 

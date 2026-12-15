@@ -183,7 +183,11 @@ export function accountIntro(path: '/reset' | '/settings/delete' | '/settings/re
   )
 }
 
-export function login(target?: '/pair' | '/settings' | '/settings/clients', mobile?: string) {
+export function login(
+  target?: '/pair' | '/settings' | '/settings/clients',
+  mobile?: string,
+  retry?: { handle: string; unresolved: boolean },
+) {
   const qr = target === '/pair'
   return String(
     <section class="sheet">
@@ -199,10 +203,19 @@ export function login(target?: '/pair' | '/settings' | '/settings/clients', mobi
       <link rel="stylesheet" href="/typeahead.css" />
       <script type="module" src="/typeahead.js"></script>
       <form action="/login" method="post">
+        {retry && (
+          <p role="alert" id="login-error">
+            {retry.unresolved
+              ? 'We couldn’t verify this handle. Check the spelling and include the full domain, like alice.bsky.social. If it looks right, try again later.'
+              : 'We couldn’t reach your sign-in provider. Try again shortly.'}
+          </p>
+        )}
         <label for="handle">Handle or username</label>
         <actor-typeahead host="https://public.api.bsky.app" rows="4">
           <input
             name="handle"
+            value={retry?.handle}
+            aria-describedby={retry && 'login-error'}
             required
             id="handle"
             autocomplete="username"

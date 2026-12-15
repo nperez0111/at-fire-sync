@@ -23,12 +23,11 @@ See the [setup guide](docs/guide.md) for compatibility and limits, or [self-host
 
 ## Next: storage at scale
 
-The server now reuses immutable chunks per collection. With 3,400 history
-records and 500 bookmarks, the synthetic benchmark wrote 4.82 MB initially,
-zero bytes for an unchanged warm sync and 70.9 KB for one bookmark edit.
-These are test Space measurements, not provider latency or quota estimates.
+Format 3 lets metadata checks read the head without downloading records.
+For operators who need multiple replicas, the [cluster setup](docs/cluster.md)
+shares account state in PostgreSQL. SQLite remains the single-process default.
 
-- Measure cold reads and alternating accounts near the 32 MiB profile limit.
+- Measure cold reads and alternating accounts with profiles larger than the server's cache.
   Avoid loading unrelated collections while preserving conditional writes,
   deletion timestamps and atomic batch visibility.
 - Reclaim abandoned uploads without racing other writers. Preserve revision
@@ -45,7 +44,7 @@ These are test Space measurements, not provider latency or quota estimates.
   and replay. Keep manual sign-in available as a fallback.
 - Run the [Mozilla SyncStorage 1.5](https://mozilla-services.github.io/syncstorage-rs/syncstorage/api-1.5.html)
   suite against the built Nitro server as well as the current handler harness.
-  Resolve the five expected failures covering CORS, PATCH, unmatched routes
+  Resolve the four expected failures covering CORS, unmatched routes
   and single-record limits. Three other cases depend on Mozilla credentials
   or reproducing batch-ID collisions.
 - Repeat the live PDS trial on the current deployment. Test provider
