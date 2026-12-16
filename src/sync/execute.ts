@@ -1,7 +1,7 @@
 import { log } from '../core/log.ts'
 import { check, Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
-import { ProviderFailure, type Call } from '../space/remote.ts'
+import { ProviderFailure, remoteFailure, type Call } from '../space/remote.ts'
 import { open } from '../space/publish.ts'
 import type { Selection } from '../space/snapshot.ts'
 import { recordSuccess, recordFailure } from './diagnostics.ts'
@@ -31,6 +31,8 @@ export async function withSpace(
   const { oauth, getRemote, res } = c
   let chunk_gets = 0
   let provider_failure: ProviderFailure['reason'] | undefined
+  let stage: 'restore' | 'snapshot' | 'execute' | 'diagnostics' = 'restore'
+  let failure
   let usage: Space['usage'] | undefined
   const start = Date.now()
   let calls = 0,
@@ -41,6 +43,7 @@ export async function withSpace(
   try {
     const request = await getRemote(oauth, user.did)
     if (c.timings) c.timings.restore = Date.now() - start
+    stage = 'snapshot'
     const measured: Call = async (op, data, missing) => {
       c.db.lockSignal()
       calls++
@@ -75,15 +78,21 @@ export async function withSpace(
     })
     usage = store.usage
     if (c.timings) c.timings.snapshot = performance.now() - opening
+    stage = 'execute'
     const result = await run(store)
     c.db.lockSignal()
     status = res.statusCode
+    stage = 'diagnostics'
     const saving = performance.now()
     await recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
     if (c.timings) c.timings.diagnostics = performance.now() - saving
     c.db.lockSignal()
     return result
   } catch (error) {
+    if (c.timings && stage === 'restore') c.timings.restore = Date.now() - start
+    if (c.timings && stage === 'snapshot')
+      c.timings.snapshot = Date.now() - start - (c.timings.restore ?? 0)
+    failure = { failure_stage: stage, ...remoteFailure(error) }
     if (error instanceof ProviderFailure) provider_failure = error.reason
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
     await recordFailure(c, user.did, status, error)
@@ -96,6 +105,7 @@ export async function withSpace(
       workload: workload(c, selection),
       chunk_gets,
       provider_failure,
+      ...failure,
       cleanup_calls: usage?.cleanup?.calls ?? 0,
       cleanup_incomplete: usage?.cleanup?.incomplete ?? false,
       auth_ms: Math.round(c.timings?.auth ?? 0),
