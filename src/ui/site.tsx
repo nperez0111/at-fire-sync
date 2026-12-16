@@ -65,7 +65,9 @@ function Head({ origin, path, dashboard }: PageProps) {
           <meta name="twitter:image:alt" content={imageAlt} />
         </>
       )}
+      <link rel="manifest" href={asset('manifest.webmanifest')} />
       <link rel="icon" href={asset('mark.svg')} type="image/svg+xml" />
+      <link rel="apple-touch-icon" href={asset('icon-192.png')} />
       <script type="module" src={asset('setup.js')}></script>
     </head>
   )
