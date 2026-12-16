@@ -52,6 +52,14 @@ Compare `read_bytes`, `written_bytes` and `chunk_gets` within each workload:
 `restore` (unbounded listing), `mutation`, `batch` and `clear`. These describe
 request shape, not whether a client finished downloading. `provider_failure`
 distinguishes quota, rate, authorization and availability failures.
+For thrown errors, `failure_stage` separates session restore, snapshot opening,
+execution and diagnostics. Failed restores and opens include elapsed time.
+`remote_op`, `remote_ms` and `remote_failure` identify the failing remote call
+and phase (including cancellation, timeout, body read or JSON decoding).
+`remote_network` groups recognized socket and DNS errors, including those
+wrapped by OAuth. `remote_status` is the upstream HTTP status when received: e.g. `502` with
+`decode` means the gateway response could not be decoded as a JSON object.
+Missing remote fields can indicate a local check rather than a failed RPC.
 `cleanup_calls` counts separate post-publication delete requests; investigate
 repeated `cleanup_incomplete` with the [maintenance command](operations.md#inspect-and-reclaim-a-format-3-space).
 
