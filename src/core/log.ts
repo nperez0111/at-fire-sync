@@ -6,6 +6,22 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 
 // Keep the event vocabulary closed. Never accept free-form URLs, errors or identifiers.
+export type RemoteFailure = {
+  remote_op: 'restore' | 'space' | 'generation' | 'head' | 'chunk' | 'record' | 'writes' | 'other'
+  remote_failure:
+    | 'restore'
+    | 'fetch'
+    | 'body'
+    | 'oversize'
+    | 'decode'
+    | 'http'
+    | 'timeout'
+    | 'cancelled'
+  remote_status?: number
+  remote_network?: 'dns' | 'reset' | 'refused' | 'timeout' | 'unreachable'
+  remote_ms: number
+}
+
 type Event =
   | {
       event: 'dashboard'
@@ -16,8 +32,9 @@ type Event =
       render_ms: number
     }
   | { event: 'request'; area: 'storage' | 'account'; status: number; duration_ms: number }
-  | {
+  | (Partial<RemoteFailure> & {
       event: 'space'
+      failure_stage?: 'restore' | 'snapshot' | 'execute' | 'diagnostics'
       operation: 'read' | 'write'
       workload:
         | 'metadata'
@@ -43,7 +60,7 @@ type Event =
       written_bytes: number
       duration_ms: number
       status: number
-    }
+    })
   | {
       event: 'sqlite'
       operations: number
