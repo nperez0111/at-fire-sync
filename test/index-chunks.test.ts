@@ -3,27 +3,44 @@ import { expect, test } from 'vitest'
 import { Chunks } from '../src/space/chunks.ts'
 import { random } from '../src/core/crypto.ts'
 
-test('one open shares six cold GET slots and coalesces overlapping reads', async () => {
+test('cold reads share six slots and refill a free slot without waiting for the slowest', async () => {
   const writer = new Chunks(async () => null)
-  const refs = Array.from({ length: 30 }, (_, i) => writer.put(Buffer.from(`${i}`)))
-  let active = 0,
-    peak = 0,
-    calls = 0
+  const refs = Array.from({ length: 8 }, (_, i) => writer.put(Buffer.from(`${i}`)))
+  let release!: () => void
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let calls = 0,
+    active = 0,
+    peak = 0
   const reader = new Chunks(async (ref) => {
-    calls++
     peak = Math.max(peak, ++active)
-    await new Promise((resolve) => setImmediate(resolve))
+    if (++calls !== 6) await blocked
     active--
     return { content: writer.added.get(ref) }
   })
-  const groups = await Promise.all(
-    [refs, refs.toReversed()].map((group) => Promise.all(group.map((ref) => reader.get(ref)))),
-  )
-  expect(calls).toBe(refs.length)
+  const pending = Promise.all([...refs, refs[0]].map((ref) => reader.get(ref)))
+  await new Promise((resolve) => setImmediate(resolve))
+  const started = calls
+  release()
+  const rows = await pending
   expect(peak).toBe(6)
-  expect(groups[0]).toEqual(groups[1].reverse())
-  groups[0][0].fill(0)
-  expect(groups[1][0].toString()).toBe('0')
+  expect(started).toBe(7)
+  expect(calls).toBe(refs.length)
+  rows[0].fill(0)
+  expect(rows.at(-1)!.toString()).toBe('0')
+})
+
+test('failed reads release capacity and can be retried', async () => {
+  const writer = new Chunks(async () => null)
+  const refs = Array.from({ length: 8 }, (_, i) => writer.put(Buffer.from(`${i}`)))
+  let missing = true
+  const reader = new Chunks(async (ref) => (missing ? null : { content: writer.added.get(ref) }))
+  await Promise.all(
+    refs.map((ref) => expect(reader.get(ref)).rejects.toMatchObject({ status: 503 })),
+  )
+  missing = false
+  expect((await reader.get(refs[0])).toString()).toBe('0')
 })
 
 test('raw digest, canonical encoding, private suffix and per-node size are enforced', async () => {

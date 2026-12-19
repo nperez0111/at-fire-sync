@@ -40,6 +40,10 @@ async function encryptedCollections(link: Link, bookmark: string | null) {
     'at-fire-sync-password',
     'at-fire-sync-tab',
     'at-fire-sync-after-recovery',
+    'at-fire-sync-manager',
+    'Manager folder',
+    'Created in manager',
+    'Renamed in Firefox',
   ]) {
     if (data.includes(marker)) throw new Error(`Plaintext in Space: ${marker}`)
   }
@@ -64,10 +68,26 @@ if (host === '127.0.0.1') {
 }
 {
   let expiredRename = true
+  let holdReceipt = false
+  let releaseReceipt: (() => void) | undefined
   createServer(tls, async (req, res) => {
     const url = new URL(req.url!, origin)
     if (url.pathname === '/') url.pathname = '/connect'
     const route = req.method + ' ' + url.pathname
+    // Delay the write receipt, whether or not the client cached the affected rows.
+    if (route === 'POST /test-bookmarks/hold') {
+      holdReceipt = true
+      return res.end('armed')
+    }
+    if (route === 'POST /test-bookmarks/status') {
+      return res.end(releaseReceipt ? 'waiting' : 'idle')
+    }
+    if (route === 'POST /test-bookmarks/release') {
+      holdReceipt = false
+      releaseReceipt?.()
+      releaseReceipt = undefined
+      return res.end('released')
+    }
     if (route === 'GET /at-fire-sync-tab') return html(res, '<title>at-fire-sync-tab</title>')
     if (route === 'GET /test-encryption') {
       const link: Link = await db.get('link:' + did)
@@ -110,8 +130,12 @@ if (host === '127.0.0.1') {
       /^\/assets\/[\w-]+\.js$/.test(url.pathname) ||
       [
         '/dashboard.css',
+        '/bookmarks.js',
+        '/records.js',
         '/verify.js',
         '/theme.js',
+        '/appearance.js',
+        '/devices.js',
         '/signin.js',
         '/typeahead.js',
         '/typeahead.css',
@@ -135,7 +159,7 @@ if (host === '127.0.0.1') {
       )
       if (
         host === '127.0.0.1' &&
-        (url.pathname === '/signin.js' || url.pathname === '/verify.js')
+        ['/signin.js', '/verify.js', '/bookmarks.js', '/records.js'].includes(url.pathname)
       ) {
         // Simulate two PRF credentials. Prefer the newest one on the second profile.
         res.write(`
@@ -173,6 +197,12 @@ if (host === '127.0.0.1') {
     if (url.pathname === '/settings/clients') {
       response.headers.delete('x-frame-options')
       response.headers.delete('content-security-policy')
+    }
+    if (holdReceipt && route === 'POST /settings/records/storage/bookmarks') {
+      holdReceipt = false
+      await new Promise<void>((resolve) => {
+        releaseReceipt = resolve
+      })
     }
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(Buffer.from(await response.arrayBuffer()))

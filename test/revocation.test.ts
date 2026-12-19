@@ -91,6 +91,7 @@ for (const path of [
       time: now(),
       summary: { bytes: 0, collections: {} },
       selectedName: undefined,
+      collectionModified: async () => undefined,
       revision: '',
       summaryScope: 'none',
       scan: async function* () {

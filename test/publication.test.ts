@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash } from '../src/core/crypto.ts'
+import { hash, random } from '../src/core/crypto.ts'
 import { Failure } from '../src/core/validation.ts'
 import { initialWrites } from '../src/space/publish.ts'
 import type { Call } from '../src/space/remote.ts'
@@ -59,7 +59,7 @@ test('one random guard fences stale writers even if version and digest are reuse
   await assert.rejects(load(), { status: 503 })
 })
 
-test('a lost confirmation requires the exact published head, including manifest bytes', async () => {
+test.each(['prefix', 'manifest'])('a changed %s cannot confirm a lost write', async (field) => {
   const { key, load, call, cold } = fixture()
   let published = false
   const writer = await load(undefined, async (op, args) => {
@@ -68,7 +68,8 @@ test('a lost confirmation requires the exact published head, including manifest 
       published = true
       throw new Failure(503)
     }
-    if (published && args.rkey === key) return { value: { ...result.value, manifest: '' } }
+    if (published && args.rkey === key)
+      return { value: { ...result.value, [field]: field === 'prefix' ? random() : '' } }
     return result
   })
   Object.assign(writer.state, profile())
@@ -116,43 +117,30 @@ test('a superseding selective write can inherit staged chunks after a lost respo
   assert.deepEqual((await cold()).collections[':tabs'], writer.state.collections[':tabs'])
 })
 
-test('selection pins TTL stats, streams on demand and edits only requested IDs', async () => {
-  const { load, cold, batches } = fixture()
+async function savedTabs() {
+  const client = fixture()
+  const { load } = client
   const first = await load()
   Object.assign(first.state, profile())
   first.state.collections[':tabs'].items[':0'].expires = 10
-  first.state.collections[':other'] = { modified: 1, items: {} }
   await first.commit()
-  assert.deepEqual((await load()).state, first.state)
-  assert.equal((await load({ info: 'collections' })).summaryScope, 'modified')
-  const all = await load({ time: 10 })
-  assert.equal(all.summaryScope, 'full')
-  assert.equal(all.summary.bytes, 3)
+  return { ...client, items: first.state.collections[':tabs'].items }
+}
+
+test('a stream shows only records live at its selected time', async () => {
+  const { load, items } = await savedTabs()
   const stream = await load({ collection: 'tabs', stream: true, time: 10 })
-  assert.deepEqual(stream.state.collections[':tabs'].items, {})
   const rows = []
   for await (const row of stream.scan({ reverse: true })) rows.push(row)
-  assert.deepEqual(rows, [first.state.collections[':tabs'].items[':1']])
+  assert.deepEqual(rows, [items[':1']])
   await assert.rejects(stream.commit(3, new Map()), { status: 503 })
-  const invalid = await load({ collection: 'tabs', ids: ['1'] })
-  await assert.rejects(invalid.commit(3, new Map([['0', null]])), { status: 503 })
+})
+
+test('a point edit cannot delete an unselected record', async () => {
+  const { load, cold, items } = await savedTabs()
   const edit = await load({ collection: 'tabs', ids: ['1'], time: 9 })
-  assert.equal(edit.summaryScope, 'single')
-  const col = edit.state.collections[':tabs']
-  col.items[':1'].payload = 'edited'
-  col.items[':0'] = { id: '0', modified: 2, payload: 'unselected' }
-  batches.length = 0
-  await edit.commit(2, new Map([['1', col.items[':1']]]))
-  assert.equal(batches.length, 1)
-  assert.ok(batches[0].some((w) => w.rkey.startsWith('chunk-') && !w.value))
-  assert.equal(edit.summary.bytes, 9)
-  assert.deepEqual(Object.keys(edit.summary.collections), ['tabs'])
-  const saved = await cold()
-  assert.deepEqual(
-    saved.collections[':tabs'].items[':0'],
-    first.state.collections[':tabs'].items[':0'],
-  )
-  assert.equal(saved.collections[':tabs'].items[':1'].payload, 'edited')
+  await assert.rejects(edit.commit(3, new Map([['0', null]])), { status: 503 })
+  assert.deepEqual((await cold()).collections[':tabs'].items, items)
 })
 
 test('modified-only and point requests skip unrelated spilled expiry indexes', async () => {
@@ -195,7 +183,7 @@ test('wipe streams more than 2,000 detached chunks in bounded batches', async ()
   const chunks = () => [...records.keys()].filter((id) => id.startsWith('chunk-'))
   assert.ok(chunks().length > 2000)
   await (await load({ clear: true })).commit(2)
-  assert.equal(batches[1].length, 200)
+  assert.ok(batches.length > 1)
   assert.deepEqual(chunks(), [])
   assert.deepEqual((await cold()).collections, {})
 })

@@ -9,7 +9,7 @@ import { authorization, currentLogin, type LoginFlow } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
 import { render, renderPage } from '../http/render.ts'
 import { ResetFailure } from '../http/errors.tsx'
-import { login } from '../ui/site.tsx'
+import { ErrorDetails, login } from '../ui/site.tsx'
 import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { nativeRequest } from '../firefox/native.ts'
@@ -24,7 +24,10 @@ export async function startLogin({ db, oauth, scope, body }: RequestContext, eve
   const requested = form.get('return')
   const target =
     !mobile &&
-    (requested === '/settings' || requested === '/settings/clients' || requested === '/pair')
+    (requested === '/settings' ||
+      requested === '/settings/clients' ||
+      requested === '/pair' ||
+      requested === '/bookmarks')
       ? requested
       : undefined
   if (mobile) check(mobile.length <= 8192)
@@ -85,8 +88,8 @@ export async function callback(ctx: RequestContext, event: H3Event) {
   // OAuth flow into a new browser session after that account has been reset.
   const current = () => currentLogin(db, result.session.did, started)
   await current()
-  // Keep device revocation available even when the PDS is offline.
-  if (target !== '/settings' && target !== '/settings/clients') {
+  // Only connection flows need a preflight. Account pages check access on use.
+  if (!target || target === '/pair' || mobile) {
     const flow = mobile ? 'mobile' : target === '/pair' ? 'pair' : 'signin'
     const failure = await preflight(ctx, result.session, flow)
     if (failure) return preflightError(flow, failure === 'denied')
@@ -111,7 +114,8 @@ function preflightError(flow: 'mobile' | 'pair' | 'signin', denied: boolean) {
     flow === 'mobile' ? 'Restart sign-in from Firefox.' : `<a href="/${flow}">Try again</a>`
   return render(
     `<section class="sheet"><h1>Could not access your Firefox Space</h1>
-       <p>${message}</p>${retry} · <a href="/setup">Setup guide</a></section>`,
+       <p>${message}</p>${ErrorDetails({ step: denied ? 'Authorize Space access' : 'Check Space availability', status: denied ? 403 : 503 })}
+       ${retry} · <a href="/setup">Setup guide</a></section>`,
     'standard',
     denied ? 403 : 503,
   )

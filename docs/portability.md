@@ -56,6 +56,10 @@ passkey authenticator.
   process on `127.0.0.2:8443` with an empty database and a new database key.
   The replacement publishes a different OAuth signing key. Only the
   simulated provider's JSON records persist as account data.
+- Between installations, `test/desktop-offline.ts` uses only those records
+  and the saved recovery key to verify and decrypt `crypto/keys` and the
+  Firefox login. It checks the recovered credentials against the synthetic
+  test login before printing them.
 - A third profile signs in under the same DID. It checks that no old
   passkey is offered, tries a wrong key, verifies the Space is unchanged,
   then retries with the saved key. Firefox must restore the bookmark, visit

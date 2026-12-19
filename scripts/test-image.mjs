@@ -43,8 +43,17 @@ for (const path of ['/v1/profile', '/v1/account/devices', '/1.5/123/storage/book
   assert.equal(await (await get(path, 401)).text(), '0', path)
 }
 await get('/sync-status', 403)
+await get('/settings/records/session', 403)
+const bookmarks = await get('/bookmarks')
+assert.equal(bookmarks.headers.get('cache-control'), 'no-store')
+assert.match(await bookmarks.text(), /Open your Firefox bookmarks/)
+const demo = await (await get('/bookmarks?demo')).text()
+const library = demo.match(/src="(\/[^"]*bookmarks\.js)"/)?.[1]
+assert.ok(library, 'missing bookmark manager bundle')
+assert.match((await get(library)).headers.get('content-type'), /javascript/)
 await get('/not-an-endpoint', 404)
 const cards = new Set()
+const scripts = new Set()
 for (const path of [
   '/',
   '/setup',
@@ -61,6 +70,21 @@ for (const path of [
   '/settings/delete',
 ]) {
   const page = await (await get(path)).text()
+  if (path === '/') {
+    // The landing page must be useful before any browser code runs.
+    assert.match(page, /<h1\b/)
+    assert.match(page, /href="\/setup"/)
+    assert.match(page, /<summary>Do I need a Mozilla account\?<\/summary>/)
+    assert.doesNotMatch(
+      page,
+      /src="\/(?:setup|devices|signin|bookmarks|records|verify|typeahead)\.js"/,
+    )
+  }
+  for (const [, script] of page.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+)"/g)) {
+    if (scripts.has(script)) continue
+    scripts.add(script)
+    assert.match((await get(script)).headers.get('content-type'), /javascript/, script)
+  }
   const src = page.match(/property="og:image" content="([^"]+)"/)?.[1]
   assert.ok(src, `No preview for ${path}`)
   const url = new URL(src)

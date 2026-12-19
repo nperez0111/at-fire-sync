@@ -15,7 +15,19 @@ type Event =
       data_ms: number
       render_ms: number
     }
-  | { event: 'request'; area: 'storage' | 'account'; status: number; duration_ms: number }
+  | {
+      event: 'request'
+      area: 'storage' | 'account'
+      status: number
+      duration_ms: number
+      reason?:
+        | 'recovery_key_mismatch'
+        | 'reset_in_progress'
+        | 'missing_generation'
+        | 'space_not_found'
+        | 'unsupported_format'
+        | 'missing_snapshot'
+    }
   | {
       event: 'space'
       operation: 'read' | 'write'
@@ -105,8 +117,9 @@ function telemetry(url: string) {
   return getOpenTelemetrySink({ loggerProvider: provider })
 }
 
-const endpoint = process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
-const otel = endpoint && process.env.NODE_ENV !== 'test' ? telemetry(endpoint) : undefined
+// Vite can reload this module while the process-wide logger and its sinks survive.
+const runtime = globalThis as typeof globalThis & { atFireSyncLogging?: boolean }
+let otel: ReturnType<typeof telemetry> | undefined
 
 // Only forward our typed payload, never ambient logger context or exception details.
 function write(record: LogRecord) {
@@ -122,7 +135,9 @@ function write(record: LogRecord) {
   if (event.event !== 'export_failed') otel?.({ ...record, properties: { ...event } })
 }
 
-if (process.env.NODE_ENV !== 'test')
+if (process.env.NODE_ENV !== 'test' && !runtime.atFireSyncLogging) {
+  const endpoint = process.env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+  if (endpoint) otel = telemetry(endpoint)
   configureSync({
     sinks: { events: write },
     loggers: [
@@ -130,6 +145,8 @@ if (process.env.NODE_ENV !== 'test')
       { category: ['logtape', 'meta'], sinks: [] },
     ],
   })
+  runtime.atFireSyncLogging = true
+}
 
 const logger = getLogger(service)
 export function log(event: Event) {

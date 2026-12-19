@@ -59,7 +59,7 @@ test('direct connect checks remote records without a fresh positive hint and reu
       calls.length = 0
       for (let i = 0; i < 2; i++) {
         const page = await (await app.request('/connect', { headers })).text()
-        expect(page).toContain('autocomplete="current-password"')
+        expect(page).toContain('data-linked="true"')
         expect(page).not.toContain('data-draft-key')
       }
       expect(calls).toEqual(['getSpace', 'listRecords'])
@@ -88,7 +88,7 @@ test('connect fails closed on uncertain Space state and retries without caching 
       expect(response.status).toBe(503)
       const page = await response.text()
       expect(page).toContain('href="/connect"')
-      expect(page).not.toContain('id="key-form"')
+      expect(page).not.toContain('id="connect-controls"')
       expect(await db.get(keys.setupDraft(hash('fixture')))).toBeUndefined()
     }
     state = 'empty'
@@ -134,7 +134,8 @@ test('a concurrent initialization mismatch switches setup to recovery on reload 
     expect(await finish.json()).toMatchObject({ code: 'recovery_key_mismatch' })
     expect(await db.get(keys.link(did))).toBeUndefined()
     const page = await (await app.request('/connect', { headers })).text()
-    expect(page).toContain('autocomplete="current-password"')
+    expect(page).toContain('data-linked="true"')
+    expect(page).not.toContain('data-draft-key')
     expect(calls).toEqual(['getSpace', 'listRecords', 'getSpace', 'getRecord'])
   } finally {
     await db.close()

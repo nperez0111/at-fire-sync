@@ -341,7 +341,7 @@
   .af-setup .af-value code {
     width: 100%;
   }
-  .af-setup .af-value .af-small {
+  .af-setup .af-value [data-copy-target] {
     margin-left: auto;
   }
   .af-setup .af-row .af-action {

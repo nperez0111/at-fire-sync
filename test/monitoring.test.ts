@@ -1,6 +1,23 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test } from 'vitest'
 
+test('reloading the server logger keeps a single active sink', () => {
+  const output = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+      await import('./src/core/log.ts')
+      const { log } = await import('./src/core/log.ts?reload')
+      log({ event: 'diagnostics_failed' })
+      `,
+    ],
+    { encoding: 'utf8', env: { NODE_ENV: 'development' } },
+  )
+  expect(JSON.parse(output)).toMatchObject({ event: 'diagnostics_failed' })
+})
+
 test('production logs expose SQL timings without leaking keys or values', () => {
   const output = execFileSync(
     process.execPath,

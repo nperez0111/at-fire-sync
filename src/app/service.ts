@@ -24,7 +24,8 @@ function warmDashboard() {
 }
 
 export async function createService({ maintenance = true } = {}) {
-  process.umask(0o077)
+  // Nitro's dev worker inherits the mask from Vite and cannot change it.
+  if (process.umask() !== 0o077) process.umask(0o077)
   if (!process.env.ORIGIN) throw new Error('Set ORIGIN to the public HTTPS origin of AT Fire Sync.')
   const origin = https(process.env.ORIGIN)
   const { DATABASE_URL } = process.env

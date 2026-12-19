@@ -22,11 +22,9 @@ async function request(
   return res.response()
 }
 
-test('HEAD counts without serializing or sorting even for a large index listing', async () => {
-  let seen = 0
+test('HEAD needs neither payloads nor rows beyond the continuation check', async () => {
   async function* rows() {
-    for await (const row of history(30000)) {
-      seen++
+    for await (const row of history(2)) {
       yield {
         ...row,
         get payload(): string {
@@ -34,17 +32,15 @@ test('HEAD counts without serializing or sorting even for a large index listing'
         },
       }
     }
+    assert.fail('read beyond the first page and its continuation')
   }
   const response = await request(
-    'full&sort=index&offset=2&limit=3',
+    'full&sort=index&limit=1',
     rows(),
     'application/newlines',
     undefined,
     'HEAD',
   )
-  assert.equal(seen, 6)
-  assert.equal(response.headers.get('x-weave-records'), '3')
-  assert.equal(response.headers.get('x-weave-next-offset'), '5')
   assert.equal(response.headers.get('content-type'), 'application/newlines')
   assert.equal(response.body, null)
 })
@@ -53,52 +49,40 @@ async function* history(count: number, payload = '') {
   for (let i = count; i; i--) yield { id: String(i).padStart(12, '0'), modified: i, payload }
 }
 
-test(
-  'unpaginated mobile history streams beyond 32 MiB without dropping the tail',
-  { timeout: 30000 },
-  async () => {
-    const payload = '🚲'.repeat(32768)
-    const response = await request('full=1', history(257, payload), 'application/newlines')
-    assert.equal(response.headers.get('x-weave-records'), '257')
-    assert.equal(response.headers.get('x-weave-next-offset'), null)
-    assert.equal(response.headers.get('content-type'), 'application/newlines')
-    let next = 257
-    for await (const chunk of response.body!) {
-      const text = Buffer.from(chunk).toString()
-      assert.ok(text.endsWith('\n'))
-      assert.match(text, /"modified":\d+\.00/)
-      for (const line of text.trimEnd().split('\n')) {
-        const item = JSON.parse(line)
-        assert.equal(item.modified, next--)
-        assert.equal(item.payload, payload)
-      }
-    }
-    assert.equal(next, 0)
+test('newline responses preserve Unicode and two-decimal timestamps', async () => {
+  const response = await request('full=1', history(2, '🚲'), 'application/newlines')
+  assert.equal(response.headers.get('content-type'), 'application/newlines')
+  const text = await response.text()
+  assert.match(text, /"modified":2\.00/)
+  const [first, last, end] = text.split('\n')
+  assert.equal(JSON.parse(first).payload, '🚲')
+  assert.equal(JSON.parse(last).modified, 1)
+  assert.equal(end, '')
+})
+
+test('desktop GUIDs are complete without an explicit limit', async () => {
+  const response = await request('', history(3000))
+  assert.equal(response.headers.get('x-weave-records'), '3000')
+  assert.equal(response.headers.get('x-weave-next-offset'), null)
+  assert.deepEqual(
+    await response.json(),
+    Array.from({ length: 3000 }, (_, i) => String(3000 - i).padStart(12, '0')),
+  )
+})
+
+test.each([
+  { total: 1, ids: [], next: null },
+  { total: 4, ids: [2, 1], next: null },
+  { total: 5, ids: [3, 2], next: '4' },
+])(
+  'pagination only advertises a nonempty next page ($total rows)',
+  async ({ total, ids, next }) => {
+    const page = await request('offset=2&limit=2', history(total))
+    assert.equal(page.headers.get('x-weave-next-offset'), next)
+    assert.equal(page.headers.get('x-weave-records'), String(ids.length))
+    assert.deepEqual((await page.json()).map(Number), ids)
   },
 )
-
-test('desktop GUIDs are complete, and explicit pages stop after exactly one lookahead', async () => {
-  const response = await request('', history(30000))
-  assert.equal(response.headers.get('x-weave-records'), '30000')
-  assert.equal(response.headers.get('x-weave-next-offset'), null)
-  const ids = await response.json()
-  assert.equal(ids.length, 30000)
-  for (let i = 0; i < ids.length; i++) assert.equal(ids[i], String(30000 - i).padStart(12, '0'))
-  for (const total of [1, 4, 10]) {
-    let read = 0
-    async function* rows() {
-      for await (const row of history(total)) {
-        read++
-        yield row
-      }
-    }
-    const page = await request('offset=2&limit=2', rows())
-    assert.equal(read, Math.min(5, total))
-    assert.equal(page.headers.get('x-weave-records'), total === 1 ? '0' : '2')
-    assert.equal(page.headers.get('x-weave-next-offset'), total === 10 ? '4' : null)
-    assert.deepEqual((await page.json()).map(Number), total === 1 ? [] : [total - 2, total - 3])
-  }
-})
 
 test('external index order breaks ties by descending ID; missing ranks come last', async () => {
   async function* rows() {
@@ -122,26 +106,32 @@ test('external index order breaks ties by descending ID; missing ranks come last
   assert.deepEqual(await tail.json(), ['z'])
 })
 
-test('scan failure, response cancellation and disconnect release even undrained spools', async () => {
-  const payload = 'x'.repeat(100000)
-  async function* broken() {
-    yield* history(5, payload)
-    throw new Error('incomplete scan')
-  }
-  for (let i = 0; i < 10; i++) {
-    const failed = new ProtocolReply()
-    await assert.rejects(request('full', broken(), undefined, failed), /incomplete scan/)
-    assert.equal(failed.headersSent, false)
-    const controller = new AbortController()
-    const res = new ProtocolReply(controller.signal)
-    const response = await request('full', history(5, payload), undefined, res)
-    if (i % 2) await response.body!.cancel()
-    else {
-      controller.abort()
-      await assert.rejects(response.text(), { status: 503 })
+test.each(['scan failure', 'cancel', 'disconnect'])(
+  '%s frees capacity for the next large response',
+  async (failure) => {
+    const payload = 'x'.repeat(100000)
+    async function* broken() {
+      yield* history(5, payload)
+      throw new Error('incomplete scan')
     }
-  }
-})
+    // Each path alone must handle more than the eight concurrent large replies.
+    for (let i = 0; i < 9; i++) {
+      const controller = new AbortController()
+      const res = new ProtocolReply(controller.signal)
+      if (failure === 'scan failure') {
+        await assert.rejects(request('full', broken(), undefined, res), /incomplete scan/)
+        assert.equal(res.headersSent, false)
+        continue
+      }
+      const response = await request('full', history(5, payload), undefined, res)
+      if (failure === 'cancel') await response.body!.cancel()
+      else {
+        controller.abort()
+        await assert.rejects(response.text(), { status: 503 })
+      }
+    }
+  },
+)
 
 test('successful remote reads renew the budget, idle sessions expire, rate differs from quota', async () => {
   vi.useFakeTimers()

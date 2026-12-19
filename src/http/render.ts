@@ -4,7 +4,7 @@ import type { Reply } from './context.ts'
 import { ProtocolReply } from './protocol.ts'
 export const pagePolicy =
   "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
-type PageKind = 'picker' | 'key' | 'dashboard' | 'standard'
+type PageKind = 'picker' | 'key' | 'library' | 'dashboard' | 'standard'
 type PageLocation = { origin: string; path: PagePath }
 export function html(
   res: Reply,
@@ -17,6 +17,11 @@ export function html(
     res.setHeader(
       'content-security-policy',
       `${pagePolicy}; connect-src 'self' https://public.api.bsky.app; img-src 'self' https://cdn.bsky.app`,
+    )
+  } else if (kind === 'library') {
+    res.setHeader(
+      'content-security-policy',
+      `${pagePolicy}; form-action 'none'; img-src 'self' data:`,
     )
   } else if (kind === 'key') {
     res.setHeader('content-security-policy', `${pagePolicy}; form-action 'none'`)

@@ -2,6 +2,7 @@
 !vite.config.ts
 !tsconfig.json
 !src/
+!packages/client/*.ts
 !package.json
 !pnpm-*.yaml
 !patches/

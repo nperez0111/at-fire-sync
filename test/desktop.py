@@ -35,6 +35,17 @@ def chrome(m, code):
         return result.get("value")
 
 def check_setup(m):
+    m.navigate(origin+"/privacy")
+    for theme in ("dark","light","system"):
+        m.find_element("css selector",f'#theme label[title="{theme.title()}"]').click()
+        for _ in range(50):
+            if m.execute_script("return document.documentElement.dataset.theme") == theme:break
+            time.sleep(.05)
+        else:raise AssertionError("Theme did not apply")
+        m.navigate(origin+"/setup")
+        assert m.execute_script("return document.querySelector('#theme input:checked').value") == theme
+        m.navigate(origin+"/privacy")
+    print("PASS: theme controls persist across server-rendered pages")
     for platform in ['android','ios','configure']:
         m.navigate(origin+'/setup#'+platform)
         assert m.execute_async_script("""
@@ -46,18 +57,250 @@ def check_setup(m):
             const panel=document.querySelector('[data-guide]:not([hidden]) .af-panel:not([hidden])')
             if(!panel || panel.id!==steps[index] || !guide.contains(panel) ||
                !guide.querySelector('.af-help') ||
-               guide.querySelector('nav [aria-current=step]')?.hash!=='#'+panel.id)return done(false)
+               document.querySelector('#guide-navigation [aria-current=step]')?.hash!=='#'+panel.id)return done(false)
             if(index===2)return done(true)
-            window.addEventListener('hashchange',()=>check(index+1),{once:true})
+            window.addEventListener('hashchange',()=>requestAnimationFrame(()=>check(index+1)),{once:true})
             panel.querySelector('.af-row .af-action').click()
           }
-          check(0)
+          requestAnimationFrame(()=>check(0))
         """,script_args=[platform],script_timeout=5000)
     m.navigate(origin+'/setup#profile-limit')
     assert m.execute_script("""return document.querySelector('#profile-limit').open &&
       document.querySelector('#signin').getClientRects().length > 0 &&
       document.querySelector('#merge-pref').textContent.includes('allow-danger-merge')""")
     print("PASS: all three setup guides and the desktop profile warning link")
+
+def check_bookmark_library(m):
+    m.navigate(origin+"/bookmarks?demo")
+    assert m.execute_async_script("""
+      const done=arguments[arguments.length-1]
+      const visible=el=>el.getClientRects().length && !el.closest('[hidden]')
+      const find=(selector,text)=>Array.from(document.querySelectorAll(selector))
+        .find(el=>visible(el) && el.textContent.trim()===text)
+      const check=()=>{
+        const link=find('a','AT Protocol specifications')
+        if(!link)return requestAnimationFrame(check)
+        const library=document.querySelector('#library')
+        if(!library.innerText.includes('Save to Kipclip') ||
+           library.innerText.includes('javascript:') ||
+           library.querySelector('a[href^="javascript:" i]'))return done(false)
+        const folder=find('button','AT Protocol')
+        if(!folder)return done(false)
+        folder.click()
+        requestAnimationFrame(()=>done(!!find('h2','AT Protocol') &&
+          !!find('a','AT Protocol specifications') && !!find('a','Lexicon Community') &&
+          !find('a','MDN Web Docs')))
+      }
+      check()
+    """,script_timeout=5000), "Bookmarklets must stay compact and nested paths must open their own folder"
+    print("PASS: bookmarklet stays inert and nested folder opens directly")
+    assert m.execute_async_script("""
+      const done=arguments[arguments.length-1]
+      const button=text=>Array.from(document.querySelectorAll('button'))
+        .find(el=>el.getClientRects().length && el.textContent.trim()===text)
+      const wait=async fn=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(requestAnimationFrame)}throw Error()}
+      ;(async()=>{
+        button('Live tabs').click()
+        const save=()=>document.querySelector('[aria-label="Bookmark Google Fonts"]')
+        await wait(save)
+        save().click()
+        await wait(()=>document.querySelector('dialog[open] input[type=checkbox]'))
+        document.querySelector('dialog input[type=checkbox]').click()
+        await wait(()=>button('Save')?.disabled===false)
+        button('Save').click()
+        const saved=()=>document.querySelector('.bookmark-row a[href="https://fonts.google.com/"]')
+        await wait(()=>saved() && !document.querySelector('.pending'))
+        saved().closest('.bookmark-row').querySelector('.more').click()
+        await wait(()=>button('Send to Zen…'))
+        button('Send to Zen…').click()
+        await wait(()=>document.querySelector('dialog[open] select option[value=home]'))
+        const select=document.querySelector('dialog select')
+        select.value='home'
+        select.dispatchEvent(new Event('change',{bubbles:true}))
+        document.querySelector('dialog input[type=checkbox]').click()
+        await wait(()=>button('Pin tab')?.disabled===false)
+        button('Pin tab').click()
+        await wait(()=>save() && !document.querySelector('#notice.saving'))
+        if(!document.querySelector('#zen h2').textContent.includes('Personal'))return done(false)
+        button('All bookmarks').click()
+        await wait(()=>button('AT Protocol'))
+        done(!saved())
+      })().catch(()=>done(false))
+    """,script_timeout=6000), "Moving a tab to bookmarks and back must keep the chosen destination"
+    print("PASS: Zen live tab moved to bookmarks and back into another space")
+
+def encrypted_collections(m, bookmark=""):
+    return m.execute_async_script("""
+      const done=arguments[arguments.length-1];
+      fetch('/test-encryption?bookmark='+arguments[0]).then(r=>r.json()).then(done);
+    """,script_args=[bookmark],script_timeout=5000)
+
+def check_bookmark_sync(m,recovery):
+    def wait(expr):
+        for _ in range(100):
+            if m.execute_script("return "+expr):return
+            time.sleep(.1)
+        raise AssertionError(expr)
+
+    def click(selector):
+        m.find_element("css selector",selector).click()
+
+    def command(text):
+        m.find_element("xpath",f"//*[@id='library-menu' or self::dialog]//button[normalize-space()='{text}']").click()
+
+    def confirmed():
+        wait("""!document.querySelector('#refresh').disabled &&
+            document.querySelector('#notice').textContent === 'Saved to Sync.'""")
+
+    def save(text="Save"):
+        command(text)
+        confirmed()
+
+    def manager_row(title, pending=False):
+        assert m.execute_script("""
+          const [title,pending]=arguments
+          const links=document.querySelectorAll('#rows a')
+          const link=links[0]
+          return document.querySelector('#trail h2')?.textContent === 'Manager folder' &&
+            links.length === 1 && link.getClientRects().length > 0 &&
+            link.href === 'https://example.org/at-fire-sync-manager' &&
+            link.textContent === title && !!link.closest('[aria-busy=true]') === pending
+        """,script_args=[title,pending]), (title,pending)
+
+    def gate(action):
+        return m.execute_async_script("""
+          const done=arguments[arguments.length-1]
+          fetch('/test-bookmarks/'+arguments[0],{method:'POST'}).then(r=>r.text()).then(done)
+        """,script_args=[action],script_timeout=5000)
+
+    def delayed_save(title):
+        assert gate("hold") == "armed"
+        try:
+            command("Save")
+            for _ in range(100):
+                if gate("status") == "waiting":break
+                time.sleep(.05)
+            else:
+                raise AssertionError("Manager did not submit the bookmark change")
+            assert m.execute_script("""return !document.querySelector('dialog[open]') &&
+              document.querySelector('#refresh').disabled &&
+              document.querySelector('#notice').textContent !== 'Saved to Sync.'""")
+            manager_row(title, pending=True)
+        finally:
+            gate("release")
+
+    def sync():
+        for _ in range(60):
+            if chrome(m,"""
+              if (Service.locked) return false;
+              await Service.sync({why:"user"});
+              return Service.status.sync === "success.sync";
+            """):return
+            time.sleep(.5)
+        raise AssertionError("Bookmark sync did not finish")
+
+    click('a[href="/bookmarks"]')
+    wait("document.querySelector('#passkey:not([hidden])')")
+    click("#passkey")
+    wait("document.querySelector('#rows a[href=\"https://example.org/at-fire-sync-test\"]')")
+    m.find_element("id","find").send_keys("at-fire-sync-test")
+    assert m.execute_script("""return document.querySelectorAll('#rows a').length === 1 &&
+      document.querySelector('#rows a').textContent === 'AT Firefox integration bookmark'""")
+    click("#rows .more")
+    command("Show in folder")
+    assert m.execute_script("""return document.querySelector('#trail h2').textContent === 'Bookmarks Toolbar' &&
+      document.querySelector('.revealed a').href === 'https://example.org/at-fire-sync-test'""")
+
+    click("#new")
+    command("Folder")
+    m.find_element("css selector",'dialog input[type="text"]').send_keys("Manager folder")
+    save()
+    click("#rows .revealed .bookmark-body button")
+    click("#rows .empty .primary")
+    m.find_element("css selector",'dialog input[type="text"]').send_keys("Created in manager")
+    url=m.find_element("css selector",'dialog input[type="url"]')
+    url.send_keys("javascript:void(0)")
+    command("Save")
+    assert m.execute_script("""return document.activeElement.matches('dialog input[type=url][aria-invalid=true]') &&
+      document.querySelector('dialog input[type=text]').value === 'Created in manager'""")
+    url.clear()
+    url.send_keys("https://example.org/at-fire-sync-manager")
+    delayed_save("Created in manager")
+    confirmed()
+    manager_row("Created in manager")
+    assert encrypted_collections(m)
+    sync()
+    assert chrome(m,"""
+      const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-fire-sync-manager"});
+      if (b?.title !== "Created in manager") return false;
+      const folder=await PlacesUtils.bookmarks.fetch(b.parentGuid);
+      return folder.title === "Manager folder" && folder.parentGuid === PlacesUtils.bookmarks.toolbarGuid;
+    """),"Firefox did not receive the manager bookmark in its new toolbar folder"
+    print("PASS: real Firefox received encrypted folder and bookmark from the manager")
+
+    # Keep an edit open while Firefox publishes a competing change to the same GUID.
+    click("#rows .more")
+    command("Edit")
+    title=m.find_element("css selector",'dialog input[type="text"]')
+    title.clear()
+    title.send_keys("Unsent draft")
+    chrome(m,"""
+      const b=await PlacesUtils.bookmarks.fetch({url:"https://example.org/at-fire-sync-manager"});
+      await PlacesUtils.bookmarks.update({guid:b.guid,title:"Renamed in Firefox"});
+    """)
+    sync()
+    assert encrypted_collections(m)
+    delayed_save("Unsent draft")
+    wait("""document.querySelector('dialog[open] input[type=text]')?.value === 'Unsent draft' &&
+      document.querySelector('dialog').textContent.includes('Renamed in Firefox')""")
+    command("Cancel")
+    manager_row("Renamed in Firefox")
+    click("#refresh")
+    wait("!document.querySelector('#refresh').disabled")
+    manager_row("Renamed in Firefox")
+    print("PASS: stale manager edit retained its draft without overwriting Firefox's rename")
+    click("#rows .more")
+    command("Delete…")
+    command("Cancel")
+    click("#rows .more")
+    command("Delete…")
+    save("Delete")
+    click('#trail button[aria-label="Folder actions"]')
+    command("Delete…")
+    save("Delete")
+    assert m.execute_script("""return document.querySelector('#trail h2').textContent === 'Bookmarks Toolbar' &&
+      !document.querySelector('#shelves').textContent.includes('Manager folder')""")
+    sync()
+    assert chrome(m,"""return !(await PlacesUtils.bookmarks.fetch({
+      url:"https://example.org/at-fire-sync-manager"}));""")
+    click("#lock")
+    assert m.execute_script("""return !document.querySelector('#entry').hidden &&
+      !document.querySelector('#backup').value && !document.querySelector('#find').value &&
+      !document.querySelector('#rows').children.length && !document.querySelector('#folders').children.length &&
+      !document.querySelector('#library').textContent.includes('Manager folder')""")
+    print("PASS: manager refreshed Firefox rename, synced confirmed deletion and cleared on lock")
+    m.navigate(origin+"/settings/records")
+    m.find_element("id","backup").send_keys(recovery)
+    click("#unlock")
+    wait("document.querySelector('#collection option[value=bookmarks]') && !document.querySelector('#collection').disabled")
+    # Let Firefox fire the select's native input and change events.
+    click("#collection option[value=bookmarks]")
+    # The fixture bookmark may be older than the first 25 records.
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        wait("!document.querySelector('#collection').disabled && !document.querySelector('#json').hidden")
+        if m.execute_script("""return JSON.parse(document.querySelector('#json').textContent)
+            .some(row => row.value?.bmkUri === 'https://example.org/at-fire-sync-test')"""):
+            break
+        if m.execute_script("return document.querySelector('#next').hidden"):
+            raise AssertionError("Decrypted bookmark missing at end of collection")
+        click("#next")
+    else:
+        raise AssertionError("Timed out paging through decrypted bookmarks")
+    click("#lock")
+    wait("""!document.querySelector('#backup').value && !document.querySelector('#json').textContent &&
+        document.querySelector('#collection').options.length === 1 && document.querySelector('#browser').hidden""")
+    print("PASS: decrypted record viewer cleared the key, collection list and records on lock")
 
 def check_handle_picker(m):
     check_setup(m)
@@ -182,6 +425,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
               PlacesBrowserStartup.notifyIfInitializationComplete();
             });""")
             if not recovery:
+                check_bookmark_library(m)
                 check_handle_picker(m)
                 chrome(m,"""await PlacesUtils.bookmarks.insert({
                   parentGuid:PlacesUtils.bookmarks.toolbarGuid,url:"https://example.org/at-fire-sync-test",
@@ -207,7 +451,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
             if not recovery:
                 def setup_key():
                     for _ in range(50):
-                        value=m.execute_script("return document.querySelector('[autocomplete=new-password]').value")
+                        value=m.execute_script("return document.querySelector('[autocomplete=new-password]')?.value || ''")
                         if len(value)==100:return value
                         time.sleep(.1)
                     raise AssertionError("No setup key")
@@ -226,6 +470,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
             elif space or readback:
                 assert m.execute_script("return !document.querySelector('#key-saved') && !localStorage.getItem('at-fire-sync:recovery')")
                 field=m.find_element("id","recovery")
+                assert field.get_attribute("autocomplete") == "current-password"
                 for _ in range(50):
                     if field.is_displayed():break
                     time.sleep(.1)
@@ -330,10 +575,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
                         print("PASS: fourth clean profile synced the post-recovery bookmark alongside the original data")
                         return
                     if not recovery or written:
-                        result["encrypted"]=m.execute_async_script("""
-                          const done=arguments[arguments.length-1];
-                          fetch('/test-encryption?bookmark='+arguments[0]).then(r=>r.json()).then(done);
-                        """,script_args=[written or ""],script_timeout=5000)
+                        result["encrypted"]=encrypted_collections(m,written or "")
                         if written:
                             if not result["encrypted"]:continue
                             print("PASS: post-recovery bookmark published encrypted in the Space")
@@ -377,6 +619,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
                         attempts=0
                         deadline=time.monotonic()+120
                         continue
+                    if recovery:check_bookmark_sync(m,recovery)
                     return None if recovery else original
             phase="readback" if readback else "restore" if recovery and not written else "upload"
             raise RuntimeError(f"Sync {phase} failed after {attempts} manual syncs: {result}")
@@ -413,7 +656,7 @@ with tempfile.TemporaryDirectory() as provider:
             if host=="127.0.0.1":
                 old_signing_key=fingerprint
                 key=run_profile()
-                run_profile(True)
+                run_profile(key)
                 print("PASS: encrypted bookmark, history, login and open tab transferred to a second independent Firefox profile")
             else:
                 assert fingerprint!=old_signing_key,"OAuth signing key reused across installations"
@@ -424,3 +667,6 @@ with tempfile.TemporaryDirectory() as provider:
         finally:
             server.terminate()
             server.wait()
+        if host=="127.0.0.1":
+            sp.run(["node","--import","tsx","test/desktop-offline.ts",str(space)],
+                   input=key,text=True,check=True)

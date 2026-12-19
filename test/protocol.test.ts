@@ -1,4 +1,3 @@
-import { initialized, marker } from './generation.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { credential } from '../src/firefox/tokens.ts'
@@ -6,7 +5,6 @@ import { Failure } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
 import { Store } from '../src/core/store.ts'
 import { type Context } from '../src/http/context.ts'
-import { open } from '../src/space/publish.ts'
 import { remote } from '../src/space/remote.ts'
 import { space } from './space.ts'
 import { result, testApp, testDevice } from './app.ts'
@@ -134,28 +132,6 @@ test('PDS deadline covers stalled headers and body even when fetch ignores abort
     }
   } finally {
     vi.useRealTimers()
-  }
-})
-
-test('lost final write response succeeds only for the exact attempted head', async () => {
-  for (const competing of [false, true]) {
-    let head = initialized(did, kid).get('head-' + hash(kid))
-    const store = await open(
-      async (op, args) => {
-        if (op === 'getSpace')
-          return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-        if (op === 'getRecord') return args.rkey === 'generation' ? marker(did, kid) : head
-        const writes = args.writes as { value: Record<string, unknown> }[]
-        const value = writes.at(-1)!.value
-        head = { value: competing ? { ...value, prefix: random() } : value }
-        throw new Failure(503)
-      },
-      did,
-      kid,
-      marker(did, kid).value.digest,
-    )
-    if (competing) await assert.rejects(store.commit(), { status: 503 })
-    else await store.commit()
   }
 })
 

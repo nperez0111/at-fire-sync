@@ -2,8 +2,15 @@ import { defineConfig } from 'vite-plus'
 import { nitro } from 'nitro/vite'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 
 const typeahead = '@substrate-system/actor-typeahead'
+const entries = new Map(
+  ['appearance', 'devices', 'setup', 'signin', 'verify', 'records', 'bookmarks', 'typeahead'].map(
+    (name) => [`/${name}.js`, `src/client/${name}.jsx`],
+  ),
+)
+entries.set('/typeahead.css', 'src/client/typeahead.css')
 // Only public, build-time files get immutable URLs. Account HTML stays private.
 const digest = createHash('sha256')
 const files = readdirSync('public', { recursive: true, withFileTypes: true })
@@ -20,6 +27,53 @@ export default defineConfig({
   plugins: process.env.VITEST
     ? []
     : [
+        {
+          name: 'local-browser-assets',
+          apply: 'serve',
+          enforce: 'pre',
+          config() {
+            process.umask(0o077)
+            const host = process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS
+            return {
+              define: { __STATIC_BASE__: JSON.stringify('') },
+              server: {
+                ws:
+                  host && process.env.ORIGIN === `https://${host}`
+                    ? { protocol: 'wss', clientPort: 443 }
+                    : undefined,
+                fs: {
+                  // Custom deny replaces Vite's defaults. Protect local SQLite state too.
+                  deny: [
+                    '.env',
+                    '.env.*',
+                    '*.{crt,pem,key,p12,pfx,cer,der}',
+                    '.npmrc',
+                    '.yarnrc.yml',
+                    '**/.git/**',
+                    'key',
+                    '*.sqlite*',
+                    '*.db*',
+                  ],
+                },
+              },
+            }
+          },
+          configureServer(server) {
+            server.middlewares.use((req, _res, next) => {
+              const url = req.url ?? ''
+              const path = url.split('?')[0]!
+              const entry = entries.get(path)
+              if (entry) req.url = '/' + entry + url.slice(path.length)
+              next()
+            })
+            server.watcher.on('change', (path) => {
+              if (path.endsWith('/src/ui/site.css'))
+                execFile(process.execPath, ['src/ui/fonts.mjs'], (error) => {
+                  if (error) server.config.logger.error(error.message)
+                })
+            })
+          },
+        },
         {
           // Keep the picker's native Bluesky query, adding timeout and retry feedback.
           name: 'typeahead-feedback',
@@ -52,12 +106,7 @@ export default defineConfig({
     client: {
       build: {
         rolldownOptions: {
-          input: [
-            'src/client/signin.js',
-            'src/client/verify.js',
-            'src/client/typeahead.js',
-            'src/client/typeahead.css',
-          ],
+          input: [...entries.values()],
           output: { entryFileNames: '[name].js', assetFileNames: '[name][extname]' },
         },
       },

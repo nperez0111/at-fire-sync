@@ -430,7 +430,7 @@ test('reset revokes even unindexed grants, browser flows and queued data; preser
   )
   expect((await f.request('/begin', '{}', unaffected)).status).toBe(200)
   expect(await db.get(keys.session('other'))).toEqual({ did: other })
-  expect(await (await f.request('/connect')).text()).toContain('autocomplete="new-password"')
+  expect(await (await f.request('/connect')).text()).toContain('data-linked="false"')
   const begin = await (await f.request('/begin', '{}')).json()
   expect(begin).toMatchObject({ mobile })
   const finish = await f.request(

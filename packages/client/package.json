@@ -1,0 +1,28 @@
+{
+  "name": "@at-fire-sync/client",
+  "version": "0.1.0",
+  "description": "Browser SDK for encrypted AT Fire Sync collections",
+  "license": "MPL-2.0",
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9"
+  }
+}

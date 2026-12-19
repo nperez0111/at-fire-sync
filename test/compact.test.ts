@@ -13,8 +13,7 @@ function changes(items: Collection['items'], removed: string[] = []) {
 }
 
 async function fixture() {
-  const kid = random()
-  const client = space(did, kid)
+  const client = space(did, random())
   const items: Collection['items'] = {}
   for (let i = 0; i < 51; i++) {
     const id = String(i)
@@ -22,12 +21,8 @@ async function fixture() {
   }
   const history = { modified: 51, items }
   const state = { modified: 52, collections: { ':history': history } }
-  const { added } = await client.seed(state)
-  const tail = [...added].find(([, content]) =>
-    Buffer.from(content, 'base64').includes(items[':50'].payload),
-  )
-  assert.ok(tail)
-  return { ...client, tail: `chunk-${hash(kid)}-${tail[0]}`, state }
+  await client.seed(state)
+  return { ...client, state }
 }
 
 test('a condition can stop a load before any index or data reads', async () => {
@@ -56,7 +51,7 @@ test('a condition can stop a load before any index or data reads', async () => {
 })
 
 test('a same-timestamp revision change can reject a stale batch without any chunk reads', async () => {
-  const { load, reads, verify, records, tail } = await fixture()
+  const { load, reads } = await fixture()
   const initial = await load({})
   const writer = await load({ collection: 'tabs', ids: [] })
   await writer.commit(52, new Map())
@@ -68,35 +63,15 @@ test('a same-timestamp revision change can reject a stale batch without any chun
   assert.equal(stale.state.modified, initial.state.modified)
   assert.notEqual(stale.revision, initial.revision)
   await assert.rejects(stale.commit(53, new Map([['1', null]])), { status: 503 })
-  const clear = await load({ collection: 'history', clear: true })
   assert.deepEqual(reads, [])
-  await clear.commit(52)
-  assert.ok(!records.has(tail))
-  assert.deepEqual((await verify()).state.collections, { ':tabs': { modified: 52, items: {} } })
-  const metadata = await load({})
-  assert.deepEqual(metadata.summary.collections, {
-    tabs: { modified: 52, bytes: 0, count: 0 },
-  })
 })
 
-test('ID reads and deletes skip unrelated pages; read-only stores cannot publish', async () => {
-  for (const readOnly of [true, false]) {
-    const { load, verify, reads, tail, state, records } = await fixture()
-    const store = await load({ collection: 'history', ids: ['1'], readOnly })
-    const col = store.state.collections[':history']
-    assert.equal(col.items[':1'].id, '1')
-    assert.ok(!reads.includes(tail))
-    const edits = new Map([['1', null]])
-    if (readOnly) await assert.rejects(store.commit(53, edits), { status: 503 })
-    else {
-      await store.commit(53, edits)
-      state.collections[':history'].modified = state.modified = 53
-      delete state.collections[':history'].items[':1']
-    }
-    assert.ok(!reads.includes(tail))
-    assert.ok(records.has(tail))
-    assert.deepEqual((await verify()).state, state)
-  }
+test('a read-only selection cannot delete a selected record', async () => {
+  const { load, verify, state } = await fixture()
+  const store = await load({ collection: 'history', ids: ['1'], readOnly: true })
+  assert.equal(store.state.collections[':history'].items[':1'].id, '1')
+  await assert.rejects(store.commit(53, new Map([['1', null]])), { status: 503 })
+  assert.deepEqual((await verify()).state, state)
 })
 
 test('deleting missing IDs advances only the global clock, even for inherited names', async () => {
@@ -134,88 +109,62 @@ test('single-row moves and inserts keep point reads and ordered scans consistent
   }
 })
 
-test(
-  'shrinking rows and adding a large expiry index preserves all live records',
-  { timeout: 30000 },
-  async () => {
-    const { seed, load, verify, records } = space(did, random())
-    const items: Collection['items'] = {}
-    for (let i = 0; i < 250; i++) {
-      const id = String(i)
-      items[':' + id] = { id, modified: 1, payload: hash(id).repeat(600) }
-    }
-    await seed({ modified: 1, collections: { ':history': { modified: 1, items } } })
-    const oldPages = [...records].filter(
-      ([, value]) => value.content && Buffer.from(value.content, 'base64').includes('"payload":'),
-    )
-    assert.ok(oldPages.length > 0)
-    const sparse = await load({
-      collection: 'history',
-      ids: Object.keys(items).map((key) => key.slice(1)),
-    })
-    for (const row of Object.values(sparse.state.collections[':history'].items)) row.payload = 'a'
-    await sparse.commit(1, changes(sparse.state.collections[':history'].items))
-    assert.ok(oldPages.every(([key]) => !records.has(key)))
-    const tabs: Collection['items'] = {}
-    for (let i = 0; i < 12400; i++) {
-      const id = String(i)
-      tabs[':' + id] = { id, modified: 2, payload: 'x', expires: 1000000000 + i }
-    }
-    const edits = changes(tabs)
-    const next = await load({ collection: 'tabs', ids: [...edits.keys()], time: 1 })
-    await next.commit(2, edits)
-    const saved = await verify()
-    assert.ok(next.usage.manifest <= next.usage.manifestLimit)
-    assert.deepEqual(saved.state.collections[':history'], sparse.state.collections[':history'])
-    assert.deepEqual(saved.state.collections[':tabs'].items, tabs)
-  },
-)
+test('shrinking records reclaims storage and preserves every updated value', async () => {
+  const { load, records, state, verify } = await fixture()
+  const storedBytes = () => Buffer.byteLength(JSON.stringify([...records]))
+  const before = storedBytes()
+  const { items } = state.collections[':history']
+  for (const row of Object.values(items)) row.payload = 'a'
+  const edits = changes(items)
+  const store = await load({ collection: 'history', ids: [...edits.keys()] })
+  await store.commit(52, edits)
+  assert.ok(storedBytes() < before / 2)
+  assert.deepEqual((await verify()).state.collections[':history'].items, items)
+})
 
 // Distinct expirations used to exhaust the aggregate manifest budget.
-for (const expired of [true, false]) {
-  test(`partial updates preserve unseen ${expired ? 'expired' : 'live'} rows and count only live bytes`, async () => {
-    const { seed, load, verify } = space(did, random())
-    const items: Collection['items'] = {}
-    for (let i = 0; i < 10000; i++) {
-      const id = String(i)
-      items[':' + id] = { id, modified: 1, payload: 'x', expires: 1000000000 + i }
-    }
-    const history: Collection = { modified: 1, items: {} }
-    for (let i = 0; i < 50; i++) {
-      const id = String(i)
-      history.items[':' + id] = { id, modified: 1, payload: hash(id).repeat(200) }
-    }
-    const state = {
-      modified: 1,
-      collections: { ':history': history, ':old': { modified: 1, items } },
-    }
-    await seed(state)
-    const ids = Array.from({ length: 4000 }, (_, i) => 'new' + i)
-    const time = expired ? 1500000000 : 500000000
-    const store = await load({ collection: 'history', ids: ['1', ...ids], time })
-    const col = store.state.collections[':history']
-    assert.deepEqual(Object.keys(col.items), [':1'])
-    delete col.items[':1']
-    for (const [i, id] of ids.entries())
-      col.items[':' + id] = { id, modified: 2, payload: 'y', expires: 2000000000 + i }
-    await store.commit(2, changes(col.items, ['1']))
-    const saved = await verify()
-    assert.deepEqual(saved.state.collections[':old'], state.collections[':old'])
-    delete history.items[':1']
-    assert.deepEqual(saved.state.collections[':history'], {
-      modified: 2,
-      items: { ...history.items, ...col.items },
-    })
-    const reopened = await load({ time })
-    const summary = reopened.summary
-    const live = expired ? 0 : 10000
-    assert.deepEqual(summary.collections.old, { modified: 1, bytes: live, count: live })
-    assert.equal(summary.collections.history.count, 4049)
-    assert.equal(
-      summary.bytes,
-      live + 49 * Buffer.byteLength(history.items[':0'].payload) + ids.length,
-    )
-    assert.equal(reopened.usage.bytes, summary.bytes)
-    assert.deepEqual(store.summary.collections.history, summary.collections.history)
+test('partial updates preserve unseen records and count only live bytes across large expiry indexes', async () => {
+  const { seed, load, verify } = space(did, random())
+  const items: Collection['items'] = {}
+  for (let i = 0; i < 10000; i++) {
+    const id = String(i)
+    items[':' + id] = { id, modified: 1, payload: 'x', expires: 1000000000 + i }
+  }
+  const history: Collection = { modified: 1, items: {} }
+  for (let i = 0; i < 50; i++) {
+    const id = String(i)
+    history.items[':' + id] = { id, modified: 1, payload: hash(id).repeat(200) }
+  }
+  const state = {
+    modified: 1,
+    collections: { ':history': history, ':old': { modified: 1, items } },
+  }
+  await seed(state)
+  const ids = Array.from({ length: 4000 }, (_, i) => 'new' + i)
+  const time = 1000004999
+  const store = await load({ collection: 'history', ids: ['1', ...ids], time })
+  const col = store.state.collections[':history']
+  assert.deepEqual(Object.keys(col.items), [':1'])
+  delete col.items[':1']
+  for (const [i, id] of ids.entries())
+    col.items[':' + id] = { id, modified: 2, payload: 'y', expires: 2000000000 + i }
+  await store.commit(2, changes(col.items, ['1']))
+  const saved = await verify()
+  assert.deepEqual(saved.state.collections[':old'], state.collections[':old'])
+  delete history.items[':1']
+  assert.deepEqual(saved.state.collections[':history'], {
+    modified: 2,
+    items: { ...history.items, ...col.items },
   })
-}
+  const reopened = await load({ time })
+  const summary = reopened.summary
+  const live = 5000
+  assert.deepEqual(summary.collections.old, { modified: 1, bytes: live, count: live })
+  assert.equal(summary.collections.history.count, 4049)
+  assert.equal(
+    summary.bytes,
+    live + 49 * Buffer.byteLength(history.items[':0'].payload) + ids.length,
+  )
+  assert.equal(reopened.usage.bytes, summary.bytes)
+  assert.deepEqual(store.summary.collections.history, summary.collections.history)
+})

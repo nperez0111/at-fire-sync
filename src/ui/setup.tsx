@@ -302,21 +302,18 @@ function Guide({ platform, origin }: GuideProps) {
   const steps = [
     {
       id: platform,
-      label: 'Settings',
       title: platform === 'android' ? 'Tell Firefox where to sign in' : 'Set the server address',
       body: <Configure platform={platform} origin={origin} />,
       action: 'Continue to sign-in →',
     },
     {
       id: prefix + 'signin',
-      label: 'Sign in',
       title: 'Sign in from Firefox',
       body: <SignIn platform={platform} origin={origin} />,
       action: 'Check Sync →',
     },
     {
       id: prefix + 'check',
-      label: 'Check Sync',
       title: 'Try a test bookmark',
       body: <CheckSync platform={platform} />,
     },
@@ -326,14 +323,6 @@ function Guide({ platform, origin }: GuideProps) {
       <noscript>
         <h2>{device}</h2>
       </noscript>
-      <nav aria-label={`${device} setup steps`}>
-        {steps.map(({ id, label }, i) => (
-          <a href={'#' + id}>
-            <span>{i + 1}</span>
-            {label}
-          </a>
-        ))}
-      </nav>
       {steps.map(({ id, title, body, action }, i) => {
         const previous = steps[i - 1]
         const next = steps[i + 1]
@@ -366,13 +355,11 @@ export function setup(origin: string): string {
   const address = origin.replace(/\/+$/, '')
   return String(
     <div class="af-setup" data-wizard>
-      <h1>Set up Firefox</h1>
-      <div class="af-devices" role="group" aria-label="Choose your device">
-        <a href="#configure">Desktop</a>
-        <a href="#ios">iPhone / iPad</a>
-        <a href="#android">Android</a>
-        <a href="#add">Add a device</a>
-      </div>
+      <script type="module" src="/setup.js"></script>
+      <div id="guide-navigation" />
+      <noscript>
+        <h1>Set up Firefox Sync</h1>
+      </noscript>
       <Guide platform="configure" origin={address} />
       <Guide platform="ios" origin={address} />
       <Guide platform="android" origin={address} />

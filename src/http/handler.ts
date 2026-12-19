@@ -7,19 +7,24 @@ import { pagePolicy } from './render.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
-import { failureResponse } from './errors.tsx'
+import { failureResponse, recordsReason } from './errors.tsx'
 import { log } from '../core/log.ts'
 import { checkBrowser, renewBrowser } from '../account/browser.ts'
+import { pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
 type Policy = {
   browser?: 'renew' | 'background'
+  boundPostLimit?: number
   lane?: 'account' | 'storage' | 'login' | 'health'
 }
 
-export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account' }: Policy = {}) {
+export function handler(
+  run: Endpoint,
+  { browser: sessionPolicy, lane = 'account', boundPostLimit }: Policy = {},
+) {
   const storage = lane === 'storage'
   return defineHandler(async (event) => {
     const started = performance.now()
@@ -38,6 +43,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
+    let reason: ReturnType<typeof recordsReason>
     let release: (() => void) | undefined
     let background: Promise<unknown> | undefined
     try {
@@ -57,7 +63,18 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       }
       const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
-      const body = await readBody(req, storage)
+      if (boundPostLimit !== undefined) {
+        // Authenticate before buffering a larger body. The endpoint rechecks under the DID lock.
+        check(
+          did &&
+            req.method === 'POST' &&
+            req.headers.get('origin') === config.origin &&
+            req.headers.get('x-account-binding') ===
+              pageBinding({ origin: config.origin, browser, did }),
+          403,
+        )
+      }
+      const body = await readBody(req, storage, boundPostLimit)
       advance('handler')
       const result = await run(
         {
@@ -80,7 +97,8 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
     } catch (error) {
       await res.discard()
       advance('error')
-      response = failureResponse(error, event)
+      reason = recordsReason(error, event.url.pathname)
+      response = failureResponse(error, event, reason)
       if (response.status === 429 || ((!release || storage) && response.status === 503)) {
         response.headers.set('retry-after', lane === 'login' ? '60' : '10')
         if (storage) response.headers.set('x-weave-backoff', '10')
@@ -120,6 +138,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       log({
         event: 'request',
         area: storage ? 'storage' : 'account',
+        ...(reason && { reason }),
         status: response.status,
         duration_ms: Math.round(total),
       })

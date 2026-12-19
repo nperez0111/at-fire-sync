@@ -7,6 +7,21 @@ with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
 encryption key and Space type. Admission limits and verified content caches are
 per process; authorization and account serialization must work on every replica.
 
+## Website rendering
+
+Each route returns a complete Hono JSX document. The homepage, help text,
+setup instructions and account summaries come from the server. Interactive
+areas such as the account picker, recovery controls and bookmark manager
+mount independent Hono JSX DOM component trees. The browser handles navigation
+between documents. Within a tree, components own the markup and state, and
+effects connect them to browser events and services.
+
+The browser unlocks Sync data locally. A mounted session owns its decrypted
+data and pending work. Locking ends that session and removes the private
+view. The server still checks authorization and revision conditions on every
+operation. See [development](development.md#adding-an-interactive-control)
+for the page and component conventions.
+
 ## Storage decision: keep format 3
 
 Store immutable pages and their indexes together in the owner's AT Space.

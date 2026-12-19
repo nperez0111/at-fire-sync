@@ -171,7 +171,7 @@ test('connect with an existing Space hint overlaps handle resolution and restore
     expect(lookups).toBe(1)
     expect(restores).toBe(1)
     check.release()
-    expect(await (await page).text()).toContain(`value="${did}"`)
+    expect(await (await page).text()).toContain(`data-username="${did}"`)
     const profile = displayName({ db, oauth }, did)
     handle.release()
     expect(await profile).toBe('@alice.example.org')
@@ -247,7 +247,7 @@ test('fresh sign-in resolves a handle during preflight and skips a second restor
     expect(lookups).toBe(1)
     // The preflight absence is only valid for the immediate redirect.
     const reload = await app.request('/connect', { headers: { cookie } })
-    expect(await reload.text()).toContain('autocomplete="new-password"')
+    expect(await reload.text()).toContain('data-linked="false"')
     expect(restores).toBe(2)
   } finally {
     await db.close()

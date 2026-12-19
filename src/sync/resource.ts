@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { hash } from '../core/crypto.ts'
 import { check, Failure } from '../core/validation.ts'
 import type { Context, RequestContext } from '../http/context.ts'
 import { recordId, type Selection } from '../space/snapshot.ts'
@@ -7,6 +8,10 @@ import { listQuery, preconditions } from './query.ts'
 import { index } from './records.ts'
 import { limits } from './limits.ts'
 import { batchRevision, upload } from './batch.ts'
+
+function revisionToken(user: { did: string; kid: string }, revision: string, time: number) {
+  return `${time}-${hash(JSON.stringify([user.did, user.kid, revision, time]))}`
+}
 
 export async function plan(
   c: Context,
@@ -65,17 +70,32 @@ export async function plan(
       condition(modified) === 200 &&
       (!request?.pending || request.pending.revision === batchRevision(revision, globalModified))
   }
-  return { name, id, info, ids, query, selection, request, condition }
+  const pinned = q.get('revision')
+  if (pinned !== null) {
+    check(name && q.getAll('revision').length === 1 && /^\d+(?:\.\d+)?-[\w-]{43}$/.test(pinned))
+    const time = Number(pinned.split('-')[0])
+    selection.pinnedAt = time
+    // A folder and its child must never be published separately.
+    if (request?.input) check(Object.keys(request.input.failed).length === 0)
+    const prior = selection.beforeLoad
+    selection.beforeLoad = (modified, revision, globalModified) => {
+      check(pinned === revisionToken(user, revision, time), 412)
+      return prior?.(modified, revision, globalModified) ?? true
+    }
+  }
+  return { name, id, info, ids, query, selection, request, condition, user }
 }
 
 export function resource(
   c: RequestContext,
   store: Space,
-  { name, id, info, ids, query, request, condition }: Awaited<ReturnType<typeof plan>>,
+  { name, id, info, ids, query, request, condition, user }: Awaited<ReturnType<typeof plan>>,
 ) {
   const { res } = c
   const { state } = store
   const time = store.time
+  if (info === 'collections')
+    res.setHeader('X-AT-Sync-Revision', revisionToken(user, store.revision, time))
   const col = state.collections[index(name)] ?? {
     modified: name ? (store.summary.collections[name]?.modified ?? 0) : 0,
     items: {},

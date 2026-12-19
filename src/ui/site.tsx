@@ -3,7 +3,7 @@ import { Home, Arrow, repository } from './home.tsx'
 import { asset } from './assets.ts'
 import { preview, type PagePath } from './previews.ts'
 
-function Brand() {
+export function Brand() {
   return (
     <>
       <img width="44" height="44" alt="" src={asset('mark.svg')} />
@@ -66,7 +66,8 @@ function Head({ origin, path, dashboard }: PageProps) {
         </>
       )}
       <link rel="icon" href={asset('mark.svg')} type="image/svg+xml" />
-      <script type="module" src={asset('setup.js')}></script>
+      <script type="module" src="/appearance.js"></script>
+      {dashboard && <script type="module" src="/devices.js"></script>}
     </head>
   )
 }
@@ -92,18 +93,6 @@ function Header({ path, dashboard }: Pick<PageProps, 'path' | 'dashboard'>) {
   )
 }
 
-const themes = [
-  [
-    'System',
-    'M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 18v3m-4 0h8',
-  ],
-  ['Dark', 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z'],
-  [
-    'Light',
-    'M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
-  ],
-]
-
 function Footer() {
   return (
     <footer class="foot wrap">
@@ -120,23 +109,7 @@ function Footer() {
           GitHub
         </a>
       </nav>
-      <div class="theme" id="theme" role="radiogroup" aria-label="Theme">
-        {themes.map(([name, path]) => (
-          <label title={name}>
-            <input
-              type="radio"
-              name="theme"
-              value={name.toLowerCase()}
-              aria-label={name}
-              autocomplete="off"
-              checked={name === 'System'}
-            />
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d={path} />
-            </svg>
-          </label>
-        ))}
-      </div>
+      <div class="theme" id="theme" role="radiogroup" aria-label="Theme"></div>
     </footer>
   )
 }
@@ -183,18 +156,63 @@ export function accountIntro(path: '/reset' | '/settings/delete' | '/settings/re
   )
 }
 
+export function ErrorDetails({
+  step,
+  status,
+  providerStatus,
+  code,
+}: {
+  step: string
+  status: number
+  providerStatus?: number
+  code?: string
+}) {
+  return (
+    <details class="error-details">
+      <summary>Error details</summary>
+      <dl>
+        <dt>Step</dt>
+        <dd>{step}</dd>
+        <dt>AT Fire Sync</dt>
+        <dd>HTTP {status}</dd>
+        {providerStatus !== undefined && (
+          <>
+            <dt>Provider</dt>
+            <dd>HTTP {providerStatus}</dd>
+          </>
+        )}
+        {code && (
+          <>
+            <dt>OAuth error</dt>
+            <dd>
+              <code>{code}</code>
+            </dd>
+          </>
+        )}
+      </dl>
+    </details>
+  )
+}
+
 export function login(
-  target?: '/pair' | '/settings' | '/settings/clients',
+  target?: '/pair' | '/settings' | '/settings/clients' | '/bookmarks',
   mobile?: string,
   retry?: { handle: string; unresolved: boolean },
 ) {
-  const qr = target === '/pair'
+  const heading =
+    target === '/pair'
+      ? 'Pair a mobile device'
+      : target === '/bookmarks'
+        ? 'Open your Firefox bookmarks'
+        : target
+          ? 'Account & devices'
+          : 'Sign in to Firefox'
   return String(
     <section class="sheet">
       <div class="eyebrow">AT Fire Sync</div>
-      <h1>{qr ? 'Pair a mobile device' : target ? 'Account & devices' : 'Sign in to Firefox'}</h1>
+      <h1>{heading}</h1>
       <p>
-        {qr
+        {target === '/pair' || target === '/bookmarks'
           ? 'Sign in with the same Atmosphere account you use for Sync. Then unlock with your passkey or recovery key.'
           : target
             ? 'Sign in with your Bluesky or other Atmosphere account to manage your Firefox devices. You won’t need your Sync recovery key.'
@@ -210,8 +228,17 @@ export function login(
               : 'We couldn’t reach your sign-in provider. Try again shortly.'}
           </p>
         )}
+        {retry && (
+          <ErrorDetails
+            step={retry.unresolved ? 'Verify handle' : 'Find sign-in provider'}
+            status={retry.unresolved ? 400 : 503}
+          />
+        )}
         <label for="handle">Handle or username</label>
-        <actor-typeahead host="https://public.api.bsky.app" rows="4">
+        {mobile !== undefined && <input type="hidden" name="mobile" value={mobile} />}
+        {target ? <input type="hidden" name="return" value={target} /> : null}
+        {/* Manual login remains usable if the picker bundle cannot load. */}
+        <div id="actor-picker">
           <input
             name="handle"
             value={retry?.handle}
@@ -224,16 +251,18 @@ export function login(
             maxLength={254}
             placeholder="alice.bsky.social"
           />
-        </actor-typeahead>
-        <p id="search-status" role="status" hidden></p>
-        {mobile !== undefined && <input type="hidden" name="mobile" value={mobile} />}
-        {target ? <input type="hidden" name="return" value={target} /> : null}
-        <button class="pill primary" data-continue="">
-          Continue <Arrow />
-        </button>
+          <button class="pill primary">
+            Continue <Arrow />
+          </button>
+        </div>
       </form>
       <p>You’ll enter your password only on your provider’s site.</p>
       <a href="/setup">View setup instructions</a>
+      {target === '/bookmarks' && (
+        <p>
+          <a href="/bookmarks?demo">Explore a sample library</a>
+        </p>
+      )}
     </section>,
   )
 }
@@ -280,6 +309,12 @@ export const privacy = String(
       that copy with the passkey name, credential ID and encryption parameters. Your passkey secret
       stays on your device or with your passkey provider. Removing the backup doesn’t delete the
       passkey.
+    </p>
+    <h2>Bookmark privacy</h2>
+    <p>
+      The bookmark manager decrypts and searches your library in this tab. It locks after 15
+      minutes. Locking does not clear your clipboard or browser history. When you choose a sharing
+      destination, that service receives the URL you reviewed, even if you cancel there.
     </p>
     <h2>Disconnecting</h2>
     <p>

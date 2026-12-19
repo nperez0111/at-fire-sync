@@ -7,7 +7,7 @@ import { text, derive, encrypt } from './keys.js'
 import { firefox, deliver } from './webchannel.js'
 import { supported, unlock } from './passkey.js'
 import { recalled, remember } from './session.js'
-import { setupKeyFile } from './key-file.js'
+import { KeyFile } from './key-file.jsx'
 
 function drawQR(canvas, url) {
   const { data } = encode(url, { ecc: 'M', border: 4 })
@@ -33,7 +33,7 @@ async function comparisonNumber(key, flow) {
   return String(new DataView(bytes).getUint32(0) % 1000000).padStart(6, '0')
 }
 
-function Pairing({ phone, fragment, username }) {
+function Pairing({ phone, channelId, channelKey, username }) {
   const recovery = useRef(null)
   const canvas = useRef(null)
   const pollingRef = useRef()
@@ -60,10 +60,6 @@ function Pairing({ phone, fragment, username }) {
     clear()
     setScreen({ message })
   }
-
-  useEffect(() => {
-    if (!phone && screen.initial) return setupKeyFile(recovery.current)
-  }, [screen.initial])
 
   useEffect(() => {
     if (!phone) {
@@ -102,8 +98,8 @@ function Pairing({ phone, fragment, username }) {
   }
 
   async function scan() {
-    const id = fragment.get('channel_id')
-    const key = fragment.get('channel_key')
+    const id = channelId
+    const key = channelKey
     if (!id || !key) throw Error('In Firefox Settings, tap “Ready to Scan” and scan a new QR code.')
     const { ticket, name, account, mobile } = await post('/pair/join', {
       id,
@@ -286,16 +282,7 @@ function Pairing({ phone, fragment, username }) {
                     placeholder="Autofill or paste your saved key"
                     readOnly={busy}
                   />
-                  <label for="key-file">Or choose your saved .txt file</label>
-                  <input
-                    type="file"
-                    id="key-file"
-                    accept=".txt"
-                    aria-describedby="key-file-help"
-                    disabled={busy}
-                  />
-                  <small id="key-file-help">The file stays on this device.</small>
-                  <p role="status" id="key-file-result"></p>
+                  <KeyFile fieldRef={recovery} disabled={busy} />
                   <button type="submit" class="af-action" id="qr-action" disabled={busy}>
                     Show QR code
                   </button>
@@ -335,7 +322,12 @@ export function setupQR() {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   const { mode, username } = document.querySelector('#qr-screen').dataset
   render(
-    <Pairing phone={mode === 'phone'} username={username} fragment={fragment} />,
+    <Pairing
+      phone={mode === 'phone'}
+      username={username}
+      channelId={fragment.get('channel_id')}
+      channelKey={fragment.get('channel_key')}
+    />,
     document.querySelector('#qr-controls'),
   )
 }

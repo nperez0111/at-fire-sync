@@ -6,35 +6,47 @@ import { hash, random } from '../src/core/crypto.ts'
 import { keys } from '../src/core/keys.ts'
 import { Store } from '../src/core/store.ts'
 import { androidClient } from '../src/firefox/identity.ts'
+// @ts-expect-error Browser entrypoint is plain JS.
+import { connectFirefox, newKey } from '../src/client/signin.jsx'
+
+test('invalid keys and navigation away both stop sign-in before account access', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  try {
+    const controller = new AbortController()
+    await expect(connectFirefox('bad', vi.fn(), controller.signal)).rejects.toThrow(
+      'full recovery key',
+    )
+    const pending = connectFirefox(newKey(), vi.fn(), controller.signal)
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 test('desktop profile prompt shows the handle, waits for a decision and offers help on retry', async () => {
-  const fields: Record<string, any> = {}
-  const querySelector = (id: string) =>
-    (fields[id] ??= { value: '', dataset: {}, addEventListener() {}, removeAttribute() {} })
-  fields['#unlock-passkey'] = false
+  const prompt = vi.fn()
+  const { signal } = new AbortController()
+  const key = newKey()
   const bridge = new EventTarget()
   const requests: any[] = []
   bridge.addEventListener('WebChannelMessageToChrome', (event) => {
     requests.push(JSON.parse((event as CustomEvent).detail))
   })
-  vi.stubGlobal('document', { querySelector })
   vi.stubGlobal('fetch', async () =>
     Response.json({ uid: 'stable', email: 'stable@at.invalid', promptHandle: '@alice.example' }),
   )
   for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent'] as const)
     vi.stubGlobal(name, bridge[name].bind(bridge))
   try {
-    vi.resetModules()
-    // @ts-expect-error Browser entrypoint is plain JS.
-    await import('../src/client/signin.js')
-    await vi.waitFor(() => expect(fields['#key-form'].onsubmit).toBeTypeOf('function'))
-    fields['#key-saved'].checked = true
     vi.useFakeTimers()
     const submit = async () => {
       const sent = new Promise<void>((resolve) =>
         bridge.addEventListener('WebChannelMessageToChrome', () => resolve(), { once: true }),
       )
-      const done = fields['#key-form'].onsubmit({ preventDefault() {} })
+      const done = connectFirefox(key, prompt, signal)
       await sent
       return { done }
     }
@@ -42,19 +54,18 @@ test('desktop profile prompt shows the handle, waits for a decision and offers h
     const { id, message } = requests[0]
     expect(message.data).toMatchObject({ uid: 'stable', email: '@alice.example' })
     await vi.advanceTimersByTimeAsync(20000)
-    expect(fields['#key-submit'].disabled).toBe(true)
+    expect(prompt).toHaveBeenLastCalledWith(true)
     bridge.dispatchEvent(
       new CustomEvent('WebChannelMessageToContent', {
         detail: { id, message: { messageId: message.messageId, data: { ok: false } } },
       }),
     )
-    await first.done
-    expect(fields['.af-setup output'].textContent).toContain('didn’t link')
+    await expect(first.done).rejects.toThrow('didn’t link')
     const retry = await submit()
+    const timeout = expect(retry.done).rejects.toThrow('profile dialog')
     await vi.advanceTimersByTimeAsync(90000)
-    await retry.done
-    expect(fields['.af-setup output'].textContent).toContain('profile dialog')
-    expect(fields['#profile-help'].hidden).toBe(false)
+    await timeout
+    expect(prompt.mock.calls).toEqual([[true], [true]])
     expect(requests.map(({ message }) => message.command)).toEqual(
       Array(2).fill('fxaccounts:can_link_account'),
     )
@@ -118,10 +129,6 @@ for (const client_id of [iosClient, androidClient])
             headers: pageHeaders(origin, did, cookie),
           }),
         )
-      const fields: Record<string, any> = {}
-      const querySelector = (id: string) =>
-        (fields[id] ??= { value: '', addEventListener() {}, removeAttribute() {}, dataset: {} })
-      fields['#unlock-passkey'] = false
       const bridge = new EventTarget()
       let code = ''
       let session = ''
@@ -144,21 +151,18 @@ for (const client_id of [iosClient, androidClient])
         } else if (message.command === 'fxaccounts:login') session = message.data.sessionToken
         else if (message.data.state === state) code = message.data.code
       })
-      vi.stubGlobal('document', { querySelector })
       vi.stubGlobal('fetch', async (path: string, options: { body: string }) =>
         Response.json(await post(path, options.body)),
       )
       for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent'] as const)
         vi.stubGlobal(name, bridge[name].bind(bridge))
       try {
-        vi.resetModules()
-        // @ts-expect-error Browser entrypoint is plain JS.
-        await import('../src/client/signin.js')
-        await vi.waitFor(() => expect(fields['#key-form'].onsubmit).toBeTypeOf('function'))
-        const key = fields['#recovery'].value.slice(14)
+        const value = newKey()
+        const key = value.slice(14)
         expect(key).toHaveLength(86)
-        fields['#key-saved'].checked = true
-        await fields['#key-form'].onsubmit({ preventDefault() {} })
+        const prompt = vi.fn()
+        expect(await connectFirefox(value, prompt, new AbortController().signal)).toBe(true)
+        expect(prompt).not.toHaveBeenCalled()
         expect(created).toBe(true)
         expect((await db.get(keys.link(did))).origin).toBe(origin)
         expect(commands).toEqual([

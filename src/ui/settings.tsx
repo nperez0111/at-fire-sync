@@ -39,6 +39,8 @@ function Storage({ status }: { status: SyncStatus }) {
   return (
     <section class="af-panel storage">
       <h2>Synced data</h2>
+      <a href="/bookmarks">Manage bookmarks</a> ·{' '}
+      <a href="/settings/records">Browse decrypted records</a>
       <dl class="statistics">
         <div>
           <dt>Sync payload</dt>

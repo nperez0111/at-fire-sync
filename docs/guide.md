@@ -99,6 +99,71 @@ blocks further authenticated Sync requests immediately, even with an existing to
 Disconnecting doesn’t erase a device’s local data. To return to Firefox defaults,
 sign out in Firefox and reset the custom account setting.
 
+### Manage bookmarks
+
+Open `/bookmarks` and sign in with the AT account you use for Firefox Sync.
+Unlock with your passkey or recovery key. Your browser decrypts the bookmarks
+and searches locally. Use **Refresh** to pick up changes from other devices.
+Select the folder beside a bookmark to see it in Firefox order. Use the
+path above the folder name to go up a level. On a phone, tap **Folders**
+at the bottom to browse the folder tree.
+Use **+ New** or the actions in an empty folder to add a bookmark or folder,
+or **•••** beside an item to edit, move, reorder or delete it. Only empty
+folders can be deleted. Open a folder and use **•••** beside its name to
+rename, move or delete it. Firefox’s four built-in folders can’t be deleted.
+Hide an empty one from the sidebar in this tab, then choose **Show hidden
+folders** to restore it. Changes to bookmarks go to your Space and reach Firefox on sync.
+Changes appear immediately. You can keep browsing while **Saving…** is
+visible. If a save is unconfirmed, refresh and check the folder before trying again.
+If some records can’t be decrypted, you can still browse the readable items.
+Editing stays off until a refresh loads the complete library.
+
+JavaScript bookmarks are labeled **Bookmarklet**. You can view and copy the
+code, but the manager never runs it or offers it for sharing.
+
+Choose **••• → Share** to review or edit the URL before opening Bluesky,
+Semble or Kipclip. Opening the destination sends it the URL, including any
+query parameters, even if you don’t finish the post or save there.
+**Lock** clears the library from the tab, as does the 15-minute timeout.
+Locking leaves you signed in. Sign out on shared devices.
+Try `/bookmarks?demo` for a sample library that resets on reload.
+
+If unlocking fails, check the account shown above the recovery key field.
+A key mismatch applies to that account’s current Sync data. If the message
+instead says the Space or its snapshot is missing or unreadable, keep your
+key and any working Firefox profile. **Don’t reset Sync to fix a read error.**
+When asking for help, share the error message without the recovery key.
+
+### Live tabs from Zen
+
+If Zen has synced its `spaces` collection, **Live tabs** appears in Bookmarks.
+Choose a space to see its Essentials, pinned folders and tabs. Search filters
+the current space. **Refresh** picks up the latest sync; your devices apply
+changes when they sync.
+
+Use the bookmark icon on a web tab to save it to a Firefox folder. From a
+bookmark, choose **••• → Send to Zen** to pin it in a space or folder.
+Both keep the original by default. To move instead, check the removal option.
+Saving and removing are separate sync writes. If the second fails, check both
+places before retrying.
+
+Use **•••** on a tab to move it to another space or folder, or close it on
+synced devices. Moving into a folder pins the tab. Shared Essentials, split
+panes and live-folder tabs can be bookmarked but are managed in Zen.
+
+### Browse your Sync records
+
+Sign in at `/settings` and choose **Browse decrypted records**.
+Check the displayed account, then paste your recovery key or select
+its file. Choose a collection and use **Load more** to append up to 25 records
+at a time to the same JSON array. Refreshing or switching collections starts over. This
+can reveal passwords and the keys in `crypto/keys`, so keep the screen private.
+
+AT Fire Sync fetches records from your Space. Your browser decrypts them locally.
+
+**Lock** clears the decrypted view and key from the tab. This also happens
+after 15 minutes.
+
 ## Trust model
 
 **Choose the server as carefully as you choose software that handles your

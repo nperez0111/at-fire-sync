@@ -24,33 +24,11 @@ export function GuideImage({
 
 export const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const
 
-export function Copy({
-  id,
-  label = 'Copy',
-  describedBy,
-}: {
-  id: string
-  label?: string
-  describedBy?: string
-}) {
-  return (
-    <button
-      type="button"
-      class="af-small"
-      data-copy={id}
-      aria-describedby={describedBy}
-      aria-live="polite"
-    >
-      {label}
-    </button>
-  )
-}
-
 export function Value({ id, text }: { id: string; text: string }) {
   return (
     <div class="af-value">
       <code id={id}>{text}</code>
-      <Copy id={id} describedBy={id} />
+      <span data-copy-target={id}></span>
     </div>
   )
 }

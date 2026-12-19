@@ -1,66 +1,44 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 // @ts-expect-error Browser module is plain JS.
-import { setupKeyFile } from '../src/client/key-file.js'
+import { keyReader } from '../src/client/key-file.jsx'
 
 const key = '1711000000000-' + 'A'.repeat(86)
 const other = '1711000000001-' + 'B'.repeat(86)
 
-afterEach(() => vi.unstubAllGlobals())
-
-function setup(compare?: () => string) {
-  let choose: () => Promise<void>
-  const picker = {
-    files: [] as File[],
-    value: '',
-    addEventListener: (_: string, handler: typeof choose) => (choose = handler),
-  }
-  const field = Object.assign(new EventTarget(), { value: key })
-  const result = { textContent: '' }
-  vi.stubGlobal('document', {
-    querySelector: (id: string) => (id === '#key-file' ? picker : result),
-  })
-  vi.stubGlobal('addEventListener', vi.fn())
-  setupKeyFile(field, compare)
-  return {
-    field,
-    result,
-    select(file: File) {
-      picker.files = [file]
-      picker.value = file.name
-      const done = choose()
-      expect(picker.value).toBe('')
-      return done
-    },
-  }
-}
-
 test('setup compares against the current key without changing the field or firing input', async () => {
   let generated = key
-  const { field, result, select } = setup(() => generated)
+  const report = vi.fn()
+  const reader = keyReader(report)
   const input = vi.fn()
-  field.addEventListener('input', input)
   const file = new File([other + '\n'], 'key.txt')
-  await select(file)
-  expect(result.textContent).toContain('doesn’t match')
-  const pending = select(file)
+  await reader.choose(file, input, () => generated)
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining('doesn’t match'))
+  const pending = reader.choose(file, input, () => generated)
   generated = other
   await pending
-  expect(result.textContent).toContain('matches')
-  expect(field.value).toBe(key)
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining('matches'))
   expect(input).not.toHaveBeenCalled()
 })
 
 test('loads one key, respects newer edits and never echoes file data or read errors', async () => {
-  const { field, result, select } = setup()
+  let message = ''
+  let value = key
+  const reader = keyReader((text: string) => {
+    message = text
+  })
+  const select = (file: File) =>
+    reader.choose(file, (text: string) => {
+      value = text
+    })
   const file = new File(['\uFEFF' + other + '\r\n'], 'key.TXT')
   await select(file)
-  expect(field.value).toBe(other)
+  expect(value).toBe(other)
   const pending = select(file)
-  field.value = key
-  field.dispatchEvent(new Event('input'))
+  value = key
+  reader.reset()
   await pending
-  expect(field.value).toBe(key)
-  expect(result.textContent).toBe('')
+  expect(value).toBe(key)
+  expect(message).toBe('')
 
   const unreadable = new File([], 'private.txt')
   unreadable.text = async () => {
@@ -72,10 +50,30 @@ test('loads one key, respects newer edits and never echoes file data or read err
     new File([other + ' '.repeat(1024)], 'private.txt'),
     unreadable,
   ]) {
-    await select(invalid)
-    expect(field.value).toBe('')
-    expect(result.textContent).toBeTruthy()
-    expect(result.textContent).not.toContain(other)
-    expect(result.textContent).not.toContain('private')
+    value = key
+    const done = select(invalid)
+    expect(value).toBe('')
+    await done
+    expect(message).toBeTruthy()
+    expect(message).not.toContain(other)
+    expect(message).not.toContain('private')
   }
+})
+
+test('a later selection wins and the size limit is inclusive', async () => {
+  const report = vi.fn()
+  const input = vi.fn()
+  const reader = keyReader(report)
+  const first = new File([key], 'key.txt')
+  let resolve!: (value: string) => void
+  first.text = () =>
+    new Promise((done) => {
+      resolve = done
+    })
+  const pending = reader.choose(first, input)
+  await reader.choose(new File([other.padEnd(1024)], 'other.txt'), input)
+  resolve(key)
+  await pending
+  expect(input.mock.calls).toEqual([[''], [''], [other]])
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining('loaded'))
 })

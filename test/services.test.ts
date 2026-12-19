@@ -107,6 +107,13 @@ test('only public guides share compressed HTML, independent of browser and query
     assert.match(response.headers.get('vary')!, /accept-encoding/i)
     const text = gunzipSync(await response.arrayBuffer()).toString()
     assert.ok(text.includes(`rel="canonical" href="${origin}${path}"`))
+    if (path === '/') {
+      assert.match(text, /<h1\b/)
+      assert.match(text, /<summary>Do I need a Mozilla account\?<\/summary>/)
+      for (const target of ['/setup', '/setup/ios', '/setup/android', '/privacy']) {
+        assert.ok(text.includes(`href="${target}"`), `Missing server-rendered link: ${target}`)
+      }
+    }
     const device = path.split('/')[2]
     const image =
       origin +
@@ -184,7 +191,10 @@ test('Zen Sync from preferences opens connect without forwarding URL credentials
   const connected = await app.request('/connect', {
     headers: { cookie: await browserCookie(db, did) },
   })
-  assert.match(await connected.text(), /id="recovery"/)
+  const document = await connected.text()
+  assert.match(document, /id="connect-controls"/)
+  assert.match(document, /src="\/signin.js"/)
+  assert.doesNotMatch(document, /id="recovery"/)
   assert.equal((await app.request('/?service=sync')).status, 200)
 })
 

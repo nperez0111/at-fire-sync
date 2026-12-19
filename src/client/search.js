@@ -1,37 +1,42 @@
 // The picker silently clears its list on errors. Keep manual entry usable
 // and retry a transient search outage once, only for the current query.
-const status = document.querySelector('#search-status')
-const input = document.querySelector('#handle')
-input.addEventListener('input', () => {
-  status.hidden = true
-})
+// The build injects searchHandles into the single login picker’s fetch call.
+let picker
+
+export function connectSearch(input, report) {
+  const clear = () => report('')
+  input.addEventListener('input', clear)
+  picker = { input, report }
+  return () => {
+    input.removeEventListener('input', clear)
+    picker = undefined
+  }
+}
 
 export async function searchHandles(url, signal) {
   const query = url.searchParams.get('q')
   const handle = query.trim().replace(/^@/, '')
   if (!handle) return Response.json({ actors: [] })
   url.searchParams.set('q', handle)
-  const current = () => !signal.aborted && input.value === query
+  const active = picker
+  const current = () => !signal.aborted && active === picker && active?.input.value === query
   signal.addEventListener(
     'abort',
     () => {
-      status.hidden = true
+      if (active === picker) active.report('')
     },
     { once: true },
   )
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!current()) throw new DOMException('Search superseded', 'AbortError')
-    if (attempt) {
-      status.hidden = false
-      status.textContent = 'Retrying handle search…'
-    }
+    if (attempt) active.report('Retrying handle search…')
     try {
       const response = await fetch(url, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
         referrerPolicy: 'no-referrer',
       })
       if (response.ok) {
-        if (current()) status.hidden = true
+        if (current()) active.report('')
         return response
       }
       if (response.status < 500) break
@@ -41,8 +46,7 @@ export async function searchHandles(url, signal) {
     if (!attempt) await new Promise((resolve) => setTimeout(resolve, 350))
   }
   if (current()) {
-    status.hidden = false
-    status.textContent = 'Suggestions are unavailable. Enter your full handle to continue.'
+    active.report('Suggestions are unavailable. Enter your full handle to continue.')
   }
   // An error makes the picker abort its controller and hide the fallback hint.
   return Response.json({ actors: [] })

@@ -1,7 +1,10 @@
+import { OAuthCallbackError, OAuthResponseError } from '@atproto/oauth-client-node'
 import type { H3Event } from 'nitro'
 import { Failure, RecoveryKeyMismatch } from '../core/validation.ts'
 import { render } from './render.ts'
 import { UnsupportedFormat } from '../space/format.ts'
+import { SpaceFailure } from '../space/personal.ts'
+import { ErrorDetails } from '../ui/site.tsx'
 
 function statusOf(error: unknown) {
   return error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
@@ -42,9 +45,74 @@ function resetReason(error: unknown, status: number, path: string) {
   return starting ? reasons.provider : reasons.unavailable
 }
 
-export function failureResponse(error: unknown, event: H3Event) {
+const oauthReasons = new Map([
+  ['invalid_client', 'Your provider couldn’t verify AT Fire Sync’s credentials.'],
+  ['unauthorized_client', 'Your provider doesn’t allow AT Fire Sync to use this sign-in method.'],
+  ['invalid_scope', 'Your provider rejected the requested permissions.'],
+  ['access_denied', reasons.denied],
+  [
+    'invalid_grant',
+    'Your provider rejected the sign-in code. It may have expired or already been used.',
+  ],
+  ['invalid_request', 'Your provider rejected the sign-in request.'],
+  ['server_error', 'Your provider encountered an internal error.'],
+  ['temporarily_unavailable', 'Your provider is temporarily unavailable.'],
+])
+
+function signInDetails(error: unknown, status: number, path: string) {
+  if (status === 429) return { step: 'Check request limit' }
+  const callback = path === '/callback'
+  if (!callback && path !== '/login') return
+  if (status === 403)
+    return {
+      step: callback ? 'Verify sign-in session' : 'Verify sign-in form',
+      reason: callback
+        ? 'This sign-in expired, was already used, or belongs to another browser. Start again in the same browser and use the newest sign-in tab.'
+        : 'The sign-in form could not be verified. Open a fresh sign-in page and try again.',
+    }
+  if (status === 400 && !callback)
+    return {
+      step: 'Validate sign-in form',
+      reason: 'Enter your full handle, including the domain, like alice.bsky.social.',
+    }
+  // Provider descriptions and exception messages can contain private request data.
+  const cause = error instanceof OAuthCallbackError ? error.cause : error
+  const code =
+    cause instanceof OAuthResponseError
+      ? cause.error
+      : error instanceof OAuthCallbackError
+        ? (error.params.get('error') ?? undefined)
+        : undefined
+  const reason = code && oauthReasons.get(code)
+  return {
+    step: callback ? 'Complete sign-in after redirect' : 'Start authorization',
+    reason:
+      reason ||
+      (cause instanceof OAuthResponseError ? 'Your provider returned an error.' : undefined),
+    code: reason ? code : undefined,
+    providerStatus: cause instanceof OAuthResponseError ? cause.status : undefined,
+  }
+}
+
+export function recordsReason(error: unknown, path: string) {
+  if (!path.startsWith('/settings/records/')) return
+  if (error instanceof RecoveryKeyMismatch) return 'recovery_key_mismatch'
+  if (error instanceof UnsupportedFormat) return 'unsupported_format'
+  if (error instanceof SpaceFailure) return error.reason
+}
+
+export function failureResponse(
+  error: unknown,
+  event: H3Event,
+  code: ReturnType<typeof recordsReason>,
+) {
   const status = statusOf(error)
   const path = event.url.pathname
+  if (code) {
+    const response = Response.json({ code }, { status })
+    if (status === 503) response.headers.set('retry-after', '10')
+    return response
+  }
   if (error instanceof UnsupportedFormat && (path === '/finish' || path === '/pair/start'))
     return Response.json({ code: 'unsupported_format' }, { status })
   const action =
@@ -61,6 +129,10 @@ export function failureResponse(error: unknown, event: H3Event) {
         <section class="sheet">
           <h1>{action === 'reset' ? 'Could not reset Sync' : 'Could not delete your account'}</h1>
           <p>{resetReason(error, status, path)}</p>
+          <ErrorDetails
+            step={action === 'reset' ? 'Reset Sync' : 'Delete account'}
+            status={status}
+          />
           <a href={action === 'reset' ? '/reset' : '/settings/delete'}>Try again</a>
         </section>,
       ),
@@ -87,6 +159,7 @@ export function failureResponse(error: unknown, event: H3Event) {
         <section class="sheet">
           <h1>Couldn’t rename this device</h1>
           <p>{reason}</p>
+          <ErrorDetails step="Rename device" status={status} />
           <a href="/settings/clients">Return to devices</a>
         </section>,
       ),
@@ -101,7 +174,8 @@ export function failureResponse(error: unknown, event: H3Event) {
         ? 'Too many attempts. Try again in a minute.'
         : event.url.pathname === '/finish' && status === 503
           ? 'Could not open your Space. Confirm that your provider supports Spaces and approve the storage permissions.'
-          : 'Could not complete sign-in. Check your handle and try again in the same browser.'
+          : 'Could not complete sign-in.'
+  const detail = signInDetails(error, status, path)
   const mismatch =
     error instanceof RecoveryKeyMismatch &&
     (event.url.pathname === '/finish' || event.url.pathname === '/pair/start')
@@ -110,6 +184,17 @@ export function failureResponse(error: unknown, event: H3Event) {
         String(
           <section class="sheet">
             <h1>{message}</h1>
+            {detail?.reason && <p>{detail.reason}</p>}
+            {status !== 404 && (
+              <ErrorDetails
+                step={
+                  detail?.step ?? (path === '/finish' ? 'Open Firefox Space' : 'Complete sign-in')
+                }
+                status={status}
+                code={detail?.code}
+                providerStatus={detail?.providerStatus}
+              />
+            )}
             <a href="/signin">Try again</a> · <a href="/setup">Setup guide</a>
           </section>,
         ),

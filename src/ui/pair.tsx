@@ -10,9 +10,8 @@ export function screen(phone: boolean, username?: string, binding?: string) {
         data-username={username}
         data-account-binding={binding}
       >
-        <div id="qr-controls">
-          <noscript>Turn on JavaScript to pair your devices.</noscript>
-        </div>
+        <div id="qr-controls"></div>
+        <noscript>Turn on JavaScript to pair your devices.</noscript>
         <p>
           <a href={phone ? '/setup' : '/pair'}>{phone ? 'Setup guide' : 'Start over'}</a>
         </p>
