@@ -1,20 +1,29 @@
 # AT Fire Sync
 
 Each replica serves the website, AT OAuth callback, Firefox account endpoints,
-token server and SyncStorage. Nitro routes are the public interface; Hono JSX
-renders the website. Use one process with SQLite or several identical processes
-with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
+token server and SyncStorage. Nuxt renders the website; Nitro routes serve its
+API and the protocol endpoints. Use one process with SQLite or several identical
+processes with [shared PostgreSQL](cluster.md). Replicas use the same origin, database,
 encryption key and Space type. Admission limits and verified content caches are
 per process; authorization and account serialization must work on every replica.
 
 ## Website rendering
 
-Each route returns a complete Hono JSX document. The homepage, help text,
-setup instructions and account summaries come from the server. Interactive
-areas such as the account picker, recovery controls and bookmark manager
-mount independent Hono JSX DOM component trees. The browser handles navigation
-between documents. Within a tree, components own the markup and state, and
-effects connect them to browser events and services.
+Each page navigation loads a new document with its own Content Security Policy.
+`src/middleware/pages.ts` filters page queries before Nuxt serializes the URL.
+It leaves signed protocol targets untouched. For pages that need account data,
+it dispatches a local `/api/` request through `src/http/page-data.ts`.
+The request carries the trusted client address in server context and forwards
+only the picker cookie for sign-in or the session cookie for other pages.
+Middleware handles redirects before rendering. `usePageData` reads the matching
+model from request context and reuses it during hydration, so one-time notices
+and setup hints are consumed only once. Only the successful model goes into
+page data. Keep API headers and error bodies out of the payload.
+
+Personalized HTML and hydration data belong to one request. Serve them with
+`Cache-Control: no-store`, including on redirects and errors. Never share a
+page model across sessions. Keep recovery keys, unwrapped passkey
+material and decrypted records out of HTML, Nuxt payloads and shared stores.
 
 The browser unlocks Sync data locally. A mounted session owns its decrypted
 data and pending work. Locking ends that session and removes the private
@@ -46,14 +55,18 @@ within format 3 otherwise. [Cutover readiness](cutover.md) is a separate decisio
 
 ## Where changes belong
 
-- `app/service.ts` creates the shared runtime. Tests supply that same service
-  shape to the file handlers in `test/app.ts`.
+`nuxt.config.ts` sets the server directory to `src/`. Paths below are relative
+to that directory.
+
+- `app/service.ts` creates the shared runtime for the route handlers.
 - `routes/` selects a workflow or small protocol response. `http/handler.ts`
-  applies body limits, error mapping, security headers and timing. GET routes
-  opt into `browser: 'renew'` (await the check) or `'background'` (public
-  guides); the default reads the cookie without extending it. `http/render.ts`
-  selects page policy explicitly: only `picker` allows third-party suggestions,
-  and `key` prevents form submission. Never cache personalized markup.
+  applies body limits, error mapping, security headers and timing. Account
+  routes opt into `browser: 'renew'` to await a session check. Public guides
+  use `middleware/pages.ts` for background checks.
+- `plugins/security.ts` applies `http/security.ts` policies. Restrict script
+  and style nonces to trusted head and bootstrap tags. Only `/signin` allows
+  third-party suggestions. Connection, pairing, recovery and bookmark pages
+  block form submission. Never cache personalized markup.
 - `account/` coordinates browser sign-in, connection, pairing, passkeys,
   settings and reset. `oauth/` owns AT client configuration, grant checks and
   preflight. Firefox client credentials are a separate trust boundary.

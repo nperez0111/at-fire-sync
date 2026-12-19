@@ -4,24 +4,6 @@ import { https } from '../core/validation.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope } from '../space/personal.ts'
 import { remote } from '../space/remote.ts'
-import { dashboard } from '../ui/settings.tsx'
-import { render } from '../http/render.ts'
-
-function warmDashboard() {
-  const content = dashboard({
-    name: 'Firefox Sync',
-    did: 'did:example:warmup',
-    welcome: false,
-    linked: true,
-    clientsFirst: false,
-    devices: [{ id: 'desktop', name: 'Desktop', authorized: true, activity: 1 }],
-    status: {
-      lastSuccess: 1,
-      collections: { tabs: { count: 1, bytes: 1536, modified: 1 } },
-    },
-  })
-  render(content, 'dashboard')
-}
 
 export async function createService({ maintenance = true } = {}) {
   // Nitro's dev worker inherits the mask from Vite and cannot change it.
@@ -41,7 +23,6 @@ export async function createService({ maintenance = true } = {}) {
     await db.close()
     throw error
   }
-  warmDashboard()
   if (maintenance) setInterval(() => maintain(db, path), 60000).unref()
   return {
     getRemote: (client: Parameters<typeof remote>[0], did: string) =>

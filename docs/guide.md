@@ -12,22 +12,27 @@ https://at-fire-sync.nickthesick.com
      then sign out and keep your data on this device. Leave any option to delete
      local data unchecked. Open `about:config` and set
      `identity.fxaccounts.autoconfig.uri` to the origin above.
-   - **iPhone or iPad:** While signed out, open Firefox Settings and tap the
+   - **[iPhone or iPad](https://at-fire-sync.nickthesick.com/setup/ios):** While signed out, open Firefox Settings and tap the
      Firefox version row five times. Scroll back up to **Advanced Sync Settings**.
      Enable only **Use Custom FxA Content Server**. Paste the origin into
      **Custom Account Content Server URI**. Leave the other three switches off.
-   - **Android:** Enable [Sync Debug](https://at-fire-sync.nickthesick.com/setup#android), set the custom Mozilla account server, then stop and reopen Firefox.
-2. **Start sign-in from Firefox Settings.** On iOS, choose **Use Email Instead**.
-   Check that the page opens on your server, enter your handle and approve
-   access to your Space. Opening the website in a tab won’t connect a profile.
+   - **[Android](https://at-fire-sync.nickthesick.com/setup/android):** In **Settings → About Firefox**, tap the Firefox logo five times.
+     Return to **Settings → Sync Debug** and set **Custom Mozilla account server**
+     to the origin above. Leave the Sync and Push server addresses empty.
+     Tap **Stop Firefox**, then reopen it.
+2. **Start sign-in in Firefox.** On desktop, choose **Settings → Sync → Sign in to sync**.
+   On iOS, choose **Settings → Sync and Save Data → Use Email Instead**.
+   On Android, choose **⋮ → Sign in**. Check that `/signin` opens
+   on your server. Enter your handle, then approve Space access on your provider’s site.
 3. **Save your recovery key.** Your browser generates it automatically. Save
    your handle as the username and the key as the password for this site.
    If your manager doesn’t offer to save it, copy it manually or download it
    and keep the file private. Choose the downloaded `.txt` file on the same
-   page to check it before confirming. The file stays on your device.
+   page to check it. The file stays on your device and is unencrypted.
+   Check **I’ve saved my recovery key** and choose **Connect this profile**.
    Until setup finishes, the same signed-in browser can reuse the encrypted
    draft for up to a year if local storage is available. If you see a new key, save it instead.
-   On subsequent devices, use the same server, Atmosphere account and passkey or saved key.
+   On subsequent devices, use the same server and Atmosphere account, then unlock with a passkey or your saved key.
    **Signing back in to your Atmosphere account cannot recover a lost Sync key.**
 4. **Check the transfer.** Enable bookmarks on both devices, create a bookmark
    on one and select **Sync Now** on both. Look for it on the second device.
@@ -38,6 +43,14 @@ https://at-fire-sync.nickthesick.com
 Sync account, even after sign-out. Keep your recovery key. Choose **Create a new
 profile** and repeat setup there, or follow the [desktop merge instructions](https://at-fire-sync.nickthesick.com/setup#profile-limit)
 if both accounts are yours and you want to combine their data.
+
+### Website sign-in and temporary unlock
+
+Open [Account & devices](https://at-fire-sync.nickthesick.com/settings),
+[Bookmarks](https://at-fire-sync.nickthesick.com/bookmarks) or
+[Pair](https://at-fire-sync.nickthesick.com/pair) directly. If prompted, sign in
+at `/signin` to return to that page. Signing out of the website leaves Firefox
+devices connected.
 
 The website keeps you signed in across restarts with a secure HTTP-only cookie
 that renews on account visits and expires after a year of inactivity. Sign out
@@ -70,8 +83,9 @@ in your password manager. A vault entry alone doesn’t confirm a Sync backup.
 ### Lost your recovery key?
 
 Keep working devices signed in. Open [Passkeys & recovery](https://at-fire-sync.nickthesick.com/settings/recovery)
-→ **Recovery key options** and check your downloaded `.txt` files against the
-account. A passkey or a recent sign-in may also let you show the correct key.
+→ **Recovery key options**. Choose a downloaded `.txt` file and select
+**Check key locally**. A passkey or a recent unlock may also let you choose
+**Show recovery key**.
 
 If recovery fails, back up your local copies first. Stop any other server using this
 Firefox Space. From Firefox sign-in or account settings, choose **Forgot your
@@ -90,7 +104,7 @@ To try [QR pairing](https://at-fire-sync.nickthesick.com/pair), configure the
 same origin on the phone first. On the computer, sign in at `/pair`
 and enter the saved key if prompted. Each code lasts up to two minutes and
 refreshes automatically with 20 seconds left while your key is unlocked.
-In Firefox on the phone, choose **Ready to Scan**.
+Choose the QR scanner on Firefox’s sign-in screen (**Ready to Scan** on iOS).
 Scan the code, compare the numbers on both screens, approve on the
 computer and finish on the phone. Use manual sign-in if scanning fails.
 
@@ -101,8 +115,11 @@ sign out in Firefox and reset the custom account setting.
 
 ### Manage bookmarks
 
-Open `/bookmarks` and sign in with the AT account you use for Firefox Sync.
-Unlock with your passkey or recovery key. Your browser decrypts the bookmarks
+The web library covers Firefox bookmarks and [Zen live tabs](#live-tabs-from-zen).
+Use Firefox itself to view synced passwords, history and Firefox tabs.
+
+Open [Bookmarks](https://at-fire-sync.nickthesick.com/bookmarks) with the AT account
+you use for Sync. Unlock with your passkey or recovery key. Your browser decrypts the bookmarks
 and searches locally. Use **Refresh** to pick up changes from other devices.
 Select the folder beside a bookmark to see it in Firefox order. Use the
 path above the folder name to go up a level. On a phone, tap **Folders**
@@ -126,7 +143,7 @@ Semble or Kipclip. Opening the destination sends it the URL, including any
 query parameters, even if you don’t finish the post or save there.
 **Lock** clears the library from the tab, as does the 15-minute timeout.
 Locking leaves you signed in. Sign out on shared devices.
-Try `/bookmarks?demo` for a sample library that resets on reload.
+Try the [sample library](https://at-fire-sync.nickthesick.com/bookmarks?demo) without signing in. It resets on reload.
 
 If unlocking fails, check the account shown above the recovery key field.
 A key mismatch applies to that account’s current Sync data. If the message
@@ -150,19 +167,6 @@ places before retrying.
 Use **•••** on a tab to move it to another space or folder, or close it on
 synced devices. Moving into a folder pins the tab. Shared Essentials, split
 panes and live-folder tabs can be bookmarked but are managed in Zen.
-
-### Browse your Sync records
-
-Sign in at `/settings` and choose **Browse decrypted records**.
-Check the displayed account, then paste your recovery key or select
-its file. Choose a collection and use **Load more** to append up to 25 records
-at a time to the same JSON array. Refreshing or switching collections starts over. This
-can reveal passwords and the keys in `crypto/keys`, so keep the screen private.
-
-AT Fire Sync fetches records from your Space. Your browser decrypts them locally.
-
-**Lock** clears the decrypted view and key from the tab. This also happens
-after 15 minutes.
 
 ## Trust model
 
@@ -202,9 +206,9 @@ on your server to block future Sync requests. This can’t erase earlier downloa
   Interrupted uploads can leave orphans. Revision guards remain to reject stale writers.
   If the server can’t read the format, it stops without overwriting the Space.
   Check your local data and back it up before considering a [reset](#lost-your-recovery-key).
-- **Dashboard:** `/settings` shows the latest successful storage request per device,
-  visible payload bytes, record counts, errors and a local saved-key check. These
-  measurements exclude expired records, chunk encoding and provider overhead.
+- **Dashboard:** `/settings` shows the last successful and failed Sync requests,
+  plus record counts and payload sizes by collection. The sizes exclude
+  expired records, chunk encoding and provider overhead.
   Successful traffic doesn’t prove the receiving browser decrypted a particular item.
 - **Send Tab:** Compatible devices can enqueue and poll commands. Messages are
   retained for up to 28 days, at most 256 per device. No push wakeups are sent.
@@ -221,13 +225,13 @@ timestamp alone doesn’t show that Firefox decrypted it.
 | Client or feature                                             | Evidence                                                                                                                                                                                        | Still to verify                                                        |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | [Desktop](https://at-fire-sync.nickthesick.com/setup)         | The Firefox ESR test transfers bookmarks, history, a saved login and an open tab between two profiles using an in-memory Space. An earlier prototype transferred a bookmark through a live PDS. | Repeat the desktop transfer on the current deployment with a live PDS. |
-| [iPhone](https://at-fire-sync.nickthesick.com/setup#ios)      | A user confirmed two-way sync with desktop.                                                                                                                                                     | Edits and deletions after restart and token renewal.                   |
-| [iPad](https://at-fire-sync.nickthesick.com/setup#ios)        | The guide uses the iPhone setup steps.                                                                                                                                                          | Confirm settings and transfer on an iPad.                              |
-| [Android](https://at-fire-sync.nickthesick.com/setup#android) | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space.                                                                                             | Physical device sign-in and two-way bookmark transfer.                 |
+| [iPhone](https://at-fire-sync.nickthesick.com/setup/ios)      | A user confirmed two-way sync with desktop.                                                                                                                                                     | Edits and deletions after restart and token renewal.                   |
+| [iPad](https://at-fire-sync.nickthesick.com/setup/ios)        | The guide uses the iPhone setup steps.                                                                                                                                                          | Confirm settings and transfer on an iPad.                              |
+| [Android](https://at-fire-sync.nickthesick.com/setup/android) | Firefox 162 on an Android 17 emulator completed native sign-in and synced to a live personal Space.                                                                                             | Physical device sign-in and two-way bookmark transfer.                 |
 | QR pairing                                                    | Automated tests simulate mobile pairing.                                                                                                                                                        | Scan, approve and sync on physical iOS and Android devices.            |
 | Send Tab                                                      | The server queues commands for polling.                                                                                                                                                         | Delivery between physical devices, including after time offline.       |
 
-See the [verification plan](../ROADMAP.md#next-verify-mobile-sync) to help
+See the [verification plan](../ROADMAP.md#compatibility-and-recovery) to help
 test a client. Use a disposable account and fresh profiles.
 
 Keep a separate backup of your data. Your AT provider sets your Space’s storage

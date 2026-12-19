@@ -1,6 +1,7 @@
+import { nextTick } from 'vue'
 import { bookmarkDisplay } from '../bookmark-links.ts'
 import { previewChange, writeChange } from '../library-change.ts'
-import { roots } from './navigation.js'
+import { focusRow, roots } from './navigation.ts'
 
 function index(rows) {
   const items = new Map()
@@ -108,7 +109,7 @@ export function bookmarkActions(state, actions, source, signal) {
     const focused = document.activeElement?.matches('.bookmark-row.pending')
     state.ready = true
     state.pending = undefined
-    actions.finish(message, !!committed && !state.stale, state.stale ? undefined : committed)
+    actions.finish(message, !!committed && !state.stale)
     const defer =
       draft &&
       (draft.unconfirmed ||
@@ -117,10 +118,12 @@ export function bookmarkActions(state, actions, source, signal) {
         document.activeElement?.id === 'find')
     if (defer) state.draft = draft
     actions.syncView()
-    if (focused)
-      document
-        .querySelector('#rows .revealed, #trail:not(:has(~ * .revealed))')
-        ?.focus({ preventScroll: true })
+    if (focused) {
+      // Saving a new item replaces the temporary keyed row in Vue's next render.
+      await nextTick()
+      if (signal.aborted) return
+      focusRow('revealed')
+    }
     if (draft && !defer) actions.review(draft)
   }
   return { reload }

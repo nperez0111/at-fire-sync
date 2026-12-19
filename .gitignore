@@ -8,6 +8,7 @@ node_modules/
 __pycache__/
 .pytest_cache/
 .output/
+.nuxt/
 .nitro/
 dist/
 .vite/
@@ -15,4 +16,4 @@ coverage/
 public/night-flight.png
 public/setup-*.png
 public/og/
-public/site.css
+app/assets/css/fallback.generated.css

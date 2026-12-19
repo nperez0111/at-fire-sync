@@ -10,9 +10,7 @@ import { base64url32, keyId, profile } from '../firefox/identity.ts'
 import { desktopCode, nativeCode } from '../firefox/codes.ts'
 import { sessionKey } from './session-key.ts'
 import { checkPage, pageBinding } from './page-binding.ts'
-import { render, renderPage } from '../http/render.ts'
-import { login } from '../ui/site.tsx'
-import { connectAccount } from '../ui/connect.tsx'
+import type { ConnectPage } from '../../shared/auth.ts'
 import { syncUsername } from './handle.ts'
 import { generationDigest, verifyGeneration } from '../space/generation.ts'
 import { UnsupportedFormat } from '../space/format.ts'
@@ -120,11 +118,12 @@ export async function finishLogin(context: RequestContext) {
   })
 }
 
-export async function connectPage(context: RequestContext) {
+export async function connectPage(
+  context: RequestContext,
+): Promise<ConnectPage | { redirect: string }> {
   const { db, did, browser } = context
-  if (!did || !browser) return renderPage(context, '/connect', login(), 'picker')
-  if (await db.get(keys.resetPending(did)))
-    return new Response(null, { status: 303, headers: { location: '/reset' } })
+  if (!did || !browser) return { redirect: '/signin?returnTo=/connect' }
+  if (await db.get(keys.resetPending(did))) return { redirect: '/reset' }
   const hint = await accountTransaction(db, did, async () => {
     const hint = !!(await db.get(keys.link(did))) || (await db.get(keys.existing(did)))
     if (hint === 'empty') await db.del(keys.existing(did))
@@ -145,35 +144,34 @@ export async function connectPage(context: RequestContext) {
       existing ||
       !!(await db.get(keys.link(did))) ||
       (await db.get(keys.existing(did))) === true
-    if (!linked && existing === undefined)
-      return render(
-        `<section class="sheet"><h1>Could not check your Firefox Space</h1>
-       <p>We couldn’t tell whether you already have a recovery key. Keep your saved key.</p>
-       <a href="/connect">Try again</a> or <a href="/signin">sign in again</a> and allow access to your Firefox Space.</section>`,
-        'standard',
-        503,
-      )
-    // Only the browser has the encrypted draft. Reloading must not rotate either key.
-    let draftKey: string | undefined
-    if (!linked) {
-      const slot = keys.setupDraft(browser)
-      draftKey = await db.get(slot)
-      if (!draftKey) {
-        draftKey = hash(random())
-        await db.set(slot, draftKey, browserLifetime)
-      }
+    if (!linked && existing === undefined) return { unavailable: true, status: 503 } as const
+    // Only a confirmed empty Space can start setup. Reloads and concurrent
+    // tabs must keep using the same key for the encrypted browser draft.
+    const slot = keys.setupDraft(browser)
+    if (!linked && !(await db.get(slot))) await db.set(slot, hash(random()), browserLifetime)
+    return {
+      username,
+      linked,
+      reset: !linked && !!(await db.get(keys.resetComplete(browser))),
+      binding: pageBinding(context),
     }
-    return renderPage(
-      context,
-      '/connect',
-      connectAccount(
-        username,
-        linked,
-        !linked && !!(await db.get(keys.resetComplete(browser))),
-        pageBinding(context),
-        draftKey,
-      ),
-      'key',
+  })
+}
+
+// Keep the draft wrapping key out of both HTML and the Nuxt payload.
+export async function setupDraft(context: RequestContext) {
+  check(context.did, 403)
+  return accountTransaction(context.db, context.did, async () => {
+    const { did, browser } = await checkPage(context)
+    const { db } = context
+    check(
+      !(await db.get(keys.resetPending(did))) &&
+        !(await db.get(keys.link(did))) &&
+        (await db.get(keys.existing(did))) !== true,
+      409,
     )
+    const draftKey = await db.get(keys.setupDraft(browser))
+    check(draftKey, 409)
+    return { draftKey }
   })
 }

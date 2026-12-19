@@ -3,20 +3,20 @@ import { getCookie } from 'h3'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
-import { pagePolicy } from './render.ts'
+import { secureHeaders } from './security.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
-import { failureResponse, recordsReason } from './errors.tsx'
+import { failureResponse, recordsReason } from './errors.ts'
 import { log } from '../core/log.ts'
-import { checkBrowser, renewBrowser } from '../account/browser.ts'
+import { renewBrowser } from '../account/browser.ts'
 import { pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
 type Policy = {
-  browser?: 'renew' | 'background'
+  browser?: 'renew'
   boundPostLimit?: number
   lane?: 'account' | 'storage' | 'login' | 'health'
 }
@@ -45,7 +45,6 @@ export function handler(
     let response: Response
     let reason: ReturnType<typeof recordsReason>
     let release: (() => void) | undefined
-    let background: Promise<unknown> | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
       const { db } = config
@@ -56,11 +55,8 @@ export function handler(
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
       const sid = lane === 'health' ? undefined : getCookie(event, '__Host-session')
       const browser = hash(sid || '')
-      if (sid && req.method === 'GET') {
-        if (sessionPolicy === 'renew') await renewBrowser(event, config, sid, timings)
-        else if (sessionPolicy === 'background')
-          background = checkBrowser(config, sid, url.pathname).catch(() => {})
-      }
+      if (sid && req.method === 'GET' && sessionPolicy === 'renew')
+        await renewBrowser(event, config, sid, timings)
       const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
       if (boundPostLimit !== undefined) {
@@ -104,23 +100,10 @@ export function handler(
         if (storage) response.headers.set('x-weave-backoff', '10')
       }
     } finally {
-      if (background && release) void background.then(release)
-      else release?.()
+      release?.()
     }
     advance('done')
     const total = previous - started
-    if (timings.render !== undefined) {
-      stages.dashboard = stages.handler
-      delete stages.handler
-      log({
-        event: 'dashboard',
-        session_ms: Math.round(stages.session),
-        duration_ms: Math.round(total),
-        restore_ms: Math.round(timings.restore ?? 0),
-        data_ms: Math.round(timings.data ?? 0),
-        render_ms: Math.round(timings.render),
-      })
-    }
     const { headers } = response
     headers.append(
       'server-timing',
@@ -128,12 +111,7 @@ export function handler(
         .map(([name, ms]) => `${name};dur=${ms.toFixed(2)}`)
         .join(', '),
     )
-    headers.set('cache-control', 'no-store')
-    headers.set('referrer-policy', 'same-origin')
-    if (!headers.has('content-security-policy')) headers.set('content-security-policy', pagePolicy)
-    headers.set('x-content-type-options', 'nosniff')
-    headers.set('x-frame-options', 'DENY')
-    headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()')
+    secureHeaders(headers)
     if (lane !== 'health')
       log({
         event: 'request',

@@ -1,0 +1,90 @@
+#library :deep(dialog),
+#library :deep(#library-menu) {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  box-shadow:
+    0 12px 36px #07133921,
+    0 2px 8px #0713390d;
+  overscroll-behavior: contain;
+}
+#library :deep(dialog) {
+  width: min(92%, 460px);
+  padding: clamp(18px, 4vw, 28px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+#library :deep(dialog[open]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+#library :deep(dialog::backdrop) {
+  background: light-dark(#0d133869, #05081a9e);
+  backdrop-filter: blur(2px);
+}
+#library :deep(dialog h2) {
+  font-size: 1.4rem;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  margin-bottom: 4px;
+}
+#library :deep(dialog :is(.primary, button.danger)) {
+  justify-content: center;
+  margin-top: 4px;
+}
+#library :deep(dialog form) {
+  display: contents;
+}
+#library :deep(dialog > button:last-child),
+#library :deep(dialog form > button:last-child) {
+  color: var(--muted);
+}
+#library :deep(dialog :is(input, select)[aria-invalid='true']) {
+  border-color: var(--error);
+}
+#library :deep(dialog form p),
+#library :deep(dialog #action-error) {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+#library :deep(dialog textarea) {
+  width: 100%;
+  height: min(32vh, 16rem);
+  resize: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  font: 14px/1.5 monospace;
+}
+#library :deep(#library-menu) {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 224px;
+  padding: 6px;
+  border-radius: 14px;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+}
+#library :deep(.commands button) {
+  gap: 12px;
+  border-radius: 8px;
+  min-height: 40px;
+}
+#library :deep(.commands hr) {
+  margin: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+#library :deep(.commands button.danger:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--error) 10%, transparent);
+}

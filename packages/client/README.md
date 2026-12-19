@@ -1,7 +1,9 @@
 # @at-fire-sync/client
 
-Browser ESM SDK for AT Fire Sync. Build with `npm run build --prefix packages/client`
-from the repository root. The package includes TypeScript declarations and
+Browser ESM SDK for AT Fire Sync. From the repository root, follow the
+[development setup](../../docs/development.md) to install dependencies,
+then run `pnpm --dir packages/client build`. Run `pnpm test packages/client/test test/integration/client`
+for the SDK unit and integration tests. The package includes TypeScript declarations and
 uses Valibot for runtime validation. Use a secure browser context with Web Crypto.
 
 ### Connect
@@ -215,8 +217,8 @@ await client.custom('notes').create({ id: crypto.randomUUID(), title: 'Reading',
 `username`, `password` and optional form/realm fields). Use `client.collection('passwords')` to inspect the
 full decrypted payload. Validate it before use.
 
-This is the complete login from a [Firefox ESR 153.9.0 test](../../test/desktop.py)
-with synthetic credentials, [decrypted offline](../../test/desktop-offline.ts)
+This is the complete login from a [Firefox ESR 153.9.0 test](../../test/e2e/desktop/firefox.py)
+with synthetic credentials, [decrypted offline](../../test/e2e/desktop/offline.ts)
 using only the recovery key and the simulated provider's Space records:
 
 ```json
@@ -272,7 +274,7 @@ async function inspect(storage: Storage, recoveryKey: string, ids: string[]) {
 ```
 
 The app supplies authenticated storage. Only the derived key ID goes to it.
-`unlock` also works offline with cached [crypto/keys](../../test/portable.test.ts)
+`unlock` also works offline with cached [crypto/keys](../../test/integration/sync/portable.test.ts)
 and the full recovery key. Reuse the collection key (or default) per session.
 Reject integrity failures rather than skipping rows; earlier results may already
 be visible. Use storage directly for non-encrypted records such as `meta/global`.

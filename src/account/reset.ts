@@ -4,16 +4,13 @@ import type { H3Event } from 'nitro'
 import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import type { RequestContext } from '../http/context.ts'
-import { render, renderPage } from '../http/render.ts'
-import { accountIntro } from '../ui/site.tsx'
-import { ResetFailure } from '../http/errors.tsx'
+import type { ResetData } from '../../shared/settings.ts'
+import { ResetFailure } from '../http/errors.ts'
 import { ProviderFailure } from '../space/remote.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
 import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
 import { OfflineEraseRequired, planReset } from '../space/reset.ts'
-import { resetPage } from '../ui/reset.tsx'
-import { deletePage, deletedPage } from '../ui/delete.tsx'
 import { clearBrowser, revokeAccount } from './revoke.ts'
 
 type Action = 'reset' | 'delete'
@@ -40,7 +37,7 @@ function form(ctx: RequestContext, expected?: string) {
 }
 
 async function show(ctx: RequestContext, action: Action) {
-  if (!ctx.did) return renderPage(ctx, paths[action], accountIntro(paths[action]))
+  if (!ctx.did) return { redirect: '/signin?returnTo=/settings' }
   return accountTransaction(ctx.db, ctx.did, async () => {
     const { did, browser, binding } = await account(ctx)
     const ticket = await ctx.db.get(keys.resetAuth(browser))
@@ -51,13 +48,7 @@ async function show(ctx: RequestContext, action: Action) {
     const csrf = auth?.csrf ?? random()
     if (!auth) await ctx.db.set(startKeys[action](browser), csrf, 600)
     const pending = !!(await ctx.db.get(keys.resetPending(did)))
-    return renderPage(
-      ctx,
-      paths[action],
-      action === 'delete'
-        ? deletePage(did, csrf, pending, auth?.erase)
-        : resetPage(did, csrf, !!auth, pending),
-    )
+    return { did, csrf, pending, confirming: !!auth, erase: auth?.erase } satisfies ResetData
   })
 }
 
@@ -80,14 +71,29 @@ async function start(ctx: RequestContext, event: H3Event, action: Action) {
   return redirectWithCookie(event, '__Host-flow', state, url.href)
 }
 
+// Callback and form outcomes must preserve the HTTP status and cookie changes.
+// Only static copy and fixed application paths belong in this document.
+function outcome(title: string, content: string, status = 200) {
+  const response = new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>${title} · AT Fire Sync</title></head>
+    <body><main><h1>${title}</h1>${content}
+    ${status === 200 ? '<a href="/">Return home</a>' : '<a href="/settings">Return to account settings</a>'}
+    </main></body></html>`,
+    { status, headers: { 'content-type': 'text/html; charset=utf-8' } },
+  )
+  if (status === 503) response.headers.set('retry-after', '10')
+  return response
+}
+
 function retry(action: Action, { error, changed }: { error?: unknown; changed?: boolean }) {
   if (error instanceof OfflineEraseRequired)
-    return render(
-      `<section class="sheet"><h1>This Firefox Space needs an offline reset</h1>
-      <p>No data was deleted. This older Space cannot be erased safely online.
+    return outcome(
+      'This Firefox Space needs an offline reset',
+      `<p>No data was deleted. This older Space cannot be erased safely online.
       Contact the server operator to arrange a separate, owner-authorized offline erase.
-      Never send your recovery key.</p></section>`,
-      'standard',
+      Never send your recovery key.</p>`,
       409,
     )
   const message = changed
@@ -95,11 +101,10 @@ function retry(action: Action, { error, changed }: { error?: unknown; changed?: 
     : error instanceof ProviderFailure && error.reason === 'authorization'
       ? 'Sign in again and allow access to your personal Firefox Space.'
       : 'Could not check the records in your personal Firefox Space. Try again shortly.'
-  return render(
-    `<section class="sheet"><h1>Could not verify your Firefox Space</h1>
-    <p>${message} No data was deleted by this attempt.</p>
-    <a href="${paths[action]}">Try again</a></section>`,
-    'standard',
+  return outcome(
+    'Could not verify your Firefox Space',
+    `<p>${message} No data was deleted by this attempt.</p>
+    <p><a href="${paths[action]}">Try again</a></p>`,
     changed ? 409 : 503,
   )
 }
@@ -171,18 +176,21 @@ async function confirm(ctx: RequestContext, event: H3Event, action: Action) {
   const ticket = await db.get(key)
   const data = form(ctx, ticket?.csrf)
   check(ticket.action === action && ticket.did === did && ticket.binding === binding, 403)
-  if (action === 'delete' && data.has('cancel')) {
-    await db.del(key)
+  async function consumeTicket() {
+    check(
+      (await account(ctx)).binding === binding && (await db.consume(key))?.csrf === ticket.csrf,
+      403,
+    )
+  }
+  if (data.has('cancel')) {
+    await accountTransaction(db, did, consumeTicket)
     return new Response(null, { status: 303, headers: { location: '/settings' } })
   }
   check(!data.has('space'))
   check(data.getAll('confirm').length === 1 && data.get('confirm') === 'DELETE')
   return withSyncLock(db, did, async () => {
     await accountTransaction(db, did, async () => {
-      check(
-        (await account(ctx)).binding === binding && (await db.consume(key))?.csrf === ticket.csrf,
-        403,
-      )
+      await consumeTicket()
       if (!ticket.erase) {
         check(
           action === 'delete' && ticket.erase === false && !(await db.get(keys.resetPending(did))),
@@ -243,7 +251,12 @@ async function confirm(ctx: RequestContext, event: H3Event, action: Action) {
 }
 
 function deleted(erased: boolean) {
-  const response = render(deletedPage(erased))
+  const response = outcome(
+    'AT Fire Sync account deleted',
+    `<p>All devices are disconnected. Your Atmosphere account and local Firefox data are unchanged.</p>
+    <p>Your Firefox Sync snapshots and passkey backups were ${erased ? 'erased from' : 'left in'} your AT Space.</p>
+    <p>You can also remove AT Fire Sync from connected apps at your AT provider.</p>`,
+  )
   response.headers.set(
     'Set-Cookie',
     '__Host-session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0',

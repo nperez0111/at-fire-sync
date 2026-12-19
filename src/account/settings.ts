@@ -1,50 +1,53 @@
 import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
-import { renderPage } from '../http/render.ts'
+import { syncErrors, type SettingsData, type SyncStatus } from '../../shared/settings.ts'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
-import { login } from '../ui/site.tsx'
-import { dashboard } from '../ui/settings.tsx'
 import {
   deviceTransaction,
   revokeDeviceInTransaction,
   managedDevices,
 } from '../firefox/registry.ts'
 import { onboarding } from './onboarding.ts'
+import type { H3Event } from 'h3'
+import { clearPickerCookie, consumePicker } from './picker.ts'
 
 export async function settingsPage(context: Context, path: '/settings' | '/settings/clients') {
   const { db, did, browser, origin } = context
-  if (!did || !browser) return renderPage(context, path, login(path), 'picker')
+  if (!did || !browser) return { redirect: `/signin?returnTo=${path}` }
   const start = performance.now()
   const noticeKey = keys.settingsNotice(browser)
   const name = (await db.get(keys.display(did))) || 'Your Firefox Sync'
   const link = await db.get(keys.link(did))
   const binding = link?.secret && link.origin === origin ? hash(link.secret) : undefined
+  const devices = await managedDevices(db, did, binding)
+  const { lastSuccess, lastFailure, error, bytes, collections }: SyncStatus =
+    (await db.get(keys.syncStatus(did))) || {}
   const welcome = path === '/settings' && !!binding && !!(await onboarding(context))?.lastSuccess
   if (welcome) await db.del(keys.onboarding(browser))
   const change = await db.consume(noticeKey)
-  const devices = await managedDevices(db, did, binding)
-  const status = (await db.get(keys.syncStatus(did))) || {}
   const loaded = performance.now()
-  const response = renderPage(
-    context,
-    path,
-    dashboard({
-      welcome,
-      devices,
-      name,
-      did,
-      change,
-      linked: !!binding,
-      status,
-      clientsFirst: path === '/settings/clients',
-    }),
-    'dashboard',
-  )
+  const response = Response.json({
+    welcome,
+    devices,
+    name,
+    did,
+    change,
+    linked: !!binding,
+    status: {
+      lastSuccess,
+      lastFailure,
+      bytes,
+      collections,
+      error: error && !syncErrors.includes(error) ? 'unknown' : error,
+    },
+  } satisfies SettingsData)
   if (context.timings) {
+    const finished = performance.now()
     context.timings.data = loaded - start
-    context.timings.render = performance.now() - loaded
+    context.timings.render = finished - loaded
+    response.headers.append('server-timing', `dashboard;dur=${(finished - start).toFixed(2)}`)
   }
   return response
 }
@@ -72,13 +75,15 @@ function clientsRedirect() {
   return new Response(null, { status: 303, headers: { location: '/settings/clients' } })
 }
 
-export async function logout(context: Context) {
+export async function logout(context: Context, event: H3Event) {
   const { did, browser } = authenticated(context)
   await accountTransaction(context.db, did, async () => {
     await context.db.del(keys.browser(browser))
     await context.db.del(keys.unlock(browser))
     await context.db.del(keys.setupDraft(browser))
+    await consumePicker(context.db, event)
   })
+  clearPickerCookie(event)
   const response = clientsRedirect()
   response.headers.set(
     'Set-Cookie',

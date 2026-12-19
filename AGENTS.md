@@ -16,15 +16,34 @@ data.** SQL holds service state and coordinates requests.
 - Use Node.js 26 and the pnpm version pinned in `package.json`.
   Run `pnpm install --frozen-lockfile` in a fresh checkout. Use `corepack pnpm`
   if pnpm isn't on PATH. Keep `pnpm-lock.yaml` as the only package lock.
-- For disposable local runs use `DB=:memory:`, a test HTTPS `ORIGIN` and
-  loopback binding. A publicly reachable OAuth callback requires a real HTTPS
-  origin. Never point a local fixture at a user's Space by default.
+
+## Development and previews
+
+- **Always prefer the Nuxt dev server (`pnpm dev`). Load the `dev-server-access`
+  skill whenever starting or accessing it.** Reuse an existing preview when
+  possible. Use OpenCode Browse for exploratory QA when connected.
+- Default to loopback, `DB=:memory:` and a test HTTPS `ORIGIN`. Ensure
+  `DATABASE_URL` is unset; it overrides `DB`. Keep fixtures off personal Spaces.
+- In Paseo, binding `0.0.0.0` exposes the server publicly without authentication.
+  Only expose it with user authorization. Honor existing approval for that
+  preview. Follow [development](docs/development.md) for HTTPS and OAuth.
+- Skip routine Docker rebuilds. Reserve image builds for release or packaging
+  verification and native Firefox ESR integration.
 
 ## Where to make changes
 
-- **HTTP:** Nitro discovers method-specific files under `src/routes/`. Keep
+- **Website:** Put Nuxt pages in `app/pages/`, layouts in `app/layouts/`, Vue
+  components in `app/components/` and reusable state in `app/composables/`.
+  Register pages that need account data in `src/middleware/pages.ts` and
+  read the model with `usePageData`. Keep browser cryptography
+  and Firefox WebChannel in `src/client/` and shared contracts in `shared/`.
+  Edit `app/assets/css/base.css` for global styles and `src/ui/social.mjs`
+  for generated previews.
+- **HTTP:** `nuxt.config.ts` sets `serverDir` to `src`. Nitro handlers live
+  under `src/routes/`, including `src/routes/api/` for the website. Keep
   them thin. Use `handler` or `storageHandler` from `src/http/handler.ts` for
   shared request policies. `src/app/service.ts` wires up dependencies.
+  Review `src/http/security.ts` for page-specific Content Security Policy.
 - **Identity:** `src/oauth/` handles AT grants. `src/account/` owns browser
   sign-in, pairing, recovery and settings. `src/firefox/` owns Firefox grants,
   devices, commands and token exchange. A browser session isn't a Sync grant.
@@ -34,16 +53,13 @@ data.** SQL holds service state and coordinates requests.
 - **Persistence:** Use the async Store in `src/core/store.ts`, typed keys in
   `src/core/keys.ts` and Kysely adapters in `src/core/persistence.ts`. SQLite
   is the single-process default; replicas share [PostgreSQL](docs/cluster.md).
-- **UI:** Hono JSX pages live in `src/ui/`; browser code and Firefox WebChannel
-  handling live in `src/client/`. Edit `src/ui/site.css`, not generated
-  `public/site.css`. Edit `src/ui/social.mjs` for generated previews. Check
-  `vite.config.ts` when adding browser entry points or changing asset URLs.
 
 ## Invariants to preserve
 
 1. Keep recovery keys and unwrapped passkey material in the browser. Treat
    Firefox payloads as opaque. Never log tokens, cookies, keys, signed URLs,
-   request bodies or Sync records. Keep personalized pages out of public caches.
+   request bodies or Sync records. Keep personalized SSR data request-scoped
+   and uncached. Keep secrets and decrypted records out of hydration payloads.
 2. Verify Hawk against the original signed target. Recheck the live parent
    grant under the DID lock. Device indexes are for discovery, not authorization.
    Keep remote work outside SQL transactions. Await all Store operations.
@@ -65,15 +81,22 @@ data.** SQL holds service state and coordinates requests.
 
 Run `pnpm check` and `pnpm test` for code changes. Format only touched files
 with `pnpm exec vp fmt <paths>`. Add a regression test for behavior changes.
+Test observable outcomes: what the user sees, what a client receives, or what
+survives a restart. Avoid assertions about source text or private call order.
+Colocate `*.unit.test.ts` in `app/`, `shared/` and `src/`. Use `packages/client/test/`
+for client package unit tests. Run `app/**/*.browser.test.ts` separately
+with `pnpm test:browser` (Vitest Browser Mode in Chromium). Put cross-module tests
+in `test/integration/<domain>/` and reusable fixtures in `test/support/`.
+See [test layout](docs/development.md#choosing-a-test) for the other suites.
 Choose additional checks by what could break:
 
-| Change                                                    | Check                                                                                                                                                                                             |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sign-in, WebChannel, recovery, pairing or end-to-end Sync | `pnpm test:desktop` runs real Firefox ESR in Docker against an offline Space fixture. Mobile bridge tests are simulations; report hardware checks separately.                                     |
-| SyncStorage protocol or HTTP semantics                    | `uv run test/mozilla.py -q -rs` runs the pinned upstream suite. Explain new skips or expected failures.                                                                                           |
-| SQL, locking, revocation or replica behavior              | `bash scripts/test-cluster.sh` exercises separate workers sharing PostgreSQL.                                                                                                                     |
-| Indexes, reads or publication                             | `pnpm exec tsx test/benchmark.ts` and the scenarios in [load testing](docs/load.md). Compare calls and bytes as well as time.                                                                     |
-| SSR, assets, routes or packaging                          | `pnpm build`. For the shipped runtime, `docker build -t at-fire-sync:local .` then `bash scripts/test-image.sh at-fire-sync:local`. Handler tests alone don't exercise Nitro's built route table. |
+| Change                                                    | Check                                                                                                                                                                             |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-in, WebChannel, recovery, pairing or end-to-end Sync | `pnpm test:desktop` runs real Firefox ESR in Docker against an offline Space fixture. Mobile bridge tests are simulations; report hardware checks separately.                     |
+| SyncStorage protocol or HTTP semantics                    | `uv run test/e2e/mozilla/run_syncstorage.py -q -rs` runs the pinned upstream suite. Explain new skips or expected failures.                                                       |
+| SQL, locking, revocation or replica behavior              | `bash scripts/test-cluster.sh` exercises separate workers sharing PostgreSQL.                                                                                                     |
+| Indexes, reads or publication                             | `pnpm exec tsx test/performance/benchmark.ts` and the scenarios in [load testing](docs/load.md). Compare calls and bytes as well as time.                                         |
+| SSR, assets, routes or packaging                          | `pnpm build` then `node test/e2e/runtime/built-server.mjs`. For the shipped runtime, `docker build -t at-fire-sync:local .` then `bash scripts/test-image.sh at-fire-sync:local`. |
 
 ## Delivery and operations
 

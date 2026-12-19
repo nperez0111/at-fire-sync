@@ -33,7 +33,7 @@ export async function checkBrowser(
     const start = performance.now()
     const restored = await restoreOnce(db, did, async () => {
       if (recentlyChecked(db, did) || !(await db.get(keys.at(did)))) return false
-      if (path === '/connect' || (path === '/pair' && (await db.get(keys.link(did)))))
+      if (path === '/api/connect' || (path === '/api/pair' && (await db.get(keys.link(did)))))
         void lookupHandle({ db, oauth }, did).catch(() => {})
       await oauth.restore(did).catch(() => {})
       if (await db.get(keys.at(did))) markChecked(db, did)

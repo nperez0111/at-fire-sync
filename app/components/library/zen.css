@@ -1,0 +1,185 @@
+#library :deep(#zen:not([hidden])) {
+  display: grid;
+  margin-top: 16px;
+  grid-template-columns: minmax(150px, 26%) minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px;
+  background: linear-gradient(145deg, light-dark(#dad9f7, #403755), light-dark(#c6e7ea, #22404a));
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  font:
+    500 15px/1.4 system-ui,
+    sans-serif;
+}
+#library :deep(.zen-panel),
+#library :deep(.zen-rail) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 10px;
+}
+#library :deep(.zen-rail) {
+  overflow: auto;
+}
+#library :deep(.zen-placeholder) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 54px;
+  padding-inline: 10px;
+  color: var(--muted);
+  opacity: 0.16;
+}
+#library :deep(.zen-placeholder::before),
+#library :deep(.zen-placeholder::after) {
+  content: '';
+  border-radius: 8px;
+  background: currentColor;
+}
+#library :deep(.zen-placeholder::before) {
+  flex: 0 0 24px;
+  height: 24px;
+}
+#library :deep(.zen-placeholder::after) {
+  width: min(60%, 240px);
+  height: 10px;
+}
+#library :deep(.zen-placeholder:nth-child(odd)::after) {
+  width: min(42%, 160px);
+}
+#library :deep(.zen-rail .zen-placeholder) {
+  flex: 0 0 112px;
+  height: 46px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library :deep(.zen-placeholder) {
+    animation: zen-pulse 1.2s ease-in-out infinite alternate;
+  }
+  #library :deep(.zen-placeholder:nth-child(odd)) {
+    animation-delay: 180ms;
+  }
+}
+@keyframes zen-pulse {
+  to {
+    opacity: 0.07;
+  }
+}
+#library :deep(.zen-tab span:last-child),
+#library :deep(#zen .zen-rail button span:last-child) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#library :deep(.zen-panel) {
+  border-radius: 15px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+}
+#library :deep(#zen h3) {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 14px 8px 8px;
+}
+#library :deep(#zen h2),
+#library :deep(#zen button),
+#library :deep(.zen-tab) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  background: transparent;
+  text-decoration: none;
+  text-align: start;
+}
+#library :deep(#zen .zen-rail button) {
+  width: 100%;
+  margin-bottom: 4px;
+  font: inherit;
+}
+#library :deep(.zen-row) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+#library :deep(#zen .zen-row button) {
+  width: 40px;
+  height: 40px;
+  justify-content: center;
+  margin: 0;
+  font-size: 20px;
+  color: var(--muted);
+}
+#library :deep(#zen button:hover),
+#library :deep(a.zen-tab:hover),
+#library :deep(#zen summary:hover) {
+  background: var(--soft);
+}
+#library :deep(#zen button[aria-pressed='true']) {
+  background: var(--paper);
+  box-shadow: 0 2px 6px #15163818;
+}
+#library :deep(#zen small) {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+#library :deep(#zen summary) {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 9px;
+  border-radius: 8px;
+}
+#library :deep(#zen summary::-webkit-details-marker) {
+  display: none;
+}
+#library :deep(#zen summary::before) {
+  content: '';
+  flex: 0 0 28px;
+  height: 22px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 22' stroke='%23dce0e7' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%23747d8c' d='M4 17V5q0-3 3-3h4q1 0 2 1t2 1h4q3 0 3 3v10Z'/%3E%3Crect fill='%23131b2c' x='4' y='6' width='18' height='14' rx='2.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+#library :deep(#zen details[open] > summary::before) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 22' stroke='%23dce0e7' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%23747d8c' d='M6 18 2 6q-1-3 2-3h4q1 0 2 1t2 1h5q2 0 3 3l2 10Z'/%3E%3Cpath fill='%23131b2c' d='M6 17 8 9q.5-2 3-2h11q3 0 2 3l-2 7q-.5 2-3 2H8q-2 0-2-2Z'/%3E%3C/svg%3E");
+}
+#library :deep(#zen details > div) {
+  padding-inline-start: 16px;
+}
+@container (max-width: 660px) {
+  #library :deep(#zen:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #library :deep(.zen-rail) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px;
+  }
+  #library :deep(#zen .zen-rail button) {
+    width: max-content;
+    max-width: 90%;
+    flex: none;
+    white-space: nowrap;
+    margin: 0;
+  }
+  #library :deep(#zen .zen-rail h3) {
+    display: none;
+  }
+  #library :deep(#zen details > div) {
+    padding-inline-start: 8px;
+  }
+  #library :deep(.zen-panel) {
+    padding: 8px;
+  }
+}

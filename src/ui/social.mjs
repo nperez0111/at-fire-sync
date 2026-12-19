@@ -148,6 +148,14 @@ async function page(name, scene, title, accent, subtitle, icon) {
 }
 
 await page(
+  'bookmarks',
+  flightScene,
+  'Firefox',
+  'bookmarks',
+  'Organize your library',
+  'M-24 34V-34H24V34L0 16Z',
+)
+await page(
   'privacy',
   flightScene,
   'Privacy',

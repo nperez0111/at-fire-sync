@@ -1,13 +1,14 @@
 # Indexed Space benchmarks
 
-Run from the repository root with dependencies installed. Both fixtures run
+Run from the repository root after [installing dependencies](development.md)
+with Node.js 26 and the pinned pnpm version. Both fixtures run
 the production snapshot reader and writer against an in-memory PDS. They need
 no network, credentials or application database.
 
 ```sh
-ACCOUNTS=1 HISTORY_ROWS=50000 node test/load.ts
-ACCOUNTS=8 node test/load.ts
-corepack pnpm exec tsx test/benchmark.ts
+ACCOUNTS=1 HISTORY_ROWS=50000 pnpm exec tsx test/performance/load.ts
+ACCOUNTS=8 pnpm exec tsx test/performance/load.ts
+pnpm exec tsx test/performance/benchmark.ts
 ```
 
 `load.ts` defaults to four concurrent accounts, 12,000 history records per
@@ -17,7 +18,7 @@ and bookmarks and defaults to zero simulated delay.
 
 ## Traffic regression tests
 
-Run `corepack pnpm test test/traffic.test.ts` offline. Each test seeds 6,000
+Run `pnpm test test/integration/space/traffic.test.ts` offline. Each test seeds 6,000
 history records and 1,000 bookmarks with 731-byte payloads in a fresh cache
 namespace. A 1 ms simulated delay exposes overlapping requests. The tests gate
 traffic rather than elapsed time. These are ceilings per operation:

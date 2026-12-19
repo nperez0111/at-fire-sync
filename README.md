@@ -14,6 +14,8 @@
 
 Open a recipe on your laptop and pull it up on your phone in the kitchen. Save a password on your phone and use it at your desk. You choose what travels between devices in Firefox’s own Sync settings.
 
+On the web, [open Bookmarks](https://at-fire-sync.nickthesick.com/bookmarks) to organize Firefox bookmarks and manage [Zen live tabs](docs/guide.md#live-tabs-from-zen). Unlock with your passkey or recovery key, or [try a sample library](https://at-fire-sync.nickthesick.com/bookmarks?demo) without signing in.
+
 <p align="center">
   <img src="public/satellite.svg" width="560" alt="A tab travels from one phone to another, alongside bookmarks, passwords and history.">
 </p>
@@ -22,11 +24,11 @@ Open a recipe on your laptop and pull it up on your phone in the kitchen. Save a
 
 Use your Bluesky or other Atmosphere account. Its server must support personal [Spaces](https://atproto.com/guides/spaces). Choose your device for a step-by-step walkthrough:
 
-**[Desktop](https://at-fire-sync.nickthesick.com/setup#configure)** &nbsp; · &nbsp; **[iPhone & iPad](https://at-fire-sync.nickthesick.com/setup#ios)** &nbsp; · &nbsp; **[Android](https://at-fire-sync.nickthesick.com/setup#android)**
+**[Desktop](https://at-fire-sync.nickthesick.com/setup#configure)** &nbsp; · &nbsp; **[iPhone & iPad](https://at-fire-sync.nickthesick.com/setup/ios)** &nbsp; · &nbsp; **[Android](https://at-fire-sync.nickthesick.com/setup/android)**
 
 1. **Point Firefox at AT Fire Sync.** If you’re switching from Mozilla Sync, sync one last time, then sign out and keep your local data.
-2. **Sign in from Firefox Settings.** Enter your handle and approve access to your Space.
-3. **Save your recovery key** in your password manager. You’ll use the same key on your other devices.
+2. **Use Firefox’s built-in sign-in controls.** On mobile, you must start there and follow the redirect to your server’s `/signin` page. Opening `/signin` directly can’t connect Firefox on your phone or tablet. Enter your handle and approve access to your Space with your provider.
+3. **Save your recovery key** in your password manager, then choose **Connect this profile**. You’ll use the same key on your other devices.
 
 Adding a phone? Follow its setup guide first, then [open a QR code on your computer](https://at-fire-sync.nickthesick.com/pair) and scan it from Firefox on your phone.
 
@@ -64,7 +66,11 @@ Your Atmosphere account gets you into your Space, but it can’t decrypt your Fi
 
 Docker Compose needs just `ORIGIN` (your public HTTPS origin) and `DB_ENCRYPTION_KEY` (64 hex digits from `openssl rand -hex 32`). Protect `.env` and save the key separately from your database backup. The server generates its OAuth signing key and stores it encrypted in SQLite. Follow the [self-hosting guide](docs/self-hosting.md) to use the published image or build from source.
 
-For multiple replicas behind one origin, use the [PostgreSQL cluster example](docs/cluster.md). Upgrading an existing server? Read the [format 3 reset requirements](docs/self-hosting.md#backups-upgrades-and-sessions) first.
+For multiple replicas behind one origin, use the [PostgreSQL cluster example](docs/cluster.md). Upgrading an existing server? Read the [format 3 conversion requirements](docs/self-hosting.md#backups-upgrades-and-sessions) first.
+
+## Develop locally
+
+Use Node.js 26 and the pnpm version pinned in `package.json`. Follow the [development guide](docs/development.md) to run the Nuxt 5 alpha website with `pnpm dev` on loopback and a disposable database. Try `/bookmarks?demo` to explore the library without connecting an account.
 
 ---
 

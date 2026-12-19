@@ -42,30 +42,25 @@ export function createSession({ did, accountBinding, keyId }, update) {
     const deadline = Date.now() + lifetime
     const timer = setTimeout(() => lock(expired), lifetime)
     signal.onabort = () => clearTimeout(timer)
-    const checkTime = () => {
-      if (!signal.aborted && Date.now() >= deadline) lock(expired)
+    async function revalidate() {
+      if (signal.aborted) return
+      if (Date.now() >= deadline) return lock(expired)
+      if (document.hidden) return
+      try {
+        const response = await fetch('/api/bookmarks/session', {
+          signal,
+          cache: 'no-store',
+          mode: 'same-origin',
+          redirect: 'error',
+          headers: { 'x-account-binding': accountBinding },
+        })
+        if (!signal.aborted && (response.status === 403 || response.status === 401)) lock(signedOut)
+      } catch {
+        // Offline tabs still expire locally. Every Space request rechecks the session.
+      }
     }
-    addEventListener('focus', checkTime, { signal })
-    document.addEventListener(
-      'visibilitychange',
-      async () => {
-        checkTime()
-        if (signal.aborted || document.hidden) return
-        try {
-          const response = await fetch('/settings/records/session', {
-            signal,
-            cache: 'no-store',
-            mode: 'same-origin',
-            redirect: 'error',
-            headers: { 'x-account-binding': accountBinding },
-          })
-          if (!signal.aborted && response.status === 403) lock(signedOut)
-        } catch {
-          // Offline tabs still expire locally. Every Space request rechecks the session.
-        }
-      },
-      { signal },
-    )
+    addEventListener('focus', revalidate, { signal })
+    document.addEventListener('visibilitychange', revalidate, { signal })
   }
 
   function source(kid, proof, recoveryKey, signal, progress) {
@@ -75,7 +70,7 @@ export function createSession({ did, accountBinding, keyId }, update) {
         keyId: kid,
         async request(path, init) {
           signal.throwIfAborted()
-          const response = await fetch('/settings/records' + path, {
+          const response = await fetch('/api/bookmarks' + path, {
             ...init,
             signal,
             redirect: 'error',

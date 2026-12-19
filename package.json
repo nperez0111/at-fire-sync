@@ -4,14 +4,15 @@
   "license": "MPL-2.0",
   "type": "module",
   "scripts": {
-    "build": "node src/ui/fonts.mjs && node src/ui/social.mjs && vp build",
-    "dev": "node src/ui/fonts.mjs && vp dev",
+    "build": "node src/ui/fonts.mjs && node src/ui/social.mjs && nuxt build",
+    "dev": "node src/ui/fonts.mjs && nuxt dev",
     "start": "node .output/server/index.mjs",
-    "test": "vp test run",
+    "test": "nuxt prepare && vp test run",
+    "test:browser": "nuxt prepare && vitest run --config vitest.browser.config.ts",
     "lint": "vp lint",
     "fmt": "vp fmt",
-    "test:desktop": "docker build -q -f test/Dockerfile -t at-fire-sync-desktop . && docker run --rm --network none --shm-size=512m at-fire-sync-desktop",
-    "check": "tsc --noEmit && vp lint && vp fmt --check"
+    "test:desktop": "docker build -q -f test/e2e/desktop/Dockerfile -t at-fire-sync-desktop . && docker run --rm --network none --shm-size=512m at-fire-sync-desktop",
+    "check": "nuxt typecheck && tsc -p tsconfig.standalone.json && tsc --noEmit -p packages/client/tsconfig.json && vp lint && vp fmt --check"
   },
   "dependencies": {
     "@atproto-labs/fetch-node": "^0.6.1",
@@ -23,29 +24,35 @@
     "@opentelemetry/exporter-logs-otlp-proto": "^0.219.0",
     "@opentelemetry/resources": "^2.8.0",
     "@opentelemetry/sdk-logs": "^0.219.0",
-    "@substrate-system/actor-typeahead": "0.0.4",
     "h3": "2.1.1",
-    "hono": "^5.0.2",
     "jose": "^6.1.0",
     "kysely": "^0.29.9",
     "nitro": "3.0.261211-rc",
+    "nuxt": "5.0.0-alpha.0",
     "pg": "^8.23.1",
     "uqr": "^0.1.3",
-    "valibot": "^1.6.0"
+    "valibot": "^1.6.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.5.1"
   },
   "devDependencies": {
     "@takumi-rs/core": "^2.23.2",
-    "@types/node": "^22",
+    "@types/node": "^26",
     "@types/pg": "^8.23.1",
+    "@vitejs/plugin-vue": "6.1.2",
+    "@vitest/browser-playwright": "5.1.2",
     "fontaine": "1.1.1",
+    "playwright": "1.66.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9",
+    "unimport": "7.2.1",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
     "vite-plus": "1.10.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "vue-tsc": "^3.4.3"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": "26.x"
   },
   "packageManager": "pnpm@10.34.10"
 }

@@ -41,6 +41,11 @@ const cards = {
     'Scan a QR code from your computer to connect Firefox on your phone or tablet.',
     'og/pair',
   ],
+  '/bookmarks': [
+    'Firefox bookmarks',
+    'Browse, search and organize your Firefox bookmarks. Your library unlocks in this browser.',
+    'og/bookmarks',
+  ],
   '/settings': [
     'Account & devices',
     'Check your latest sync, manage connected devices and review recovery options.',
@@ -69,6 +74,12 @@ const cards = {
 } as const
 
 export type PagePath = keyof typeof cards
+
+export function previewPath(path: string): PagePath | '' {
+  const page = path.replace(/\/+$/, '') || '/'
+  if (page === '/pair/supp') return '/pair'
+  return Object.hasOwn(cards, page) ? (page as PagePath) : ''
+}
 
 export function preview(path: PagePath | '') {
   const [title, description, file] = cards[path || '/signin']

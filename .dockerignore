@@ -1,6 +1,8 @@
 *
-!vite.config.ts
+!nuxt.config.ts
 !tsconfig.json
+!app/
+!shared/
 !src/
 !packages/client/*.ts
 !package.json
@@ -10,4 +12,4 @@
 public/night-flight.png
 public/setup-*.png
 public/og/
-public/site.css
+app/assets/css/fallback.generated.css

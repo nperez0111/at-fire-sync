@@ -1,7 +1,7 @@
 import { accountTransaction } from './transaction.ts'
 import { keys } from '../core/keys.ts'
 import * as v from 'valibot'
-import { renderPage } from '../http/render.ts'
+import type { PairPage } from '../../shared/pair.ts'
 import { syncUsername } from './handle.ts'
 import { check, parse } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
@@ -11,8 +11,6 @@ import { nativeRequest } from '../firefox/native.ts'
 import { base64url32, keyId, profile } from '../firefox/identity.ts'
 import { checkLink } from '../firefox/link.ts'
 import { nativeCode } from '../firefox/codes.ts'
-import { login } from '../ui/site.tsx'
-import { screen, setupFirst } from '../ui/pair.tsx'
 import { requireGeneration } from '../space/generation.ts'
 import { sessionKey } from './session-key.ts'
 import { checkPage, pageBinding } from './page-binding.ts'
@@ -115,16 +113,11 @@ async function ownedChannel(context: Context) {
   return state
 }
 
-export async function pairingPage(context: Context) {
+export async function pairingPage(context: Context): Promise<PairPage | { redirect: string }> {
   const { db, did } = context
-  if (!did) return renderPage(context, '/pair', login('/pair'), 'picker')
-  if (!(await db.get(keys.link(did)))) return renderPage(context, '/pair', setupFirst)
-  return renderPage(
-    context,
-    '/pair',
-    screen(false, await syncUsername(context, did), pageBinding(context)),
-    'key',
-  )
+  if (!did) return { redirect: '/signin?returnTo=/pair' }
+  if (!(await db.get(keys.link(did)))) return { linked: false }
+  return { linked: true, username: await syncUsername(context, did), binding: pageBinding(context) }
 }
 
 export async function joinPairing(context: Context) {

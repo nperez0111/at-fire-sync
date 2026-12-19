@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { withSyncLock } from '../account/transaction.ts'
-import type { Device } from '../ui/devices.tsx'
+import type { Device } from '../../shared/settings.ts'
 import { deviceIdSchema } from './identity.ts'
 import { deviceId, grantKey, linked, type DesktopGrant, type NativeGrant } from './grants.ts'
 import { type Store } from '../core/store.ts'

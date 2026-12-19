@@ -51,11 +51,15 @@ don’t read `.env`. Changing the project name can start an empty database.
 
 ## Build from source
 
-From the repository root, configure `.env` as above for a
-new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local` to `.env`, then run:
+For local development, follow the [Nuxt dev server instructions](development.md).
+To package a deployment, use Bash, Docker and OpenSSL. The image check starts
+a disposable PostgreSQL container. From the repository root, configure `.env`
+as above for a new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local`
+to `.env`, then run:
 
 ```sh
 docker build -t at-fire-sync:local .
+bash scripts/test-image.sh at-fire-sync:local
 docker compose up -d --pull never sync
 ```
 
@@ -111,7 +115,8 @@ After backing up the `sync` volume and verifying your saved encryption key,
 repeat `docker compose up -d --wait --pull always sync`
 to update the published image, or repeat the source build commands for a local image.
 
-To **move to another operator**, first verify your saved key in Settings and back
+To **move to another operator**, first verify your saved key under
+**Passkeys & recovery → Recovery key options** and back
 up your browser profile. Stop syncing to the old instance, revoke its AT access
 and sign out in Firefox, keeping local data. Set the new origin. Use the same DID, Space type
 and saved key. The server verifies the generation marker before linking. If the

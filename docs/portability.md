@@ -17,7 +17,8 @@ to check the Space format and conversion options. Never send them your recovery
 key. Neither a server backup nor an AT login can reconstruct missing encrypted
 records or replace a lost key. Keep a separate backup of your Firefox profile.
 
-1. If the old server is available, verify the saved key and finish syncing.
+1. If the old server is available, open `/settings/recovery` → **Recovery key
+   options** → **Check key locally** to verify the saved key. Finish syncing.
    Back up your Firefox profile. Stop syncing to the old server and revoke
    its AT access before switching. Keep your local data when signing out.
 2. Configure Firefox for the new server using its setup guide. Sign in with
@@ -37,7 +38,7 @@ them open and let it sync again.
 
 ## Reproduce the recovery test
 
-Run `pnpm test test/portable.test.ts test/portability.test.ts` for the
+Run `pnpm test test/integration/sync/portable.test.ts test/integration/space/portability.test.ts` for the
 protocol checks. The new host rejects a well-formed wrong key without
 creating a link, issuing device credentials or changing the Space. A correct
 key allows a fresh token exchange. The test checks that the old Hawk
@@ -56,10 +57,10 @@ passkey authenticator.
   process on `127.0.0.2:8443` with an empty database and a new database key.
   The replacement publishes a different OAuth signing key. Only the
   simulated provider's JSON records persist as account data.
-- Between installations, `test/desktop-offline.ts` uses only those records
+- Between installations, `test/e2e/desktop/offline.ts` uses only those records
   and the saved recovery key to verify and decrypt `crypto/keys` and the
   Firefox login. It checks the recovered credentials against the synthetic
-  test login before printing them.
+  test login and prints only a success message.
 - A third profile signs in under the same DID. It checks that no old
   passkey is offered, tries a wrong key, verifies the Space is unchanged,
   then retries with the saved key. Firefox must restore the bookmark, visit
