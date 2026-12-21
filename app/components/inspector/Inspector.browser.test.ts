@@ -1,6 +1,7 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { cdp, page } from 'vitest/browser'
-import { createApp, h } from 'vue'
+import { h } from 'vue'
+import { mountBrowser, viewport } from '../../../test/support/mount-browser'
 import { CollectionConflictError } from '../../../src/client/collections/errors'
 import '../../assets/css/base.css'
 import Shell from '../workspace/Shell.vue'
@@ -24,7 +25,11 @@ const first = {
 }
 const second = { records: [{ id: 'gamma', modified: 1700000002, value: { id: 'gamma' } }] }
 const update = { ...initial, title: 'Updated' }
-let cleanup: () => void
+
+async function review(draft: object = update) {
+  await editor.fill(JSON.stringify(draft))
+  await button('Review changes').click()
+}
 
 function mount(
   editable = true,
@@ -42,8 +47,6 @@ function mount(
     ),
     save: vi.fn(async (_id: string, _value: unknown) => {}),
   }
-  const root = document.createElement('div')
-  document.body.append(root)
   const invalidate = vi.fn()
   const lock = vi.fn()
   const props = {
@@ -56,22 +59,20 @@ function mount(
     onInvalidate: invalidate,
     onLock: lock,
   }
-  if (withShell) vi.stubGlobal('useRoute', () => ({ path: `/settings/collections/${collection}` }))
-  const app = withShell
-    ? createApp(() =>
+  if (withShell) {
+    vi.stubGlobal('useRoute', () => ({ path: `/settings/collections/${collection}` }))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+  }
+  const root = withShell
+    ? mountBrowser(() =>
         h(Shell, { did: 'did:example:alice', unlockMode: 'temporary' }, () => h(Inspector, props)),
       )
-    : createApp(Inspector, props)
-  app.mount(root)
-  cleanup = () => {
-    controller.abort()
-    app.unmount()
-    root.remove()
-    if (withShell) vi.unstubAllGlobals()
-  }
-  return { session, invalidate, root, controller, lock }
+    : mountBrowser(Inspector, props)
+  onTestFinished(() => controller.abort())
+  return { session, invalidate, root, lock }
 }
-afterEach(() => cleanup())
 
 test('forced colors mark the current record after focus moves to the editor', async () => {
   mount()
@@ -117,8 +118,7 @@ test('selection marks the current record immediately and review keeps JSON still
   if (motion) expect(getComputedStyle(row).transitionProperty).toBe('background-color')
   await button(/alpha/).click()
   expect(editor.element().getAnimations()).toHaveLength(0)
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   const controls = page.getByRole('group', { name: 'Save actions' }).element()
   expect(getComputedStyle(controls).animationDuration).toBe(motion ? '0.15s' : '0s')
   for (const json of root.querySelectorAll('pre')) expect(json.getAnimations()).toHaveLength(0)
@@ -126,24 +126,18 @@ test('selection marks the current record immediately and review keeps JSON still
 
 test('Actions keeps both save controls fully visible at 320 × 225', async () => {
   mount(true, 'history', first, true)
-  const { innerWidth, innerHeight } = window
-  try {
-    await page.viewport(320, 225)
-    await editor.fill(JSON.stringify(update))
-    await button('Review changes').click()
-    await button('Actions').click()
-    await expect.element(page.getByRole('group', { name: 'Save actions' })).toHaveFocus()
-    for (const name of ['Back to editing', 'Confirm save']) {
-      const control = button(name).element()
-      const bounds = control.getBoundingClientRect()
-      expect(bounds.top).toBeGreaterThanOrEqual(0)
-      expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight)
-      expect(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - 2)).toBe(
-        control,
-      )
-    }
-  } finally {
-    await page.viewport(innerWidth, innerHeight)
+  await viewport(320, 225)
+  await review()
+  await button('Actions').click()
+  await expect.element(page.getByRole('group', { name: 'Save actions' })).toHaveFocus()
+  for (const name of ['Back to editing', 'Confirm save']) {
+    const control = button(name).element()
+    const bounds = control.getBoundingClientRect()
+    expect(bounds.top).toBeGreaterThanOrEqual(0)
+    expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight)
+    expect(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - 2)).toBe(
+      control,
+    )
   }
 })
 
@@ -285,8 +279,7 @@ test('review fits a 320px panel at normal and double scale and supports jumping 
   const { root } = mount()
   root.style.width = '320px'
   const draft = { ...update, ['private-key-' + 'x'.repeat(200)]: 'private value' }
-  await editor.fill(JSON.stringify(draft))
-  await button('Review changes').click()
+  await review(draft)
   await expect.element(page.getByText('2 top-level fields changed: title and more.')).toBeVisible()
   for (const zoom of [1, 2]) {
     root.style.width = `${320 / zoom}px`
@@ -314,8 +307,7 @@ test('refresh returns to the saved record even when the first page has changed o
     records: [first.records[1], { id: 'alpha', modified: 1700000010, value: update }],
     next: 'cursor',
   })
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await button('Confirm save').click()
   await expect.element(page.getByText(/first page. Your saved record is selected/)).toBeVisible()
   await expect.element(button(/^alpha /)).toHaveAttribute('aria-current', 'true')
@@ -369,16 +361,14 @@ test('Zen structural edits can be discarded or confirmed without an extra gate',
     records: [{ id: space.id, modified: 1700000000, value: space }],
   })
   await expect.element(page.getByText(/Related Zen records/)).toBeVisible()
-  await editor.fill(JSON.stringify(proposed))
-  await button('Review changes').click()
+  await review(proposed)
   await button('Back to editing').click()
   await button('Discard changes').click()
   await expect.element(editor).toHaveValue(JSON.stringify(space, null, 2))
   expect(session.save).not.toHaveBeenCalled()
 
   session.save.mockRejectedValueOnce(new CollectionConflictError())
-  await editor.fill(JSON.stringify(proposed))
-  await button('Review changes').click()
+  await review(proposed)
   await expect.element(page.getByRole('checkbox')).not.toBeInTheDocument()
   await button('Confirm save').click()
   expect(session.save).toHaveBeenCalledWith(space.id, proposed)
@@ -388,8 +378,7 @@ test('Zen structural edits can be discarded or confirmed without an extra gate',
 
 test('a custom collection requires fresh acknowledgement on every review', async () => {
   const { session } = mount(true, 'custom')
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   const consent = page.getByRole('checkbox', { name: /no schema validation for custom/ })
   await expect.element(button('Confirm save')).toBeDisabled()
   await consent.click()
@@ -403,8 +392,7 @@ test('a custom collection requires fresh acknowledgement on every review', async
 
 test('shows both versions and writes only on confirmation, then reads a new first page', async () => {
   const { session } = mount()
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await expect.element(page.getByText(/Initial/)).toBeVisible()
   await expect.element(page.getByText(/Updated/)).toBeVisible()
   expect(session.save).not.toHaveBeenCalled()
@@ -418,8 +406,7 @@ test('shows both versions and writes only on confirmation, then reads a new firs
 test('an uncertain write prevents blind retry and hides private errors', async () => {
   const { session, root, lock, invalidate } = mount()
   session.save.mockRejectedValueOnce(new Error('private error'))
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await button('Confirm save').click()
   await expect.element(page.getByText(/Save unconfirmed/)).toBeVisible()
   expect(root.textContent).not.toContain('private error')
@@ -432,8 +419,7 @@ test('an uncertain write prevents blind retry and hides private errors', async (
 test('a matching error message alone cannot confirm a conflict', async () => {
   const { session } = mount()
   session.save.mockRejectedValueOnce(new Error(new CollectionConflictError().message))
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await button('Confirm save').click()
   await expect.element(page.getByText(/Save unconfirmed/)).toBeVisible()
 })
@@ -441,8 +427,7 @@ test('a matching error message alone cannot confirm a conflict', async () => {
 test('conflicts leave the comparison visible without offering another write', async () => {
   const { session } = mount()
   session.save.mockRejectedValueOnce(new CollectionConflictError())
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await button('Confirm save').click()
   await expect.element(page.getByText(/Sync changed/)).toBeVisible()
   await expect.element(page.getByText(/Updated/)).toBeVisible()
@@ -452,8 +437,7 @@ test('conflicts leave the comparison visible without offering another write', as
 test('a failed refresh after a successful save reports the write as saved and locks', async () => {
   const { session, invalidate } = mount()
   session.page.mockRejectedValueOnce(new Error('private error'))
-  await editor.fill(JSON.stringify(update))
-  await button('Review changes').click()
+  await review()
   await button('Confirm save').click()
   expect(invalidate).toHaveBeenCalledWith(expect.stringMatching(/^Saved, but/))
 })

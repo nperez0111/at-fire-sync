@@ -52,6 +52,8 @@ const after = ref<HTMLElement>()
 const confirmation = ref<HTMLElement>()
 watch(reviewing, () => heading.value?.focus(), { flush: 'post' })
 const canEdit = computed(() => editable && !stale.value && editableRecord(record.value))
+const canMove = computed(() => !busy.value && !dirty.value && !stale.value)
+const confirmDisabled = computed(() => !!busy.value || (custom.value && !accepted.value))
 
 watch(dirty, (changed, _, cleanup) => {
   if (!changed) return
@@ -87,7 +89,7 @@ function select(index: number) {
 }
 
 async function move(to: (string | undefined)[]) {
-  if (busy.value || dirty.value || stale.value) return
+  if (!canMove.value) return
   const trigger = document.activeElement
   await load(to)
   await nextTick()
@@ -137,9 +139,8 @@ async function load(to: (string | undefined)[], savedId?: string) {
 async function save() {
   if (
     !reviewing.value ||
-    (custom.value && !accepted.value) ||
+    confirmDisabled.value ||
     !canEdit.value ||
-    busy.value ||
     !dirty.value ||
     parsed.value.error ||
     signal.aborted
@@ -219,14 +220,14 @@ async function save() {
           </p>
           <button
             v-if="paginated && (record || offsets.length > 1)"
-            :disabled="!!busy || dirty || stale || offsets.length === 1"
+            :disabled="!canMove || offsets.length === 1"
             @click="move(offsets.slice(0, -1))"
           >
             Previous
           </button>
           <button
             v-if="paginated && (record || page.next)"
-            :disabled="!!busy || dirty || stale || !page.next"
+            :disabled="!canMove || !page.next"
             @click="move([...offsets, page.next])"
           >
             Next
@@ -307,11 +308,7 @@ async function save() {
               <button class="pill" :disabled="!!busy" @click="reviewing = false">
                 Back to editing
               </button>
-              <button
-                class="pill primary"
-                :disabled="!!busy || (custom && !accepted)"
-                @click="save"
-              >
+              <button class="pill primary" :disabled="confirmDisabled" @click="save">
                 Confirm save
               </button>
             </div>
@@ -461,16 +458,16 @@ small,
 .workspace,
 .comparison {
   display: grid;
-  grid-template-columns: minmax(16rem, 30%) minmax(0, 1fr);
-  gap: 1.4rem;
   align-items: start;
 }
 .workspace {
+  grid-template-columns: minmax(16rem, 30%) minmax(0, 1fr);
   margin-block: 0.75rem;
   gap: clamp(14px, 2cqi, 22px);
 }
 .comparison {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.4rem;
 }
 nav,
 article,
@@ -587,7 +584,6 @@ nav button {
   width: 100%;
   color: inherit;
   padding: 0.75rem;
-  overflow-wrap: anywhere;
 }
 .records code {
   font-size: 14px;
@@ -675,7 +671,6 @@ h3 {
     margin-top: 0.5rem;
   }
   .jumps button {
-    min-height: 44px;
     padding: 0.5rem 0.75rem;
     overflow-wrap: anywhere;
   }
@@ -696,7 +691,6 @@ h3 {
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 2px 8px;
-    min-height: 44px;
     padding: 0.65rem 0.75rem;
   }
   article {
@@ -721,13 +715,13 @@ h3 {
     width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
-    padding-inline: 0.5rem;
   }
+  .pill,
+  .jumps button,
   .pager button {
     padding-inline: 0.5rem;
   }
   .jumps button {
-    padding-inline: 0.5rem;
     flex: 1 1 auto;
   }
 }

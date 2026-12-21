@@ -1,9 +1,9 @@
 import { fitsEncryptedPayload } from '../../packages/client/crypto.ts'
 import { parseInspectorJson } from '../../packages/client/inspector-json.ts'
 import { formFormat, historyFormat, tabsFormat } from '../../packages/client/records.ts'
-import { commitEncrypted } from '../../packages/client/batch.ts'
 import { collectionEditable } from '../../shared/collections.ts'
-import { CollectionConflictError, safeCollectionError } from './collections/errors.ts'
+import { commitRecord } from './collections/edit.ts'
+import { safeCollectionError } from './collections/errors.ts'
 import { openCollectionSession, type Row } from './collections/reader.ts'
 import { LibraryAccessError, type PreparedUnlock } from './library-unlock.ts'
 
@@ -147,13 +147,17 @@ export async function openInspector(
           return field
         })
         const draft = validateInspectorDraft(collection, id, text)
-        const result = await commitEncrypted(snapshot, keys, collection, [draft], { signal })
-        signal.throwIfAborted()
-        if (result.status === 'conflict') throw new CollectionConflictError()
-        if (result.status !== 'committed')
-          throw new InspectorError(
-            'Save unconfirmed. Refresh and check the record before trying again.',
-          )
+        await commitRecord(
+          snapshot,
+          keys,
+          collection,
+          draft,
+          signal,
+          () =>
+            new InspectorError(
+              'Save unconfirmed. Refresh and check the record before trying again.',
+            ),
+        )
         editable.clear()
         saved = true
       } catch (error) {
