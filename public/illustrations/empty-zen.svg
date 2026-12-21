@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <g id="tab">
+      <path d="M-32 19v-39q0-5 5-5h18q4 0 6 4l2 4h28q5 0 5 5v31q0 5-5 5h-54q-5 0-5-5Z" fill="#fff" stroke="#292746" stroke-width="3"/>
+      <circle cx="-24" cy="-18" r="2.6" fill="#ff702f"/>
+      <path d="M-17-18h6m35 8 3 3m0-3-3 3" stroke="#8193c1" stroke-width="2.5"/>
+    </g>
+  </defs>
+  <path d="M20 49q2 11 10 12-8 1-10 12-2-11-10-12 8-1 10-12M152 9q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8" fill="#ff873f"/>
+  <path d="M182 107q2 12 11 13-9 1-11 13-2-12-11-13 9-1 11-13M94 10q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8" fill="#819de6"/>
+  <g transform="rotate(-16 119 81)">
+    <ellipse cx="119" cy="81" rx="105" ry="43" fill="none" stroke="#819de6" stroke-dasharray="5 7" stroke-width="2.5"/>
+    <circle cx="119" cy="81" r="39" fill="#5273d4"/>
+    <path d="M82 69a39 39 0 0 1 74 0q-34-12-74 0" fill="#91bcec"/>
+    <path d="M80 80q12-8 37-8m9 0h8M99 100q29-8 53 0" fill="none" stroke="#91bcec" stroke-width="5"/>
+    <path d="M89 106q34 9 66-40a39 39 0 0 1-66 40" fill="#293776"/>
+    <circle cx="119" cy="81" r="39" fill="none" stroke="#292746" stroke-width="3"/>
+    <path d="M80 74c-50 13 14 26 72 16 26-5 28-12 6-16" fill="none" stroke="#ffb766" stroke-width="5"/>
+    <path d="M102 57q7-5 16-5" fill="none" stroke="#fff" stroke-width="4"/>
+  </g>
+  <g transform="translate(55 38) rotate(-13) scale(.8)">
+    <use href="#tab"/>
+    <path fill="#bed8ff" d="M-26-6h52v24h-52z"/>
+    <path fill="#5273d4" d="M-26 8Q-15-1 0 8T26 8v10h-52Z"/>
+    <path fill="#293776" d="M-26 12Q-15 19 0 12T26 12v6h-52Z"/>
+  </g>
+  <g transform="translate(191 54) rotate(12)">
+    <use href="#tab"/>
+    <path fill="#ffb766" d="M-26-6h52v24h-52z"/>
+    <circle cx="11" cy="4" r="7" fill="#fff6d8"/>
+    <path fill="#6066c9" d="M-26 14-9-3 13 18h-39Z"/>
+    <path fill="#fff" d="m-17 5 8-8 8 8-6-2-3 3-2-3Z"/>
+    <path fill="#293776" d="m-26 9 20 7 23-8 9 4v6h-52Z"/>
+  </g>
+  <g transform="translate(62 118) rotate(-8)">
+    <use href="#tab"/>
+    <path fill="#28345f" d="M-26-6h52v24h-52z"/>
+    <path d="M-6-3a10 10 0 1 0 11 15A12 12 0 0 1-6-3" fill="#fff3d8"/>
+    <path fill="#91bcec" d="M14-3q1 6 6 7-5 1-6 7-1-6-6-7 5-1 6-7"/>
+  </g>
+  <circle cx="213" cy="92" r="5" fill="#ff873f"/>
+  <circle cx="131" cy="137" r="3" fill="#819de6"/>
+</svg>

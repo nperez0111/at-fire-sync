@@ -1,14 +1,13 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { generateFontFace, getMetricsForFamily, readMetrics, readVariationWidths } from 'fontaine'
 
-// Nitro serves this stylesheet directly, outside Vite's CSS transform pipeline.
-// Generate it before the immutable public asset digest is computed.
+// Nuxt bundles these local fallback faces alongside the Allo face in base.css.
 const font = new URL('../../public/allo-latin.woff2', import.meta.url)
 const metrics = await readMetrics(font)
 const widths = await readVariationWidths(font, [{ wght: 400 }, { wght: 700 }])
 if (!metrics || !widths) throw new Error('Cannot read Allo metrics')
 
-const css = [await readFile(new URL('./site.css', import.meta.url), 'utf8')]
+const css = []
 for (const family of ['Liberation Sans', 'Roboto', 'Arial', 'Segoe UI']) {
   const local = await getMetricsForFamily(family)
   if (!local) throw new Error(`Missing fallback metrics for ${family}`)
@@ -27,4 +26,7 @@ for (const family of ['Liberation Sans', 'Roboto', 'Arial', 'Segoe UI']) {
     )
   }
 }
-await writeFile(new URL('../../public/site.css', import.meta.url), css.join('\n'))
+await writeFile(
+  new URL('../../app/assets/css/fallback.generated.css', import.meta.url),
+  css.join('\n'),
+)

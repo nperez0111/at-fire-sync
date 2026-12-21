@@ -18,7 +18,7 @@ export type Context = {
       number
     >
   >
-  req: Pick<IncomingMessage, 'headers' | 'method' | 'url'>
+  req: Pick<IncomingMessage, 'headers' | 'method' | 'url'> & { signal?: AbortSignal }
   res: Reply
   db: Store
   origin: string

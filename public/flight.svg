@@ -33,10 +33,9 @@
 <g color="#a0b6ff"><use href="#spark" x="110" y="183"/><use href="#spark" x="335" y="63"/><use href="#spark" x="880" y="193"/><circle fill="currentColor" cx="709" cy="99" r="4"/><circle fill="currentColor" cx="281" cy="156" r="4"/></g>
 <style>
   @media (prefers-reduced-motion: no-preference) {
-    .float { animation: drift 6s ease-in-out infinite alternate; }
+    .float { animation: drift 4s ease-in-out; }
     @keyframes drift {
-      from { transform: translateY(6px) rotate(-1deg); }
-      to { transform: translateY(-8px) rotate(1deg); }
+      50% { transform: translateY(-8px) rotate(1deg); }
     }
   }
 </style>

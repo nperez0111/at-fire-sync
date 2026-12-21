@@ -1,0 +1,422 @@
+@font-face {
+  font-family: Allo;
+  src: url('/allo-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@layer base {
+  :root {
+    --sans: Allo, 'Allo fallback', system-ui, sans-serif;
+    --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-fast: 140ms;
+    --motion-settle: 160ms;
+    color-scheme: light dark;
+    --ink: light-dark(#272741, #f6f7ff);
+    --muted: light-dark(#515571, #c1c6d9);
+    --accent: light-dark(#3459c9, #adbfff);
+    --action-primary: #ff985c;
+    --action-primary-hover: #ffb484;
+    --action-primary-text: #101733;
+    --line: light-dark(#dce1f0, #323e64);
+    --paper: light-dark(#fff, #101733);
+    --panel: light-dark(#f8f9ff, #182345);
+    --soft: light-dark(#edf1ff, #26365f);
+    --field: light-dark(#fff, #0e1632);
+    --border: light-dark(#7580a5, #8997bd);
+    --inverse: light-dark(#fff, #101733);
+    --focus: light-dark(#af381b, #ff985c);
+    --error: light-dark(#983a20, #ffab90);
+    color: var(--ink);
+    background: var(--paper);
+    font: 106.25%/1.6 var(--sans);
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body,
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  a {
+    color: var(--accent);
+    text-underline-offset: 0.2em;
+  }
+  :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 4px;
+  }
+  .wrap {
+    width: min(90%, 1062px);
+    margin-inline: auto;
+  }
+  .eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.13em;
+    font: 700 13px/1.4 var(--sans);
+    color: var(--accent);
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--sans);
+    line-height: 1.08;
+    letter-spacing: -0.05em;
+  }
+  .pill {
+    align-items: center;
+    max-width: 100%;
+    color: var(--ink);
+    background: transparent;
+    text-decoration: none;
+    display: inline-flex;
+    justify-content: center;
+    gap: 14px;
+    border: 1.5px solid var(--ink);
+    border-radius: 100px;
+    padding: 11px 22px;
+    cursor: pointer;
+    font: 600 15px/1.4 var(--sans);
+  }
+  .pill span {
+    font-size: 1.4em;
+    line-height: 0.9;
+  }
+  .pill.primary {
+    background: var(--action-primary);
+    border: 0;
+    color: var(--action-primary-text);
+    font-size: 17px;
+    padding: 15px 26px;
+    gap: 17px;
+  }
+  @media (hover: hover) {
+    .pill:not(.primary):hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--soft);
+    }
+    .pill.primary:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--action-primary-hover);
+    }
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  .sheet {
+    max-width: 560px;
+    margin: 6vh auto 12vh;
+    width: 88%;
+  }
+  .sheet h1 {
+    font-size: clamp(38px, 4vw, 58px);
+    margin: 20px 0;
+  }
+  .sheet p {
+    color: var(--muted);
+    margin: 18px 0;
+  }
+  .sheet form {
+    margin-top: 32px;
+  }
+  .sheet label {
+    font-weight: 600;
+  }
+  .sheet button:not([hidden], .pill) {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--field);
+    color: var(--ink);
+    font: inherit;
+    padding: 12px 18px;
+    margin: 0 8px 8px 0;
+    cursor: pointer;
+  }
+  .sheet button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+  .sheet button[hidden] {
+    display: none;
+  }
+  .sheet input:not([type='checkbox'], [type='radio'], [type='hidden']) {
+    display: block;
+    width: 100%;
+    margin: 8px 0 18px;
+    font: 400 18px var(--sans);
+    padding: 15px;
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  @media (max-width: 900px) {
+    .pill.primary {
+      padding: 14px 20px;
+      gap: 12px;
+    }
+  }
+}
+
+/* Shared panels and controls for connection, pairing and account pages. */
+@layer controls {
+  .af-setup {
+    --af-accent: var(--accent);
+    width: min(calc(100% - 2rem), 46rem);
+    margin: clamp(2rem, 5vw, 5rem) auto;
+    overflow-wrap: anywhere;
+  }
+  .af-setup [hidden] {
+    display: none !important;
+  }
+  .af-setup h1,
+  .af-setup h2 {
+    letter-spacing: -0.045em;
+    margin: 0 0 1.25rem;
+    color: inherit;
+  }
+  .af-setup h1 {
+    font-size: clamp(2.2rem, 6vw, 3.75rem);
+  }
+  .af-setup h2 {
+    font-size: clamp(1.55rem, 4vw, 2rem);
+  }
+  .af-setup p {
+    margin: 1rem 0;
+  }
+  .af-setup .af-kicker {
+    font: bold 0.8rem var(--sans);
+    letter-spacing: 0.12em;
+    color: var(--af-accent);
+    text-transform: uppercase;
+  }
+  .af-setup a,
+  .af-setup summary {
+    color: var(--af-accent);
+    font-weight: 650;
+    text-underline-offset: 0.2em;
+  }
+  @media (hover: hover) {
+    .af-setup a:hover {
+      text-decoration: underline;
+    }
+  }
+  .af-setup .af-panel {
+    padding: clamp(1.1rem, 4vw, 2.25rem);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 1.4rem;
+    box-shadow: 0 5px 0 #10173308;
+  }
+  .af-setup .af-panel > :first-child {
+    margin-top: 0;
+  }
+  .af-setup .af-panel > :last-child {
+    margin-bottom: 0;
+  }
+  .af-setup .af-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin: 1rem 0 0.5rem;
+  }
+  .af-setup output {
+    display: block;
+    font-size: 0.95rem;
+    padding: 0.75rem 1rem;
+    background: var(--paper);
+    border-left: 3px solid var(--action-primary);
+    margin: 1.4rem 0;
+    color: var(--error);
+  }
+  /* Keep empty live regions in the accessibility tree before the first update. */
+  .af-setup :is(output, p):empty {
+    padding: 0;
+    border: 0;
+    margin: 0;
+  }
+  .af-setup label {
+    display: block;
+    font-weight: 650;
+    margin: 0;
+  }
+  .af-setup input {
+    display: block;
+    width: 100%;
+    margin: 0.45rem 0 0.75rem;
+    font:
+      1rem/1.5 ui-monospace,
+      monospace;
+    padding: 0.8rem;
+    color: inherit;
+    background: var(--field);
+    border-radius: 0.65rem;
+    border: 1px solid var(--border);
+  }
+  .af-setup .af-small,
+  .af-setup .af-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: bold 1rem/1.3 var(--sans);
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 2rem;
+    padding: 0.85rem 1.25rem;
+    text-decoration: none;
+    text-align: center;
+    color: var(--action-primary-text);
+    background: var(--action-primary);
+    max-width: 100%;
+  }
+  .af-setup .af-small {
+    background: transparent;
+    color: var(--af-accent);
+    border-color: var(--border);
+    padding: 0.55rem 0.85rem;
+    font-size: 0.88rem;
+  }
+  @media (hover: hover) {
+    .af-setup .af-action:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--action-primary-hover);
+      text-decoration: none;
+    }
+    .af-setup .af-small:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--soft);
+      text-decoration: none;
+    }
+  }
+  .af-setup .af-disconnect .af-action {
+    color: var(--inverse);
+    background: var(--error);
+  }
+  .af-setup button:disabled {
+    opacity: 0.65;
+    cursor: default;
+  }
+  .af-setup summary {
+    cursor: pointer;
+  }
+  .af-setup .af-panel details {
+    padding: 1.25rem 0 0;
+    font-size: 0.94rem;
+  }
+  .af-setup details[open] summary {
+    margin-bottom: 1rem;
+  }
+}
+
+/* List entries own their layout, padding and selection indicators. The group
+   can contain the interactive elements themselves or their list wrappers. */
+.item-row-group > :where(:not([hidden])) ~ :where(:not([hidden])),
+.item-row-divider:where(:not([hidden])) + .item-row-divider:where(:not([hidden])) {
+  margin-block-start: 4px;
+}
+:where(a, button).item-row {
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+/* Paint above the following row, without reserving border space or using
+   pseudo-elements needed by selection markers and stretched links. */
+.item-row-group.item-row-divided > :where(:not([hidden])) ~ :where(:not([hidden])),
+.item-row-divider:where(:not([hidden])) + .item-row-divider:where(:not([hidden])) {
+  border-image-source: linear-gradient(
+    to right,
+    transparent 12px,
+    var(--line) 12px calc(100% - 12px),
+    transparent calc(100% - 12px)
+  );
+  border-image-slice: 1 0 0;
+  border-image-width: 1px 0 0;
+  border-image-outset: 2.5px 0 0;
+}
+:where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  :where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])):hover {
+    background-color: var(--soft);
+  }
+}
+:where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])):active {
+  background-color: var(--line);
+}
+:where(a, button).item-row:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  :where(a, button).item-row:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(a, button).item-row {
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  @keyframes af-art-arrival {
+    from {
+      translate: 0 6px;
+      rotate: -2deg;
+      scale: 0.97;
+    }
+  }
+  .art-arrival {
+    animation: af-art-arrival 400ms var(--motion-ease);
+  }
+  @keyframes af-confirm {
+    from {
+      scale: 0.75;
+    }
+    65% {
+      scale: 1.08;
+    }
+    to {
+      scale: 1;
+    }
+  }
+  .af-confirm {
+    animation: af-confirm 240ms var(--motion-ease);
+  }
+  :is(button:enabled, a[href]):is(.pill, .af-action, .af-small):not(
+      [aria-disabled='true'],
+      nav *,
+      [role='navigation'] *,
+      tr *,
+      [role='row'] *,
+      .jumps *
+    ) {
+    transition: scale var(--motion-settle) var(--motion-ease);
+
+    &:active {
+      scale: 0.975;
+      transition-duration: 80ms;
+    }
+  }
+}

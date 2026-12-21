@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { boundedBytes } from '../../packages/client/bounded.ts'
 import type { RemoteFailure } from '../core/log.ts'
 import { check, Failure, json, jsonObject, parse } from '../core/validation.ts'
 import type { NodeOAuthClient } from '@atproto/oauth-client-node'
@@ -10,7 +11,10 @@ export type Call = (
   disconnect?: AbortSignal,
 ) => Promise<any>
 export class ProviderFailure extends Failure {
-  constructor(readonly reason: 'authorization' | 'quota' | 'rate' | 'unavailable') {
+  constructor(
+    readonly reason: 'authorization' | 'quota' | 'rate' | 'unavailable',
+    readonly providerStatus?: number,
+  ) {
     super(503)
   }
 }
@@ -128,41 +132,23 @@ export async function remote(
         void response.body?.cancel().catch(() => {})
         throw new ProviderFailure(
           response.status < 429 ? 'authorization' : response.status === 429 ? 'rate' : 'quota',
+          response.status,
         )
       }
       trace.remote_failure = 'body'
-      const reader = response.body?.getReader()
-      check(reader, 503)
-      const cancel = () => {
-        void reader.cancel().catch(() => {})
-      }
-      if (signal.aborted) {
-        cancel()
-        check(false, 503)
-      }
-      signal.addEventListener('abort', cancel, { once: true })
-      const chunks: Uint8Array[] = []
-      let bytes = 0
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        bytes += value.length
-        if (bytes > 1000000) {
-          trace.remote_failure = 'oversize'
-          cancel()
-          check(false, 503)
-        }
-        chunks.push(value)
-      }
+      check(response.body, 503)
+      const bytes = await boundedBytes(response.body, 1_000_000, signal)
+      if (!bytes) trace.remote_failure = 'oversize'
+      check(bytes, 503)
       trace.remote_failure = 'decode'
-      const result = parse(v.pipe(json, jsonObject), Buffer.concat(chunks).toString(), 503)
+      const result = parse(v.pipe(json, jsonObject), Buffer.from(bytes).toString(), 503)
       if (!response.ok) {
         trace.remote_failure = 'http'
         if (missing && result.error === missing) return null
-        if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate')
+        if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate', response.status)
         if (v.is(v.picklist(['QuotaExceeded', 'RepoTooLarge']), result.error))
-          throw new ProviderFailure('quota')
-        throw new ProviderFailure('unavailable')
+          throw new ProviderFailure('quota', response.status)
+        throw new ProviderFailure('unavailable', response.status)
       }
       return result
     })

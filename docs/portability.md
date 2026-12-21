@@ -17,7 +17,25 @@ to check the Space format and conversion options. Never send them your recovery
 key. Neither a server backup nor an AT login can reconstruct missing encrypted
 records or replace a lost key. Keep a separate backup of your Firefox profile.
 
-1. If the old server is available, verify the saved key and finish syncing.
+You can sign in to the new server’s website before connecting Firefox.
+**Overview → Storage** can show totals. **Account → Data** lists collection
+names, counts and sizes. This read-only check doesn’t create a Sync
+link or authorize a device. Unavailable totals don’t prove the Space is empty.
+If the automatic retry fails, choose **Retry loading totals**. If asked to
+**Sign in again**, use the same AT account and approve Space access.
+
+**Synced devices** can be empty on the new server even if you see familiar
+names in **Devices in your Space**. Those read-only records
+show when Firefox updated them. Rename or disconnect devices on the server
+where they’re registered. Choose **Add a device** on the new server to reconnect.
+
+Use your original recovery key to open encrypted records. If the new server
+can verify the existing Space, you can also [open your data](guide.md#unlock-sync-data-in-your-browser)
+before connecting Firefox. The saved browser key doesn’t transfer. Any edits
+you save change the same Space.
+
+1. If the old server is available, open `/settings/recovery` → **Recovery key
+   options** → **Check key locally** to verify the saved key. Finish syncing.
    Back up your Firefox profile. Stop syncing to the old server and revoke
    its AT access before switching. Keep your local data when signing out.
 2. Configure Firefox for the new server using its setup guide. Sign in with
@@ -37,14 +55,14 @@ them open and let it sync again.
 
 ## Reproduce the recovery test
 
-Run `pnpm test test/portable.test.ts test/portability.test.ts` for the
+Run `pnpm test test/integration/sync/portable.test.ts test/integration/space/portability.test.ts` for the
 protocol checks. The new host rejects a well-formed wrong key without
 creating a link, issuing device credentials or changing the Space. A correct
 key allows a fresh token exchange. The test checks that the old Hawk
 credentials fail, then reads `crypto/keys` with the new credentials,
 verifies its HMAC and decrypts it using the saved key.
 
-Run `pnpm test:desktop` with Docker for the browser check. The container runs
+For an optional manual Firefox recovery drill, `pnpm test:desktop` runs
 without external networking. It uses real Firefox ESR and the application's
 routes, with simulated AT OAuth consent, Space provider and first-host
 passkey authenticator.
@@ -56,6 +74,10 @@ passkey authenticator.
   process on `127.0.0.2:8443` with an empty database and a new database key.
   The replacement publishes a different OAuth signing key. Only the
   simulated provider's JSON records persist as account data.
+- Between installations, `test/e2e/desktop/offline.ts` uses only those records
+  and the saved recovery key to verify and decrypt `crypto/keys` and the
+  Firefox login. It checks the recovered credentials against the synthetic
+  test login and prints only a success message.
 - A third profile signs in under the same DID. It checks that no old
   passkey is offered, tries a wrong key, verifies the Space is unchanged,
   then retries with the saved key. Firefox must restore the bookmark, visit

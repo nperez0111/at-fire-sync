@@ -24,7 +24,7 @@ function workload({ req, url }: RequestContext, selection: Selection) {
 
 export async function withSpace(
   c: RequestContext,
-  user: { did: string; kid: string; generation: string; grant: string },
+  user: { did: string; kid: string; generation: string; grant?: string },
   selection: Selection,
   run: (store: Space) => Promise<unknown>,
 ) {
@@ -84,7 +84,15 @@ export async function withSpace(
     status = res.statusCode
     stage = 'diagnostics'
     const saving = performance.now()
-    await recordSuccess(c, user, store, result, calls ? Math.floor(start / 1000) : undefined)
+    // Account previews are not Firefox device activity.
+    if (user.grant)
+      await recordSuccess(
+        c,
+        { did: user.did, grant: user.grant },
+        store,
+        result,
+        calls ? Math.floor(start / 1000) : undefined,
+      )
     if (c.timings) c.timings.diagnostics = performance.now() - saving
     c.db.lockSignal()
     return result
@@ -95,7 +103,7 @@ export async function withSpace(
     failure = { failure_stage: stage, ...remoteFailure(error) }
     if (error instanceof ProviderFailure) provider_failure = error.reason
     status = error instanceof Failure ? error.status : error instanceof SyntaxError ? 400 : 503
-    await recordFailure(c, user.did, status, error)
+    if (user.grant) await recordFailure(c, user.did, status, error)
     throw error
   } finally {
     if (reserved) activeCollections--

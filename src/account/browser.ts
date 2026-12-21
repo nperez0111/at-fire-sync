@@ -1,8 +1,10 @@
 import { keys } from '../core/keys.ts'
 import { setCookie, type H3Event } from 'h3'
 import { hash, random } from '../core/crypto.ts'
+import { Failure } from '../core/validation.ts'
 import { type Context } from '../http/context.ts'
 import { lookupHandle } from './handle.ts'
+import { continuityBinding } from './page-binding.ts'
 import { perAccount } from './pending.ts'
 import { markChecked, recentlyChecked } from '../oauth/checks.ts'
 
@@ -19,29 +21,23 @@ function cookie(event: H3Event, name: string, value: string) {
   })
 }
 
-// Public pages can start this work without renewing the cookie or reading private pages.
 export async function checkBrowser(
   { db, oauth }: Pick<Context, 'db' | 'oauth'>,
-  sid: string,
+  did: string,
   path: string,
   timings?: Context['timings'],
 ) {
-  const key = keys.browser(hash(sid))
-  const did = await db.get(key)
-  if (did) {
-    // Join an outstanding check even if a concurrent Sync request just succeeded.
-    const start = performance.now()
-    const restored = await restoreOnce(db, did, async () => {
-      if (recentlyChecked(db, did) || !(await db.get(keys.at(did)))) return false
-      if (path === '/connect' || (path === '/pair' && (await db.get(keys.link(did)))))
-        void lookupHandle({ db, oauth }, did).catch(() => {})
-      await oauth.restore(did).catch(() => {})
-      if (await db.get(keys.at(did))) markChecked(db, did)
-      return true
-    })
-    if (restored && timings) timings.restore = performance.now() - start
-    return key
-  }
+  // Join an outstanding check even if a concurrent Sync request just succeeded.
+  const start = performance.now()
+  const restored = await restoreOnce(db, did, async () => {
+    if (recentlyChecked(db, did) || !(await db.get(keys.at(did)))) return false
+    if (path === '/api/connect' || (path === '/api/pair' && (await db.get(keys.link(did)))))
+      void lookupHandle({ db, oauth }, did).catch(() => {})
+    await oauth.restore(did).catch(() => {})
+    if (await db.get(keys.at(did))) markChecked(db, did)
+    return true
+  })
+  if (restored && timings) timings.restore = performance.now() - start
 }
 
 export async function renewBrowser(
@@ -49,10 +45,28 @@ export async function renewBrowser(
   config: Pick<Context, 'db' | 'oauth'>,
   sid: string,
   timings?: Context['timings'],
+  signal?: AbortSignal,
 ) {
-  const key = await checkBrowser(config, sid, event.url.pathname, timings)
-  if (key && (await config.db.get(key))) {
+  // The revocation check may be shared with another request. Stop waiting
+  // before renewal so its late completion cannot issue a cookie or render data.
+  signal?.throwIfAborted()
+  const key = keys.browser(hash(sid))
+  const pending = config.db.get(key).then(async (did) => {
+    if (!did) return false
+    await checkBrowser(config, did, event.url.pathname, timings)
+    return true
+  })
+  const checked = signal
+    ? await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          signal.addEventListener('abort', () => reject(new Failure(503)), { once: true })
+        }),
+      ])
+    : await pending
+  if (checked && (await config.db.get(key))) {
     await config.db.renew(key, browserLifetime)
+    await config.db.renew(keys.continuity(hash(sid)), browserLifetime)
     cookie(event, '__Host-session', sid)
   }
 }
@@ -63,18 +77,25 @@ export async function session(
   did: string,
   mobile: unknown,
   path: string,
+  reauthenticate = false,
 ) {
   const sid = random()
   const browser = hash(sid)
   if (ctx.browser) {
     const previous = keys.browser(ctx.browser)
     const draft = keys.setupDraft(ctx.browser)
-    // Same-browser reauthentication during first setup must not replace a
-    // downloaded key. Never carry an established unlock across a login.
-    if ((await ctx.db.get(previous)) === did && !(await ctx.db.get(keys.link(did)))) {
-      const value = await ctx.db.get(draft)
-      if (value) await ctx.db.set(keys.setupDraft(browser), value, browserLifetime)
+    // Recheck the predecessor under the account lock after OAuth completes.
+    // Never carry the short-lived recovery capability across a login.
+    if ((await ctx.db.get(previous)) === did) {
+      if (reauthenticate && ctx.did === did && !(await ctx.db.get(keys.resetPending(did)))) {
+        await ctx.db.set(keys.continuity(browser), await continuityBinding(ctx), browserLifetime)
+      }
+      if (!(await ctx.db.get(keys.link(did)))) {
+        const value = await ctx.db.get(draft)
+        if (value) await ctx.db.set(keys.setupDraft(browser), value, browserLifetime)
+      }
     }
+    await ctx.db.del(keys.continuity(ctx.browser))
     await ctx.db.del(draft)
     await ctx.db.del(keys.unlock(ctx.browser))
     await ctx.db.del(previous)

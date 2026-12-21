@@ -11,8 +11,9 @@ docker exec "$pg" timeout 60 sh -ec '
 '
 
 # Stream the installed workspace subset so this works with a sibling Docker daemon.
-tar cf - package.json tsconfig.json src test/{app,generation,cluster,batch-races,hawk}.ts node_modules |
+runner=test/e2e/cluster/replicas.ts
+tar cf - package.json tsconfig.json src shared "$runner" test/support node_modules |
   docker run --rm -i --network "container:$pg" -w /app \
     -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/cluster_test \
     -e DB_ENCRYPTION_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")" \
-    node:22-bookworm-slim sh -ec 'tar xf -; exec timeout 90 node --import tsx test/cluster.ts'
+    node:26-bookworm-slim sh -ec 'tar xf -; exec timeout 90 node --import tsx "$1"' sh "$runner"

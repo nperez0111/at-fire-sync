@@ -24,7 +24,9 @@ the preparation checks below.
    including conversion, rollback, cleanup and reading converted data with
    this server. Install locked dependencies separately. CI compares the whole
    committed `src/space` and `lexicons` trees (SHA-256 of Git tree listings),
-   and records the exact converter commit. Reconcile differences upstream;
+   including colocated `*.unit.test.ts` files, and records the exact converter
+   commit. Moving tests into `src/space` changes this fingerprint even if the
+   storage implementation is unchanged. Reconcile differences upstream;
    never substitute a moving branch during maintenance.
 4. Wait for successful **CI** on the exact main or stable tag ref. Feature
    branches and PRs run checks only. CI tests and scans the two native runtime

@@ -1,6 +1,13 @@
 import * as v from 'valibot'
 import { check, Failure, jsonObject } from '../core/validation.ts'
 import { chunkBytes } from './chunks.ts'
+import {
+  last,
+  scanTree,
+  type Link,
+  type Range,
+  type Row,
+} from '../../packages/client/space-tree.ts'
 
 export type Stats = { count: number; bytes: number }
 export type Root<K, V> = { inline: [K, V][] } | { ref: string; height: number }
@@ -11,10 +18,6 @@ export interface ChunkIO {
   retire(ref: string): void
 }
 
-type Range<K> = { gt?: K; gte?: K; lt?: K; lte?: K; reverse?: boolean }
-// Height 1 contains pairs. Higher levels store inclusive child bounds and totals.
-type Link<K> = [min: K, max: K, ref: string, count: number, bytes: number]
-type Row<K, V> = [K, V] | Link<K>
 type Page<K, V> = { height: number; rows: Row<K, V>[] }
 type Change<K, V> = [K, V | null]
 const target = 28000
@@ -26,10 +29,6 @@ function add(total: Stats, part: Stats) {
     total[field] += part[field]
     check(Number.isSafeInteger(total[field]), 503)
   }
-}
-
-function last<K, V>(row: Row<K, V>) {
-  return row.length === 2 ? row[0] : row[1]
 }
 
 // Account for the JSON envelope, commas and UTF-8 before writing any chunk.
@@ -167,24 +166,14 @@ export class Tree<K, V> {
     for await (const row of this.scan({ gte: key })) return row
   }
 
-  async *scan(range: Range<K> = {}): AsyncGenerator<[K, V]> {
-    yield* this.visit(await this.top(), range)
-  }
-
-  private async *visit({ height, rows }: Page<K, V>, range: Range<K>): AsyncGenerator<[K, V]> {
-    const { gt, gte, lt, lte, reverse } = range
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[reverse ? rows.length - 1 - i : i]
-      if (
-        (gt !== undefined && this.compare(last(row), gt) <= 0) ||
-        (gte !== undefined && this.compare(last(row), gte) < 0) ||
-        (lt !== undefined && this.compare(row[0], lt) >= 0) ||
-        (lte !== undefined && this.compare(row[0], lte) > 0)
-      )
-        continue
-      if (row.length === 2) yield row
-      else yield* this.visit(await this.read(row[2], height - 1, row), range)
-    }
+  scan(range: Range<K> = {}) {
+    return scanTree<K, V>(
+      'inline' in this.root ? 1 : this.root.height,
+      async (height, parent) =>
+        (await (parent ? this.read(parent[2], height, parent) : this.top())).rows,
+      this.compare,
+      range,
+    )
   }
 
   async prefix(key: K): Promise<Stats> {

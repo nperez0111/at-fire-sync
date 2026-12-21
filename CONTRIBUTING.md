@@ -27,19 +27,23 @@ raw logs, network captures, profiles or databases.
 
 ## Submit a change
 
-Use Node.js 26 and the pnpm version pinned in `package.json`. From the
-repository root:
+Use Node.js 26 and the pnpm version pinned in `package.json`. Follow the
+[development guide](docs/development.md) to install dependencies and run
+`pnpm dev` with a disposable database. During iteration, run the closest test
+file, for example `pnpm quick src/http/security.unit.test.ts`. Validation is
+shared across worktrees; if busy, retry later. CI runs the full checks.
+To reproduce them locally, run one at a time:
 
 ```sh
-pnpm install --frozen-lockfile
 pnpm check
 pnpm test
-pnpm build
 ```
 
-For changes to sign-in, key delivery or Sync behavior, also run
-`pnpm test:desktop` with Docker. The [development guide](docs/development.md)
-describes the test environment and additional protocol checks.
+[Choose a focused test](docs/development.md#choosing-a-test) for the change.
+CI checks the Docker image. Reserve Firefox ESR for issues that require a
+real Firefox profile.
+
+### Pull request checklist
 
 - Keep the change focused. Include a regression test for behavior changes
   using synthetic fixtures.
