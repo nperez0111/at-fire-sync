@@ -90,9 +90,11 @@ test('pairing requires a local connection even when a recovery key exists elsewh
   expect(root.innerText).toContain('Use your existing recovery key if prompted')
   expect(root.innerText).toContain('After Firefox connects')
   expect(root.querySelector('a[href="/connect"]')).toBeNull()
-  expect(root.querySelector('a[href="/setup#signin"]')).toHaveTextContent('Sync settings')
+  expect(root.querySelector('a[href="/setup#signin"]')).toHaveTextContent(
+    'See how to sign in from Firefox’s Sync settings',
+  )
   expect(post).not.toHaveBeenCalled()
-  expect(root.querySelector('a[href="/setup"]')).toHaveTextContent('desktop setup guide')
+  expect(root.querySelector('a[href="/setup"]')).toHaveTextContent('Open desktop setup guide')
   expect(root.querySelector('a[href="/setup/ios"]')).toBeVisible()
   expect(root.querySelector('a[href="/setup/android"]')).toBeVisible()
   expect(root.querySelector('#qr-image')).toBeNull()
@@ -135,7 +137,7 @@ test('computer separates comparison, approval and the first confirmed Sync activ
   await mount()
   const guide = root.querySelector('a[href="/setup#add"]')
   expect(guide).toBeVisible()
-  expect(guide).toHaveTextContent('Set up your phone first')
+  expect(guide).toHaveTextContent('Set up your phone first ↗(opens in a new tab)')
   expect(guide).toHaveAttribute('target', '_blank')
   expect(root.innerText).toContain('custom account server')
   expect(root.querySelector('code')).toHaveTextContent('https://sync.example.org')
@@ -163,10 +165,12 @@ test('computer separates comparison, approval and the first confirmed Sync activ
 
 test('phone needs approval and an explicit finish before waiting for Sync', async () => {
   await mount(true)
-  expect(root.querySelector('a[href="/setup#add"]')).toBeNull()
+  expect(root.querySelector('a[href="/setup#add"]')).toHaveTextContent('Pairing guide')
+  expect(root.querySelector('a[target="_blank"]')).toBeNull()
   action().click()
   await advance()
   expect(root.innerText).toContain('Approve on your computer')
+  expect(root.querySelector('a[href="/setup#add"]')).toHaveTextContent('Cancel pairing')
   expect(root.innerText).toContain('012345')
   expect(root.querySelector('#qr-action')).toBeNull()
   await advance(1000)

@@ -1,21 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import DeviceIcon from './DeviceIcon.vue'
-import { devices } from './devices'
+import { devices, stepId, type Platform } from './devices'
 import SetupHelp from './Help.vue'
 import SetupPairing from './Pairing.vue'
 
-const { platform } = defineProps<{ platform: 'configure' | 'ios' | 'android' }>()
+const { platform } = defineProps<{ platform: Platform }>()
 const origin = useRuntimeConfig().public.origin.replace(/\/+$/, '')
 const desktop = platform === 'configure'
-const prefix = desktop ? '' : `${platform}-`
-const signIn = `${prefix}signin`
-const check = `${prefix}check`
+const signIn = stepId(platform, 'signin')
 const steps = [
   { id: platform, title: 'Set the account server', short: 'Server' },
   { id: signIn, title: 'Sign in from Firefox', short: 'Sign in' },
-  { id: check, title: 'Check your sync', short: 'Check' },
+  { id: stepId(platform, 'check'), title: 'Check your sync', short: 'Check' },
 ]
+const nextLink = '.af-row a:last-child'
 // Leave every step readable until hydration, including when scripting is disabled.
 const current = ref('')
 const pairing = computed(() => current.value === 'add')
@@ -45,12 +44,12 @@ function followStep(event: MouseEvent) {
   }
   // Save the outgoing entry before native fragment navigation hides its panel.
   const guideScroll: GuideScroll = { hash: location.hash, y: window.scrollY }
-  if (link.matches('.af-row a:last-child')) guideScroll.nextTop = link.getBoundingClientRect().top
+  if (link.matches(nextLink)) guideScroll.nextTop = link.getBoundingClientRect().top
   history.replaceState({ ...history.state, guideScroll }, '')
 }
 
 function restore(panel: HTMLElement, saved: GuideScroll) {
-  const next = panel.querySelector('.af-row a:last-child')
+  const next = panel.querySelector(nextLink)
   if (!next || saved.nextTop === undefined) {
     window.scrollTo(0, saved.y)
     return
@@ -138,7 +137,6 @@ onUnmounted(() => {
         <a
           v-for="device in devices"
           :key="device.id"
-          class="setup-device-tab"
           :href="device.href"
           :aria-current="!pairing && device.id === platform ? 'page' : undefined"
         >
@@ -292,27 +290,404 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped src="./guide.css"></style>
-
 <style scoped>
-.guide nav.devices > a.setup-device-tab {
+.guide {
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+  width: min(calc(100% - 2rem), 46rem);
+  margin: clamp(0.65rem, 2vw, 2rem) auto 3rem;
+}
+#guide-navigation {
+  scroll-margin-top: 0.65rem;
+}
+.guide-title {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  gap: 0.25rem;
-  padding-block: 0.45rem;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.guide-title a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-size: 0.9rem;
+}
+.guide-title [aria-current] {
+  color: var(--ink);
+  text-decoration-thickness: 2px;
+}
+h1 {
+  font-size: clamp(1.3rem, 5.6vw, 2.8rem);
+  text-wrap: balance;
+}
+/* Help, Pairing and the platform slots share the guide's typography. */
+.guide :deep(h2) {
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  margin-bottom: 1rem;
+}
+.af-panel:focus-visible {
+  outline: none;
+}
+.af-panel:focus-visible > h2 {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 0.25rem;
+}
+.guide :deep(p) {
+  margin: 1rem 0;
+}
+.af-panel .prepare,
+.profile,
+.guide :deep(.safety) {
+  line-height: 1.4;
+  font-size: 0.9rem;
+}
+.af-panel .prepare {
+  margin-block: 0.65rem;
+  color: var(--muted);
+}
+.af-panel .profile :slotted(details) {
+  margin: 0;
+}
+.guide :deep(.safety) {
+  margin-block: 0.65rem;
+  padding: 0.55rem 0.75rem;
+  border-inline-start: 3px solid var(--action-primary);
+  background: light-dark(#fff3e9, #382937);
+}
+.guide :deep(.safety strong:last-child) {
+  display: block;
+  color: var(--error);
+}
+.profile :slotted(summary) {
+  min-height: 44px;
+  padding-block: 0.65rem;
+}
+.af-panel .profile :slotted(summary::before) {
+  top: 1.1em;
+}
+.af-panel:has(.profile) > h2 {
+  margin-bottom: 0.2rem;
+}
+.profile + .safety {
+  margin-top: 0.2rem;
+}
+.prepare strong {
+  color: var(--ink);
+}
+.af-panel :slotted(.first-address) {
+  margin-inline: 0;
+}
+.guide :deep(a) {
+  font-weight: 650;
+}
+.guide :deep(summary) {
+  position: relative;
+  display: block;
+  padding-inline-start: 1.2em;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 650;
+}
+.guide :deep(summary::-webkit-details-marker) {
+  display: none;
+}
+.guide :deep(summary::before) {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0.15em;
+  top: 0.5em;
+  border-block: 0.3em solid transparent;
+  border-inline-start: 0.45em solid currentColor;
+}
+.guide :deep(details[open] > summary::before) {
+  transform: rotate(90deg);
+}
+.guide :deep(summary:hover) {
+  text-decoration: underline;
+}
+.guide :deep(details[open] summary) {
+  margin-bottom: 1rem;
+}
+.guide :deep(ol),
+.guide :deep(ul) {
+  padding-inline-start: 1.25rem;
+}
+.guide :deep(li) {
+  margin: 1rem 0;
+  padding-inline-start: 0.25rem;
+}
+.guide :deep(li::marker) {
+  color: var(--accent);
+  font-weight: 700;
+}
+.guide :deep(.af-note) {
+  font-size: 0.95rem;
+  background: var(--paper);
+  border-left: 3px solid var(--action-primary);
+  padding: 0.8rem 1rem;
+  margin-block: 0.85rem;
+}
+nav {
+  display: grid;
+}
+nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  text-align: center;
+  text-decoration: none;
+  padding: 0.3rem 0.1rem;
+  line-height: 1.2;
+  font-size: 0.95rem;
+  border-radius: 0.75rem;
+}
+.devices a {
   overflow-wrap: normal;
   word-break: normal;
 }
-.guide .setup-device-tab > svg {
+.devices svg {
   flex: none;
 }
-@media (min-width: 33rem) {
-  .guide nav.devices > a.setup-device-tab {
-    flex-direction: row;
-    gap: 0.45rem;
-    padding-block: 0.3rem;
+@media (width < 33rem) {
+  .devices a {
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-block: 0.45rem;
+  }
+}
+.devices a:active,
+.devices a:not([aria-current]):focus-visible {
+  background: var(--panel);
+  color: var(--accent);
+}
+@media (hover: hover) {
+  .devices a:not([aria-current]):hover {
+    background: var(--panel);
+    text-decoration: underline;
+  }
+}
+.devices {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 0.15rem;
+  padding: 0.2rem;
+  background: var(--soft);
+  border-radius: 1rem;
+}
+.devices [aria-current] {
+  background: var(--ink);
+  color: var(--inverse);
+}
+.steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-block: 0.5rem;
+}
+.steps a {
+  position: relative;
+  gap: 0.65rem;
+  padding: 0.25rem 0.1rem;
+  font-size: 0.88rem;
+  line-height: 1.25;
+}
+nav a:focus-visible {
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .steps a:hover {
+    background: var(--soft);
+  }
+}
+.steps span:first-child {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.steps [aria-current] {
+  color: var(--ink);
+  font-weight: 800;
+  background: var(--panel);
+}
+.steps [aria-current] span:first-child {
+  background: var(--action-primary);
+  color: var(--action-primary-text);
+  border-color: transparent;
+}
+.steps [aria-current] span:first-child::before {
+  content: '';
+  position: absolute;
+  inset: 0.31rem -0.5rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  transform: rotate(-28deg);
+  clip-path: polygon(0 0, 29% 0, 29% 100%, 71% 100%, 71% 0, 100% 0, 100% 100%, 0 100%);
+}
+.af-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1.4rem;
+  padding: clamp(0.9rem, 3vw, 1.75rem);
+  margin-block: 0.5rem 1rem;
+}
+.af-panel :slotted(details) {
+  margin-block-start: 1rem;
+}
+.af-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+.af-row .pill {
+  margin-inline-start: auto;
+  text-align: center;
+}
+.af-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+@media (min-width: 54rem) {
+  .guide {
+    width: min(90%, 54rem);
+    margin-block: 1.25rem 5rem;
+  }
+  .guide-title {
+    margin-bottom: 0.85rem;
+  }
+  .guide-title a,
+  .devices a {
+    font-size: 1rem;
+  }
+  .devices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0.35rem;
+    gap: 0.35rem;
+  }
+  .devices a {
+    min-height: 3.25rem;
+  }
+  .steps {
+    margin-block: 1rem;
+  }
+  .af-panel {
+    padding: 1.5rem clamp(2rem, 3.5vw, 3rem);
+  }
+  .af-panel .prepare,
+  .guide :deep(.safety) {
+    font-size: 0.96rem;
+  }
+  .af-panel :deep(ol > li) {
+    margin-block: 1.25rem;
+    padding-inline-start: 0.55rem;
+  }
+  .af-row {
+    margin-top: 2rem;
+    padding-top: 1.75rem;
+  }
+}
+@media (min-width: 68rem) {
+  .guide {
+    width: min(90%, 1160px);
+    display: grid;
+    grid-template-columns: clamp(14rem, 22vw, 16rem) minmax(0, 1fr);
+    gap: clamp(2rem, 3vw, 3rem);
+    align-items: start;
+  }
+  .guide > header,
+  .pairing {
+    grid-column: 1 / -1;
+  }
+  .pairing {
+    width: min(100%, 50rem);
+    justify-self: center;
+  }
+  .instructions {
+    grid-column: 2;
+  }
+  .steps {
+    position: sticky;
+    top: 2rem;
+    grid-template-columns: 1fr;
+    margin: 0;
+  }
+  .steps a {
+    justify-content: flex-start;
+    text-align: start;
+    padding: 0.9rem;
+    gap: 1rem;
+    font-size: 0.96rem;
+  }
+  .steps a:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    inset-inline-start: 1.775rem;
+    top: calc(50% + 1.2rem);
+    bottom: calc(1.2rem - 50% - 4px);
+    border-inline-start: 1px solid var(--border);
+  }
+  .af-panel {
+    margin-top: 0;
+  }
+}
+@media (max-width: 42rem) {
+  .guide :deep(h2) {
+    margin-bottom: 0.65rem;
+  }
+  .devices a {
+    font-size: clamp(0.78rem, 3.5vw, 0.92rem);
+    text-wrap: balance;
+  }
+  .steps {
+    margin-block: 0.3rem;
+  }
+  .steps a {
+    gap: 0.5rem;
+    font-size: clamp(0.8rem, 3.6vw, 0.88rem);
+  }
+  .steps span:first-child {
+    width: 1.45rem;
+    height: 1.45rem;
+  }
+  .steps [aria-current] span:first-child::before {
+    inset: 0.25rem -0.4rem;
+  }
+  .af-row .pill {
+    width: 100%;
+    padding-inline: 0.85rem;
+  }
+}
+@media (max-width: 24rem) {
+  .guide {
+    width: calc(100% - 1.25rem);
+    margin-top: 0.35rem;
+  }
+  .guide-title {
+    margin-bottom: 0.25rem;
+  }
+  .guide-title a {
+    font-size: 0.8rem;
+  }
+  .steps a {
+    flex-wrap: wrap;
+  }
+}
+@media (forced-colors: active) {
+  nav [aria-current] {
+    text-decoration: underline;
   }
 }
 </style>

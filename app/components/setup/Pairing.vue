@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SetupValue from './Value.vue'
+import { android, ios } from './devices'
 
 defineProps<{ origin: string }>()
 </script>
@@ -17,13 +18,13 @@ defineProps<{ origin: string }>()
       <SetupValue id="pair-account" :text="origin" address />
       <ul>
         <li>
-          <a href="/setup/ios">iPhone or iPad</a>: choose
+          <a :href="ios.href">iPhone or iPad</a>: choose
           <strong>Settings → Sync and Save Data → Ready to Scan</strong>.
         </li>
         <li>
-          <a href="/setup/android">Android</a>: after restarting Firefox, choose
+          <a :href="android.href">Android</a>: after restarting Firefox, choose
           <strong>⋮ → Sign in</strong> and open the QR scanner. If it’s missing,
-          <a href="/setup/android#android-signin">sign in manually</a>.
+          <a :href="android.signIn">sign in manually</a>.
         </li>
       </ul>
     </li>
@@ -43,16 +44,14 @@ defineProps<{ origin: string }>()
         pairing.
       </p>
       Finish signing in on your phone or tablet. Check your sync on
-      <a href="/setup/ios#ios-check">iPhone or iPad</a> or
-      <a href="/setup/android#android-check">Android</a>.
+      <a :href="ios.check">iPhone or iPad</a> or <a :href="android.check">Android</a>.
     </li>
   </ol>
   <h3>No computer handy?</h3>
   <p class="af-note">
-    Follow the <a href="/setup/ios">iOS</a> or <a href="/setup/android">Android</a> guide to set the
+    Follow the <a :href="ios.href">iOS</a> or <a :href="android.href">Android</a> guide to set the
     account server. Already done that? Sign in with your passkey or saved recovery key on
-    <a href="/setup/ios#ios-signin">iPhone or iPad</a> or
-    <a href="/setup/android#android-signin">Android</a>.
+    <a :href="ios.signIn">iPhone or iPad</a> or <a :href="android.signIn">Android</a>.
   </p>
   <h3>Adding another computer?</h3>
   <p>

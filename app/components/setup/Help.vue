@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import SetupValue from './Value.vue'
-defineProps<{ platform: 'configure' | 'android' | 'ios'; signIn: string }>()
+import type { Platform } from './devices'
+
+defineProps<{ platform: Platform; signIn: string }>()
 </script>
 
 <template>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { addressParts } from './address'
 
 const props = defineProps<{ id: string; text: string; address?: boolean; again?: boolean }>()
-// Allow wrapping after the scheme and subdomains, keeping the final two labels together.
 const parts = computed(() =>
-  props.address ? props.text.split(/(?<=:\/\/)|(?<=\.)(?=[^.]+\.)/) : props.text.split(/(?<=\.)/),
+  props.address ? addressParts(props.text) : props.text.split(/(?<=\.)/),
 )
 const field = useTemplateRef<HTMLElement>('field')
 const ready = ref(false)
@@ -97,13 +97,6 @@ code {
 .address.copied {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.address.copied button {
-  color: var(--inverse);
-  background: var(--ink);
-}
-.copied button {
-  font-weight: 750;
-}
 .address {
   display: grid;
   background: var(--soft);
@@ -133,7 +126,6 @@ button span {
   grid-area: 1 / 2 / 3;
   padding: 0.7rem 1rem;
   font-size: 0.95rem;
-  min-height: 44px;
 }
 button:not(.primary) {
   flex: none;
@@ -144,9 +136,12 @@ button:not(.primary) {
   border-color: var(--border);
   padding: 0.2rem 0.35rem;
 }
-.copied button:not(.primary) {
+.value.copied button {
   color: var(--inverse);
   background: var(--ink);
+  font-weight: 750;
+}
+.copied button:not(.primary) {
   border-color: var(--ink);
 }
 @media (hover: hover) {

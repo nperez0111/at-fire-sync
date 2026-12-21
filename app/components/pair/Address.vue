@@ -1,12 +1,12 @@
 <script setup lang="ts">
-const props = defineProps<{ origin: string; path: '/setup' | '/pair' }>()
-// Match the account server's break points without adding spaces to copied URLs.
-const parts = computed(() => props.origin.split(/(?<=:\/\/)|(?<=\.)(?=[^.]+\.)/))
+import { addressParts } from '../setup/address'
+
+defineProps<{ origin: string; path: '/setup' | '/pair' }>()
 </script>
 
 <template>
   <code>
-    <template v-for="(part, index) in parts" :key="index">
+    <template v-for="(part, index) in addressParts(origin)" :key="index">
       <span>{{ part }}</span><wbr />
     </template>
     <span>{{ path }}</span>

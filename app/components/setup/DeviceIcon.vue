@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{ device: 'configure' | 'ios' | 'android' }>()
+import type { Platform } from './devices'
+
+defineProps<{ device: Platform }>()
 </script>
 
 <template>

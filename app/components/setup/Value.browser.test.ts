@@ -1,24 +1,23 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cdp, page } from 'vitest/browser'
-import { createApp, nextTick } from 'vue'
+import { nextTick } from 'vue'
+import { mountBrowser } from '../../../test/support/mount-browser'
 import Value from './Value.vue'
 import '../../assets/css/base.css'
 
-const root = document.createElement('div')
-let app: ReturnType<typeof createApp>
+async function mountValue(text: string, address = false) {
+  const root = mountBrowser(Value, { address, text, id: 'value' })
+  await nextTick()
+  return root.querySelector('button')!
+}
 
 afterEach(() => {
-  app.unmount()
-  root.remove()
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
 test('Copy highlights for a mouse and stays neutral on touch-only screens', async () => {
-  document.body.append(root)
-  app = createApp(Value, { text: 'about:config', id: 'value' })
-  app.mount(root)
-  await nextTick()
+  await mountValue('about:config')
   const button = page.getByRole('button', { name: 'Copy about:config' })
   const background = () => getComputedStyle(button.element()).backgroundColor
   const neutral = background()
@@ -44,11 +43,7 @@ for (const address of [true, false]) {
       .spyOn(navigator.clipboard, 'writeText')
       .mockResolvedValueOnce()
       .mockRejectedValueOnce(new Error('Denied'))
-    document.body.append(root)
-    app = createApp(Value, { address, text, id: 'value' })
-    app.mount(root)
-    await nextTick()
-    const button = root.querySelector('button')!
+    const button = await mountValue(text, address)
     const width = button.offsetWidth
     button.click()
     await vi.advanceTimersByTimeAsync(0)

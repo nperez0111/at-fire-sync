@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import KeyFile from '../keys/KeyFile.vue'
+import { android, ios } from '../setup/devices'
 import { pairingPolling } from '../../../src/client/pair-polling.js'
 import { post } from '../../../src/client/form.js'
 import { derive, encrypt } from '../../../src/client/keys.js'
@@ -34,6 +35,7 @@ type Screen = {
 }
 const screen = shallowRef<Screen>({
   initial: true,
+  title: props.phone ? undefined : 'On your computer',
   message: props.phone
     ? 'Continue only if you scanned the QR code on your own computer.'
     : 'Unlock Sync on this computer to see your QR code.',
@@ -42,6 +44,7 @@ const screen = shallowRef<Screen>({
 
 // Keep approval callbacks out of reactive and SSR state.
 let confirm: (() => Promise<void>) | undefined
+const expired = 'Pairing expired. Start over for a new code.'
 const restart = props.phone
   ? 'Start over on your computer, then scan the new code with Firefox on this device.'
   : 'Start over on this computer for a new QR code.'
@@ -89,6 +92,17 @@ async function start() {
   }
 }
 
+function compare(number: string) {
+  screen.value = {
+    number,
+    title: 'Compare the numbers',
+    message: props.phone
+      ? 'Approve on your computer only if both screens show this number. If they differ, cancel pairing.'
+      : 'Approve only if your phone or tablet shows this exact number. If they differ, cancel pairing.',
+    label: props.phone ? undefined : 'Numbers match — approve',
+  }
+}
+
 async function scan() {
   const { id, key } = takePairing() ?? {}
   if (!id || !key) throw Error('Firefox couldn’t find a pairing code.')
@@ -100,12 +114,7 @@ async function scan() {
   if (!polling.active) return
   const number = await comparisonNumber(key, mobile)
   if (!polling.active) return
-  screen.value = {
-    number,
-    title: 'Compare the numbers',
-    message:
-      'Approve on your computer only if both screens show this number. If they differ, cancel pairing.',
-  }
+  compare(number)
   const result = await polling.poll('/pair/receive', { id, ticket }, 'code', undefined)
   if (!polling.active) return
   screen.value = {
@@ -156,7 +165,7 @@ async function show(usePasskey: boolean, cached?: string) {
       (left: number) => {
         seconds.value = left
       },
-      () => finish('Pairing expired. Start over for a new code.'),
+      () => finish(expired),
     )
     if (!status.key || !polling.active || !canvas.value) return
     previous = key
@@ -174,17 +183,11 @@ async function show(usePasskey: boolean, cached?: string) {
   if (!polling.active) return
   const mobile: Mobile = result.mobile
   const used = result.usedPrevious ? previous : key
-  if (!used) throw Error('Pairing expired. Start over for a new code.')
+  if (!used) throw Error(expired)
   const number = await comparisonNumber(used, mobile)
   if (!polling.active) return
   if (canvas.value) canvas.value.width = 0
-  screen.value = {
-    number,
-    title: 'Compare the numbers',
-    message:
-      'Approve only if your phone or tablet shows this exact number. If they differ, cancel pairing.',
-    label: 'Numbers match — approve',
-  }
+  compare(number)
   confirm = async () => {
     screen.value = { message: 'Approving this device…' }
     const jwe = await encrypt(mobile, kid, k)
@@ -234,8 +237,13 @@ async function run(usePasskey = false, cached?: string) {
 
 <template>
   <div class="af-setup">
-    <h1>{{ phone ? 'Connect this device' : 'Pair a phone or tablet' }}</h1>
-    <div class="af-panel" id="qr-screen" :data-account-binding="binding">
+    <h1 v-if="!screen.synced">{{ phone ? 'Connect this device' : 'Pair a phone or tablet' }}</h1>
+    <div
+      class="af-panel"
+      id="qr-screen"
+      :class="{ synced: screen.synced }"
+      :data-account-binding="binding"
+    >
       <div id="qr-controls">
         <section v-if="screen.synced" class="pair-success" role="status">
           <img src="/flight.svg" alt="" width="1000" height="454" />
@@ -259,7 +267,6 @@ async function run(usePasskey = false, cached?: string) {
             <code>{{ origin }}</code>
           </p>
           <div id="qr-step" aria-live="polite" aria-atomic="true">
-            <h2 v-if="!phone && screen.initial">On your computer</h2>
             <h2 v-if="screen.title">{{ screen.title }}</h2>
             <p :class="{ safety: screen.number || (phone && screen.initial) }">
               {{
@@ -269,7 +276,7 @@ async function run(usePasskey = false, cached?: string) {
               }}
             </p>
             <strong v-if="screen.qr" class="safety">Keep this code private.</strong>
-            <strong id="qr-number">{{ screen.number }}</strong>
+            <strong v-if="screen.number" id="qr-number">{{ screen.number }}</strong>
           </div>
           <template v-if="!phone">
             <div v-if="screen.initial" :hidden="backup === null">
@@ -337,16 +344,18 @@ async function run(usePasskey = false, cached?: string) {
       </div>
       <noscript>Turn on JavaScript to pair your devices.</noscript>
       <template v-if="!screen.synced">
-        <p v-if="phone" class="restart">
-          <a href="/setup#add">{{ screen.number ? 'Cancel pairing' : 'Pairing guide' }}</a>
-        </p>
-        <p v-else class="restart">
-          <a href="/pair">{{ screen.number ? 'Cancel pairing and start over' : 'Start over' }}</a>
+        <p class="restart" :class="{ cancel: screen.number }">
+          <a v-if="phone" href="/setup#add">
+            {{ screen.number ? 'Cancel pairing' : 'Pairing guide' }}
+          </a>
+          <a v-else href="/pair">
+            {{ screen.number ? 'Cancel pairing and start over' : 'Start over' }}
+          </a>
         </p>
         <p class="manual">
           <strong>Sign in manually</strong>
-          <a href="/setup/ios#ios-signin">iPhone or iPad</a>
-          <a href="/setup/android#android-signin">Android</a>
+          <a :href="ios.signIn">iPhone or iPad</a>
+          <a :href="android.signIn">Android</a>
         </p>
       </template>
     </div>
@@ -404,9 +413,6 @@ async function run(usePasskey = false, cached?: string) {
   border-inline-start: 3px solid var(--action-primary);
   background: light-dark(#fff3e9, #382937);
 }
-#qr-number:empty {
-  display: none;
-}
 #qr-step h2 {
   margin-bottom: 0.5rem;
 }
@@ -424,7 +430,7 @@ async function run(usePasskey = false, cached?: string) {
   justify-content: center;
   text-align: center;
 }
-#qr-screen:has(#qr-number:not(:empty)) .restart a {
+.restart.cancel a {
   padding: 0.45rem 1rem;
   border: 1px solid var(--border);
   border-radius: 2rem;
@@ -446,7 +452,7 @@ async function run(usePasskey = false, cached?: string) {
   .restart {
     text-align: center;
   }
-  #qr-screen:has(#qr-number:not(:empty)) .restart a,
+  .restart.cancel a,
   .manual strong,
   #qr-controls button.af-action {
     width: 100%;
@@ -457,15 +463,15 @@ async function run(usePasskey = false, cached?: string) {
   display: block;
   margin: 1rem auto;
   max-width: 100%;
-  text-align: center;
-  font: bold clamp(1.5rem, 8vw, 2rem) monospace;
-  letter-spacing: 0.16em;
 }
 #qr-image {
   border-radius: 12px;
   height: auto;
 }
-#qr-number:not(:empty) {
+#qr-number {
+  text-align: center;
+  font: bold clamp(1.5rem, 8vw, 2rem) monospace;
+  letter-spacing: 0.16em;
   color: var(--af-accent);
   background: var(--paper);
   border-radius: 0.75rem;
@@ -479,10 +485,7 @@ async function run(usePasskey = false, cached?: string) {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.af-setup:has(.pair-success) > h1 {
-  display: none;
-}
-#qr-screen:has(.pair-success) {
+#qr-screen.synced {
   padding: 0;
   overflow: hidden;
   background: #101733;
