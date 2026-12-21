@@ -1,4 +1,6 @@
 import { whileActive } from './wait.ts'
+import { cachedRecord } from './limits.ts'
+import { timestamp } from '../../../packages/client/wire.ts'
 import {
   decodeBookmark,
   type Bookmark,
@@ -17,30 +19,10 @@ type Reader = Pick<LibraryCache, 'read'>
 // replaces them without attempting to migrate or guess key material.
 export const snapshotVersion = 3
 
-function timestamp(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-}
-
-function record(value: unknown, maximum: number): StoredRecord | undefined {
-  if (!value || typeof value !== 'object') return
-  const { id, modified, payload, sortindex } = value as Record<string, unknown>
-  if (
-    typeof id !== 'string' ||
-    !/^[ -~]{1,64}$/.test(id) ||
-    !timestamp(modified) ||
-    modified > maximum ||
-    typeof payload !== 'string' ||
-    payload.length > 262144
-  )
-    return
-  if (sortindex === undefined) return { id, modified, payload }
-  if (
-    typeof sortindex !== 'number' ||
-    !Number.isSafeInteger(sortindex) ||
-    Math.abs(sortindex) > 999999999
-  )
-    return
-  return { id, modified, payload, sortindex }
+function previewRecord(value: unknown, maximum: number) {
+  const row = cachedRecord(value, maximum)
+  if (row.sortindex !== undefined && Math.abs(row.sortindex) > 999999999) return
+  return row
 }
 
 async function decode(
@@ -75,11 +57,11 @@ async function decode(
       count !== records.length
     )
       return
-    const bundle = record(keys, crypto)
+    const bundle = previewRecord(keys, crypto)
     if (bundle?.id !== 'keys') return
     const ciphertext = new Map<string, StoredRecord>()
     for (const value of records) {
-      const row = record(value, modified)
+      const row = previewRecord(value, modified)
       if (!row || ciphertext.has(row.id)) return
       ciphertext.set(row.id, row)
     }
@@ -128,7 +110,7 @@ function observe(cache: Reader, collection: Collection, signal: AbortSignal) {
   const token = Symbol()
   heads.set(collection, token)
   let settled = false
-  const snapshot = (async () => {
+  async function read() {
     try {
       const value = await cache.read(collection, signal)
       signal.throwIfAborted()
@@ -137,9 +119,9 @@ function observe(cache: Reader, collection: Collection, signal: AbortSignal) {
     } catch {
       return undefined
     }
-  })()
+  }
   return {
-    snapshot,
+    snapshot: read(),
     current: () => settled && heads.get(collection) === token,
   }
 }
@@ -154,6 +136,15 @@ type Pending = {
   observation: ReturnType<typeof observe>
 }
 const pending = new WeakMap<AbortSignal, Pending>()
+
+function currentSnapshot<C extends Collection>(
+  saved: Awaited<Pending['result']>,
+  observation: Pending['observation'],
+  operation?: AbortSignal,
+) {
+  if (!saved || operation?.aborted || !observation.current()) return
+  return { ...saved, rows: saved.rows as ReadonlyMap<string, LibraryRecords[C]> }
+}
 
 export async function previewSnapshot<C extends Collection>(
   cache: Reader,
@@ -178,7 +169,7 @@ export async function previewSnapshot<C extends Collection>(
     if (!operation.aborted && observation.current())
       return decode(snapshot, root, operation, collection)
   })
-  const entry = {
+  pending.set(signal, {
     read: cache.read,
     keyId: root.keyId,
     collection,
@@ -186,13 +177,11 @@ export async function previewSnapshot<C extends Collection>(
     cancel,
     operation,
     observation,
-  }
-  pending.set(signal, entry)
+  })
   if (!prior) signal.addEventListener('abort', () => pending.delete(signal), { once: true })
-  const saved = await entry.result
+  const saved = await result
   signal.throwIfAborted()
-  if (!saved || entry.operation.aborted || !entry.observation.current()) return
-  return { ...saved, rows: saved.rows as ReadonlyMap<string, LibraryRecords[C]> }
+  return currentSnapshot<C>(saved, observation, operation)
 }
 
 // Finish observing the cache generation BEFORE requesting a live revision.
@@ -207,8 +196,7 @@ export async function observeLocal<C extends Collection>(
   const entry = prior?.read === cache.read && prior.collection === collection ? prior : undefined
   if (entry) pending.delete(signal)
   const observation = entry?.observation ?? observe(cache, collection, signal)
-  if (entry) await entry.result
-  else await observation.snapshot
+  await (entry?.result ?? observation.snapshot)
   signal.throwIfAborted()
   // A timed-out preview may still be reading a deletion marker. Do not
   // wait for it or allow its late completion to authorize this live read.
@@ -221,8 +209,7 @@ export async function observeLocal<C extends Collection>(
         ? await entry.result
         : await decode(await observation.snapshot, root, signal, collection)
       signal.throwIfAborted()
-      if (!saved || !observation.current() || entry?.operation.aborted) return
-      return { ...saved, rows: saved.rows as ReadonlyMap<string, LibraryRecords[C]> }
+      return currentSnapshot<C>(saved, observation, entry?.operation)
     },
   }
 }

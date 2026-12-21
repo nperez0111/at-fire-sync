@@ -1,9 +1,13 @@
-import { maxBytes, maxRecords } from './library/limits.ts'
+import { cachedRecord, maxBytes, maxRecords } from './library/limits.ts'
+import { timestamp } from '../../packages/client/wire.ts'
 import { whileActive } from './library/wait.ts'
 import type { StoredRecord } from '../../packages/client/types.ts'
 import { text } from './keys.js'
+import { decrypt, deviceKey, seal, type Sealed } from './library/sealed.ts'
 import {
   accessTrustedCache,
+  cacheRange,
+  readRow,
   trustScope,
   type LibraryAccount,
   type SpaceTrust,
@@ -15,10 +19,6 @@ export interface LibraryCache {
   invalidate?(collection: string, signal?: AbortSignal): Promise<void>
 }
 
-type Sealed = {
-  iv: Uint8Array<ArrayBuffer>
-  ciphertext: ArrayBuffer
-}
 type Head = Sealed & { key: CryptoKey; version: string }
 type Marker = { version: string; invalidated: true }
 type Item = { slot: string; record: StoredRecord; size: number }
@@ -47,61 +47,20 @@ function header(collection: string, metadata: Record<string, unknown>, length: n
     metadata.collection === collection &&
       metadata.count === length &&
       length <= maxRecords &&
-      typeof modified === 'number' &&
-      Number.isFinite(modified) &&
-      modified >= 0,
+      timestamp(modified),
   )
   return modified
 }
 
-function storedRecord(value: unknown, maximum: number): StoredRecord {
-  valid(value && typeof value === 'object')
-  const { id, modified, payload, sortindex } = value as StoredRecord
-  valid(
-    typeof id === 'string' &&
-      /^[ -~]{1,64}$/.test(id) &&
-      Number.isFinite(modified) &&
-      modified >= 0 &&
-      modified <= maximum &&
-      typeof payload === 'string' &&
-      payload.length <= 262144 &&
-      (sortindex === undefined || Number.isSafeInteger(sortindex)),
-  )
-  return { id, modified, payload, ...(sortindex !== undefined && { sortindex }) }
-}
-
-async function seal(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, json: string) {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const bytes = text.encode(json)
-  try {
-    const ciphertext = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData },
-      key,
-      bytes,
-    )
-    return { iv, ciphertext }
-  } finally {
-    bytes.fill(0)
-  }
-}
-
-async function decrypt(key: CryptoKey, additionalData: Uint8Array<ArrayBuffer>, entry: Sealed) {
+function plaintextSize(entry: Sealed) {
   valid(
     entry.iv instanceof Uint8Array &&
       entry.iv.length === 12 &&
       entry.ciphertext instanceof ArrayBuffer &&
+      entry.ciphertext.byteLength >= tagBytes &&
       entry.ciphertext.byteLength <= maxBytes + tagBytes,
   )
-  const bytes = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: entry.iv, additionalData },
-    key,
-    entry.ciphertext,
-  )
-  try {
-    return new TextDecoder().decode(bytes)
-  } finally {
-    new Uint8Array(bytes).fill(0)
-  }
+  return entry.ciphertext.byteLength - tagBytes
 }
 
 async function parallel<T, U>(values: T[], signal: AbortSignal, work: (value: T) => Promise<U>) {
@@ -160,19 +119,10 @@ export function createLibraryCache(
     const hash = await crypto.subtle.digest('SHA-256', text.encode(collection))
     await accessTrustedCache(account, revision, space, operation, mode, (rows, id) => {
       const prefix = [id, hash]
-      const read = rows.get([...prefix, 0])
-      read.onsuccess = () => {
-        try {
-          operation.throwIfAborted()
-          run(rows, prefix, read.result)
-        } catch {
-          try {
-            rows.transaction.abort()
-          } catch {
-            // The browser may already have aborted the transaction.
-          }
-        }
-      }
+      readRow<Head | Marker>(rows, [...prefix, 0], (head) => {
+        operation.throwIfAborted()
+        run(rows, prefix, head)
+      })
     })
     operation.throwIfAborted()
   }
@@ -214,8 +164,10 @@ export function createLibraryCache(
     // A corrupt snapshot can be replaced only while the same version is live.
     const state: Observed = { version, generation: '' }
     let manifest: string
+    let remaining: number
     try {
       valid(typeof version === 'string' && key instanceof CryptoKey && !key.extractable)
+      remaining = maxBytes - plaintextSize(head)
       manifest = await decrypt(key, associated(collection, 'head', version), head)
     } finally {
       if (!refresh && !operation.aborted) observed.set(collection, state)
@@ -236,26 +188,27 @@ export function createLibraryCache(
     )
     const modified = header(collection, metadata, slots.length)
     state.modified = modified
-    let remaining = maxBytes - head.ciphertext.byteLength + tagBytes
-    for (const row of sealed) {
-      valid(row.ciphertext instanceof ArrayBuffer && row.ciphertext.byteLength >= tagBytes)
-      remaining -= row.ciphertext.byteLength - tagBytes
-      valid(remaining >= 0)
-    }
-
     // Both requests share the same transaction and primary-key order.
-    const positions = new Map(
-      keys.result.map((key, i) => {
-        valid(Array.isArray(key) && key.length === 4 && key[2] === 1 && typeof key[3] === 'string')
-        return [key[3], i]
-      }),
-    )
+    const bySlot = new Map<string, Sealed>()
+    for (const [i, rowKey] of keys.result.entries()) {
+      valid(
+        Array.isArray(rowKey) &&
+          rowKey.length === 4 &&
+          rowKey[2] === 1 &&
+          typeof rowKey[3] === 'string',
+      )
+      const entry = sealed[i]
+      valid(entry)
+      remaining -= plaintextSize(entry)
+      valid(remaining >= 0)
+      bySlot.set(rowKey[3], entry)
+    }
     const items = new Map<string, Item>()
     const values = await parallel(slots, operation, async (slot) => {
-      valid(positions.has(slot))
-      const entry = sealed[positions.get(slot)!]!
+      const entry = bySlot.get(slot)
+      valid(entry)
       const json = await decrypt(key, associated(collection, 'row', slot), entry)
-      const record = storedRecord(JSON.parse(json), modified)
+      const record = cachedRecord(JSON.parse(json), modified)
       valid(!items.has(record.id))
       items.set(record.id, {
         slot,
@@ -301,7 +254,7 @@ export function createLibraryCache(
     const changed: { slot: string; json: string }[] = []
     let remaining = maxBytes
     for (const value of records) {
-      const record = storedRecord(value, modified)
+      const record = cachedRecord(value, modified)
       const { id, payload, modified: time, sortindex } = record
       valid(!items.has(id))
       let item = old?.items.get(id)
@@ -324,12 +277,7 @@ export function createLibraryCache(
     const manifest = JSON.stringify({ generation, metadata, slots })
     if (old?.manifest === manifest) return
     valid(manifest.length <= remaining && text.encode(manifest).byteLength <= remaining)
-    const key =
-      old?.key ??
-      (await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-        'encrypt',
-        'decrypt',
-      ]))
+    const key = old?.key ?? (await deviceKey())
     const version = crypto.randomUUID()
     const encrypted = await parallel(changed, operation, async ({ slot, json }) => ({
       slot,
@@ -346,7 +294,7 @@ export function createLibraryCache(
         for (const [id, item] of old.items)
           if (items.get(id) !== item) rows.delete([...prefix, 1, item.slot])
       } else {
-        rows.delete(IDBKeyRange.bound(prefix, [...prefix, []], false, true))
+        rows.delete(cacheRange(prefix))
       }
       for (const { slot, value } of encrypted) rows.add(value, [...prefix, 1, slot])
       rows.put({ ...head, version, key }, [...prefix, 0])
@@ -364,7 +312,7 @@ export function createLibraryCache(
         conflicts.add(collection)
         throw Error('Cache changed')
       }
-      rows.delete(IDBKeyRange.bound(prefix, [...prefix, []], false, true))
+      rows.delete(cacheRange(prefix))
       // An absent head would allow an older, initially empty tab to publish.
       // Keep only a random fence; the device key and all ciphertext are gone.
       rows.put({ version, invalidated: true } satisfies Marker, [...prefix, 0])

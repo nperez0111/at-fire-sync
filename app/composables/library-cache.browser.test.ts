@@ -1,8 +1,15 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { createLibraryCache } from '../../src/client/library-cache'
-import { inspectTrust, stopTrust, trust, unseal } from '../../src/client/library-trust'
+import {
+  inspectTrust,
+  stopTrust,
+  trust,
+  unseal,
+  type SpaceTrust,
+} from '../../src/client/library-trust'
 import { legacyPause } from '../../test/support/legacy-pause'
 
+const record = { id: 'opaque-id', modified: 12345, payload: 'original Firefox ciphertext' }
 const snapshot = {
   version: 3,
   collection: 'bookmarks',
@@ -12,50 +19,96 @@ const snapshot = {
   hasZen: true,
   meta: null,
   count: 1,
-  records: [{ id: 'opaque-id', modified: 12345, payload: 'original Firefox ciphertext' }],
+  records: [record],
 }
 const spaces = { ...snapshot, collection: 'spaces' }
+const second = { id: 'second', modified: 321, payload: 'second ciphertext' }
+const pair = withRecords([record, second])
+
+function withRecords(records: (typeof record)[], modified = snapshot.modified) {
+  return { ...snapshot, modified, count: records.length, records }
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
-async function setup(value = 'fixture') {
-  const account = {
-    did: `did:plc:${crypto.randomUUID()}`,
-    binding: 'session',
-    keyId: 'key',
-    trustBinding: 'link',
-  }
+async function setup(value = 'fixture', space?: SpaceTrust) {
+  const session = { did: `did:plc:${crypto.randomUUID()}`, binding: 'session' }
+  const account = space ? session : { ...session, keyId: 'key', trustBinding: 'link' }
   const controller = new AbortController()
-  const revision = await trust(account, value, undefined, controller.signal)
+  const { signal } = controller
+  const revision = await trust(account, value, undefined, signal, space)
   if (!revision) throw Error('Missing trust')
-  const open = () => createLibraryCache(account, revision, controller.signal)
+  const open = (verified = space) => createLibraryCache(account, revision, signal, verified)
   return { account, revision, controller, open, cache: open() }
 }
 
-// Query only the fixture's keys. The string shown by a storage viewer can
-// be identical for two binary keys that IndexedDB compares as distinct.
-async function persistedKeys(did: string) {
+async function withBookmarks(initial = snapshot) {
+  const fixture = await setup()
+  await fixture.cache.write('bookmarks', initial)
+  return fixture
+}
+
+function pauseNextEncryption() {
+  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => {
+    started.resolve()
+    await resume.promise
+    return encrypt(...args)
+  })
+  return { started: started.promise, resume: resume.resolve }
+}
+
+function afterNext(method: 'encrypt' | 'decrypt', change: () => Promise<unknown>) {
+  const run = crypto.subtle[method].bind(crypto.subtle)
+  vi.spyOn(crypto.subtle, method).mockImplementationOnce(async (...args) => {
+    const bytes = await run(...args)
+    await change()
+    return bytes
+  })
+}
+
+function onRequest<Args extends unknown[], R extends IDBRequest>(
+  method: (...args: Args) => R,
+  run: (request: R) => void,
+) {
+  return function (this: IDBObjectStore, ...args: Args) {
+    const request = method.apply(this, args)
+    run(request)
+    return request
+  }
+}
+
+// Scope both key and row inspection to this fixture, even with other suites running.
+async function fixtureStore(did: string, mode: IDBTransactionMode) {
   const id = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(did))
-  return new Promise<{ account: IDBValidKey; cache: IDBValidKey[] }>((resolve, reject) => {
+  const range = IDBKeyRange.bound([id], [id, []], false, true)
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('at-fire-sync:library')
     request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      const db = request.result
-      const tx = db.transaction('accounts')
-      db.close()
-      const rows = tx.objectStore('accounts')
-      const account = rows.getKey(id)
-      const cache = rows.getAllKeys(IDBKeyRange.bound([id], [id, []], false, true))
-      tx.oncomplete = () => {
-        if (!account.result) return reject(Error('Missing account slot'))
-        resolve({ account: account.result, cache: cache.result })
-      }
-      tx.onabort = () => reject(tx.error)
-    }
+    request.onsuccess = () => resolve(request.result)
   })
+  const tx = db.transaction('accounts', mode)
+  db.close()
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error)
+  })
+  return { rows: tx.objectStore('accounts'), id, range, done }
+}
+
+// A storage viewer can display distinct binary keys identically.
+async function persistedKeys(did: string) {
+  const { rows, id, range, done } = await fixtureStore(did, 'readonly')
+  const account = rows.getKey(id)
+  const cache = rows.getAllKeys(range)
+  await done
+  if (!account.result) throw Error('Missing account slot')
+  return { account: account.result, cache: cache.result }
 }
 
 test('identically displayed binary keys reopen distinct trusted accounts and collections', async () => {
@@ -105,36 +158,23 @@ test('identically displayed binary keys reopen distinct trusted accounts and col
 
 type Stored = { iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer; key: CryptoKey }
 
-// Inspect only this fixture's cache records, even with other browser suites running.
 async function entries(did: string, change?: (row: Stored, cursor: IDBCursorWithValue) => void) {
-  const id = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(did))
-  return new Promise<Stored[]>((resolve, reject) => {
-    const request = indexedDB.open('at-fire-sync:library')
-    request.onerror = () => reject(request.error)
-    request.onsuccess = () => {
-      const db = request.result
-      const tx = db.transaction('accounts', 'readwrite')
-      db.close()
-      const result: Stored[] = []
-      const read = tx
-        .objectStore('accounts')
-        .openCursor(IDBKeyRange.bound([id], [id, []], false, true))
-      read.onsuccess = () => {
-        const cursor = read.result
-        if (!cursor) return
-        result.push(cursor.value)
-        change?.(cursor.value, cursor)
-        cursor.continue()
-      }
-      tx.oncomplete = () => resolve(result)
-      tx.onabort = () => reject(tx.error)
-    }
-  })
+  const { rows, range, done } = await fixtureStore(did, 'readwrite')
+  const result: Stored[] = []
+  const read = rows.openCursor(range)
+  read.onsuccess = () => {
+    const cursor = read.result
+    if (!cursor) return
+    result.push(cursor.value)
+    change?.(cursor.value, cursor)
+    cursor.continue()
+  }
+  await done
+  return result
 }
 
 test('a fresh unlock reads the encrypted snapshot; the recovery device key cannot decrypt it', async () => {
-  const { account, revision, open, cache } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { account, revision, open } = await withBookmarks()
   expect(await open().read('bookmarks')).toEqual(snapshot)
   const [stored, row] = await entries(account.did)
   expect(Object.keys(stored!).sort()).toEqual(['ciphertext', 'iv', 'key', 'version'])
@@ -159,8 +199,7 @@ test('a fresh unlock reads the encrypted snapshot; the recovery device key canno
 })
 
 test('a stale tab cannot replace another tab’s committed snapshot', async () => {
-  const { cache, open } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { cache, open } = await withBookmarks()
   const other = open()
   expect(await other.read('bookmarks')).toEqual(snapshot)
   const latest = { ...snapshot, modified: 30000 }
@@ -172,8 +211,7 @@ test('a stale tab cannot replace another tab’s committed snapshot', async () =
 })
 
 test('a later write can recover from a conflict without replaying older or tied snapshots', async () => {
-  const { cache, open } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { cache, open } = await withBookmarks()
   const other = open()
   await other.read('bookmarks')
   const winner = { ...snapshot, modified: 20000, hasZen: false }
@@ -190,8 +228,7 @@ test('a later write can recover from a conflict without replaying older or tied 
 })
 
 test('invalidation removes only the observed collection, including its device key, and preserves trust', async () => {
-  const { cache, open, account, revision } = await setup()
-  await cache.write('bookmarks', pair)
+  const { cache, open, account, revision } = await withBookmarks(pair)
   await cache.write('spaces', spaces)
   await open().invalidate!('bookmarks')
   expect(await open().read('bookmarks')).toEqual(pair)
@@ -208,8 +245,7 @@ test('invalidation removes only the observed collection, including its device ke
 })
 
 test('stale invalidation cannot delete a new version or a replacement trust’s snapshot', async () => {
-  const { account, revision, controller, cache, open } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { account, revision, controller, cache, open } = await withBookmarks()
   const other = open()
   await other.read('bookmarks')
   const newer = { ...snapshot, modified: 20000 }
@@ -230,18 +266,11 @@ test('pending writes from empty and populated tabs cannot recreate an invalidate
   await cache.write('bookmarks', snapshot)
   const stale = open()
   await stale.read('bookmarks')
-  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
-  const started = Promise.withResolvers<void>()
-  const resume = Promise.withResolvers<void>()
-  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => {
-    started.resolve()
-    await resume.promise
-    return encrypt(...args)
-  })
+  const { started, resume } = pauseNextEncryption()
   const pending = stale.write('bookmarks', pair)
-  await started.promise
+  await started
   await cache.invalidate!('bookmarks')
-  resume.resolve()
+  resume()
   await pending
   const late = { ...snapshot, modified: 50000 }
   await empty.write('bookmarks', late)
@@ -302,27 +331,11 @@ test.each(['read', 'write', 'invalidate'])(
       // active. A promise race without transaction cancellation would commit.
       request.addEventListener('success', () => view.abort())
     }
-    if (phase === 'read') {
-      const getAll = IDBObjectStore.prototype.getAll
-      vi.spyOn(IDBObjectStore.prototype, 'getAll').mockImplementationOnce(function (
-        this: IDBObjectStore,
-        ...args
-      ) {
-        const request = getAll.apply(this, args)
-        interrupt(request)
-        return request
-      })
-    } else {
-      const put = IDBObjectStore.prototype.put
-      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(function (
-        this: IDBObjectStore,
-        ...args
-      ) {
-        const request = put.apply(this, args)
-        interrupt(request)
-        return request
-      })
-    }
+    const store = IDBObjectStore.prototype
+    const { getAll, put } = store
+    if (phase === 'read')
+      vi.spyOn(store, 'getAll').mockImplementationOnce(onRequest(getAll, interrupt))
+    else vi.spyOn(store, 'put').mockImplementationOnce(onRequest(put, interrupt))
     if (phase === 'read') await cache.read('spaces', view.signal)
     else if (phase === 'write')
       await cache.write('spaces', { ...spaces, modified: 12346 }, view.signal)
@@ -340,67 +353,37 @@ test.each(['read', 'write', 'invalidate'])(
 test('queued cache operations cancelled by a view do not run after an unrelated write', async () => {
   const { cache, open } = await setup()
   const view = new AbortController()
-  const started = Promise.withResolvers<void>()
-  const release = Promise.withResolvers<void>()
-  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
-  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => {
-    started.resolve()
-    await release.promise
-    return encrypt(...args)
-  })
+  const { started, resume } = pauseNextEncryption()
   const prior = cache.write('bookmarks', snapshot)
-  await started.promise
+  await started
   const read = cache.read('bookmarks', view.signal)
   const write = cache.write('bookmarks', pair, view.signal)
   const remove = cache.invalidate!('bookmarks', view.signal)
   view.abort()
-  release.resolve()
+  resume()
   await Promise.all([prior, write, remove])
   expect(await read).toBeUndefined()
   expect(await open().read('bookmarks')).toEqual(snapshot)
 })
 
 test('a concurrent commit during decryption invalidates the entire pending read', async () => {
-  const { cache, open } = await setup()
-  await cache.write('bookmarks', snapshot)
-  const latest = {
-    ...snapshot,
-    modified: 20000,
-    records: [{ ...snapshot.records[0], payload: 'new ciphertext' }],
-  }
-  const decrypt = crypto.subtle.decrypt.bind(crypto.subtle)
-  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
-    const bytes = await decrypt(...args)
-    await cache.write('bookmarks', latest)
-    return bytes
-  })
+  const { cache, open } = await withBookmarks()
+  const latest = withRecords([{ ...record, payload: 'new ciphertext' }], 20000)
+  afterNext('decrypt', () => cache.write('bookmarks', latest))
   expect(await open().read('bookmarks')).toBeUndefined()
   expect(await open().read('bookmarks')).toEqual(latest)
 })
 
 test('forgetting while rows are being encrypted prevents publication', async () => {
-  const { account, cache } = await setup()
-  await cache.write('bookmarks', snapshot)
-  const encrypt = crypto.subtle.encrypt.bind(crypto.subtle)
-  vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => {
-    const bytes = await encrypt(...args)
-    await stopTrust(account.did, true)
-    return bytes
-  })
+  const { account, cache } = await withBookmarks()
+  afterNext('encrypt', () => stopTrust(account.did, true))
   await cache.write('bookmarks', pair)
   expect(await entries(account.did)).toHaveLength(0)
   expect((await inspectTrust(account)).saved).toBeUndefined()
 })
 
-const pair = {
-  ...snapshot,
-  count: 2,
-  records: [...snapshot.records, { id: 'second', modified: 321, payload: 'second ciphertext' }],
-}
-
 test('unchanged snapshots retain the manifest; edits and deletions preserve unaffected ciphertext', async () => {
-  const { account, open, cache } = await setup()
-  await cache.write('bookmarks', pair)
+  const { account, open } = await withBookmarks(pair)
   const before = await entries(account.did)
   expect(before).toHaveLength(3)
   const next = open()
@@ -409,14 +392,8 @@ test('unchanged snapshots retain the manifest; edits and deletions preserve unaf
   const unchanged = await entries(account.did)
   expect(unchanged.map((row) => row.ciphertext)).toEqual(before.map((row) => row.ciphertext))
 
-  const edited = {
-    ...pair,
-    modified: 20000,
-    records: [
-      { ...pair.records[0], modified: 20000, payload: 'updated ciphertext' },
-      pair.records[1],
-    ],
-  }
+  const updated = { ...record, modified: 20000, payload: 'updated ciphertext' }
+  const edited = withRecords([updated, second], 20000)
   await next.write('bookmarks', edited)
   const after = await entries(account.did)
   expect(after).toHaveLength(3)
@@ -428,13 +405,13 @@ test('unchanged snapshots retain the manifest; edits and deletions preserve unaf
   expect(unchangedRows).toHaveLength(1)
   expect(await open().read('bookmarks')).toEqual(edited)
 
-  const removed = { ...edited, modified: 21000, count: 1, records: [edited.records[1]] }
+  const removed = withRecords([second], 21000)
   await next.write('bookmarks', removed)
   const remaining = await entries(account.did)
   expect(remaining).toHaveLength(2)
   expect(indexedDB.cmp(remaining[1]!.ciphertext, unchangedRows[0]!.ciphertext)).toBe(0)
   expect(await open().read('bookmarks')).toEqual(removed)
-  const empty = { ...removed, modified: 22000, count: 0, records: [] }
+  const empty = withRecords([], 22000)
   await next.write('bookmarks', empty)
   expect(await entries(account.did)).toHaveLength(1)
   expect(await open().read('bookmarks')).toEqual(empty)
@@ -445,7 +422,7 @@ test('queued metadata and sort index changes survive reopening without exposing 
   const update = {
     ...snapshot,
     preview: { marker: 'private fixture' },
-    records: [{ ...snapshot.records[0], sortindex: 4 }],
+    records: [{ ...record, sortindex: 4 }],
   }
   await Promise.all([cache.write('bookmarks', snapshot), cache.write('bookmarks', update)])
   expect(await open().read('bookmarks')).toEqual(update)
@@ -457,8 +434,7 @@ test('queued metadata and sort index changes survive reopening without exposing 
 test.each(['swap', 'delete', 'damage'])(
   'one record affected by %s invalidates the whole copy until rebuilt',
   async (action) => {
-    const { account, open, cache } = await setup()
-    await cache.write('bookmarks', pair)
+    const { account, open, cache } = await withBookmarks(pair)
     const records = (await entries(account.did)).slice(1)
     await entries(account.did, (row, cursor) => {
       if (row.key) return
@@ -479,20 +455,15 @@ test.each(['swap', 'delete', 'damage'])(
 )
 
 test('oversized UTF-8 data and duplicate IDs cannot replace the last complete copy', async () => {
-  const { open, cache } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { open, cache } = await withBookmarks()
   const payload = '界'.repeat(100_000)
   const records = Array.from({ length: 60 }, (_, i) => ({
     id: String(i),
     modified: 12345,
     payload,
   }))
-  await cache.write('bookmarks', { ...snapshot, count: records.length, records })
-  await cache.write('bookmarks', {
-    ...snapshot,
-    count: 2,
-    records: [...snapshot.records, ...snapshot.records],
-  })
+  await cache.write('bookmarks', withRecords(records))
+  await cache.write('bookmarks', withRecords([record, record]))
   expect(await open().read('bookmarks')).toEqual(snapshot)
 })
 
@@ -500,18 +471,14 @@ test.each(['pause', 'forget', 'replace'])(
   '%s removes only that account’s rows and fences outstanding access',
   async (action) => {
     const { account, cache, revision, controller } = await setup()
-    const other = await setup()
-    await other.cache.write('bookmarks', snapshot)
+    const other = await withBookmarks()
     await cache.write('bookmarks', snapshot)
     await cache.write('spaces', spaces)
     expect(await entries(account.did)).toHaveLength(4)
-    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle)
-    vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
-      const bytes = await decrypt(...args)
+    afterNext('decrypt', async () => {
       if (action === 'replace') await trust(account, 'other', revision, controller.signal)
       else if (action === 'pause') await legacyPause(account.did)
       else await stopTrust(account.did, true)
-      return bytes
     })
     expect(await cache.read('bookmarks')).toBeUndefined()
     await cache.write('bookmarks', snapshot)
@@ -521,16 +488,10 @@ test.each(['pause', 'forget', 'replace'])(
 )
 
 test('a verified unlinked Space requires the original binding and a live unlock', async () => {
-  const account = { did: `did:plc:${crypto.randomUUID()}`, binding: 'session' }
   const space = { keyId: 'key', trustBinding: 'generation' }
-  const controller = new AbortController()
-  const revision = await trust(account, 'fixture', undefined, controller.signal, space)
-  const cache = createLibraryCache(account, revision!, controller.signal, space)
+  const { account, controller, cache, open } = await setup('fixture', space)
   await cache.write('bookmarks', snapshot)
-  const wrong = createLibraryCache(account, revision!, controller.signal, {
-    ...space,
-    trustBinding: 'other',
-  })
+  const wrong = open({ ...space, trustBinding: 'other' })
   expect(await wrong.read('bookmarks')).toBeUndefined()
   expect(await cache.read('bookmarks')).toEqual(snapshot)
   controller.abort()
@@ -540,8 +501,7 @@ test('a verified unlinked Space requires the original binding and a live unlock'
 })
 
 test('swapped, damaged, malformed and evicted entries are misses and can be replenished', async () => {
-  const { account, cache, open } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { account, cache, open } = await withBookmarks()
   await cache.write('spaces', spaces)
   const rows = await entries(account.did)
   await entries(account.did, (_, cursor) => cursor.update(rows.pop()))
@@ -562,27 +522,17 @@ test('swapped, damaged, malformed and evicted entries are misses and can be repl
 })
 
 test('storage denial, quota abort and serialization failures leave the trusted unlock intact', async () => {
-  const { cache, account, revision } = await setup()
-  await cache.write('bookmarks', snapshot)
+  const { cache, account, revision } = await withBookmarks()
   vi.stubGlobal('indexedDB', undefined)
   expect(await cache.read('bookmarks')).toBeUndefined()
   await cache.write('spaces', spaces)
   vi.unstubAllGlobals()
   await cache.write('bookmarks', { ...snapshot, unsupported: 1n })
-  const original = IDBObjectStore.prototype.add
-  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(function (
-    this: IDBObjectStore,
-    ...args
-  ) {
-    const result = original.apply(this, args)
-    this.transaction.abort()
-    return result
-  })
-  await cache.write('bookmarks', {
-    ...snapshot,
-    modified: 20000,
-    records: [{ ...snapshot.records[0], payload: 'changed' }],
-  })
+  const { add } = IDBObjectStore.prototype
+  vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementationOnce(
+    onRequest(add, (request) => request.transaction!.abort()),
+  )
+  await cache.write('bookmarks', withRecords([{ ...record, payload: 'changed' }], 20000))
   expect(await cache.read('bookmarks')).toEqual(snapshot)
   expect((await inspectTrust(account)).revision).toBe(revision)
 })

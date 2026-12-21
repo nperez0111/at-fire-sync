@@ -1,4 +1,5 @@
 import { text } from './keys.js'
+import { decrypt, deviceKey, seal, type Sealed } from './library/sealed.ts'
 
 export type LibraryAccount = {
   did: string
@@ -8,10 +9,8 @@ export type LibraryAccount = {
   trustBinding?: string
 }
 export type SpaceTrust = { keyId: string; trustBinding: string }
-type Envelope = {
+type Envelope = Sealed & {
   key: CryptoKey
-  iv: Uint8Array<ArrayBuffer>
-  ciphertext: ArrayBuffer
   scope: string
   binding: string
   space?: SpaceTrust
@@ -48,6 +47,35 @@ export { scope as trustScope }
 
 // Binary keys are trust records. Array keys belong to that account's cache,
 // so existing v1 databases need no migration or exclusive upgrade lock.
+export function cacheRange(prefix: ArrayBuffer[]) {
+  return IDBKeyRange.bound(prefix, [...prefix, []], false, true)
+}
+
+function abort(tx: IDBTransaction) {
+  try {
+    tx.abort()
+  } catch {
+    /* Already finished. */
+  }
+}
+
+export function readRow<T>(
+  rows: IDBObjectStore,
+  key: IDBValidKey,
+  run: (value?: T) => void,
+  reject?: (error: unknown) => void,
+) {
+  const read = rows.get(key)
+  read.onsuccess = () => {
+    try {
+      run(read.result)
+    } catch (error) {
+      abort(rows.transaction)
+      reject?.(error)
+    }
+  }
+}
+
 type CacheAccess = {
   mode: 'readonly' | 'readwrite'
   run(rows: IDBObjectStore, id: ArrayBuffer, row?: RecordState): void
@@ -79,33 +107,16 @@ async function access(
         signal?.throwIfAborted()
         const tx = db.transaction(store, cache?.mode ?? (change ? 'readwrite' : 'readonly'))
         const rows = tx.objectStore(store)
-        const read = rows.get(id)
         let row: RecordState | undefined
-        read.onsuccess = () => {
-          try {
-            row = read.result
-            cache?.run(rows, id, row)
-            if (change) {
-              const revision = row?.revision
-              const next = change(row)
-              if (next === row) return
-              row = next
-              if (row.revision !== revision)
-                rows.delete(IDBKeyRange.bound([id], [id, []], false, true))
-              rows.put(row, id)
-            }
-          } catch (error) {
-            tx.abort()
-            reject(error)
-          }
+        const apply = (current?: RecordState) => {
+          cache?.run(rows, id, current)
+          row = change ? change(current) : current
+          if (!row || row === current) return
+          if (row.revision !== current?.revision) rows.delete(cacheRange([id]))
+          rows.put(row, id)
         }
-        const cancel = () => {
-          try {
-            tx.abort()
-          } catch {
-            /* Already committed. */
-          }
-        }
+        readRow(rows, id, apply, reject)
+        const cancel = () => abort(tx)
         signal?.addEventListener('abort', cancel)
         tx.oncomplete = () => {
           signal?.removeEventListener('abort', cancel)
@@ -169,16 +180,7 @@ export async function inspectTrust(account: LibraryAccount) {
 }
 
 export async function unseal(account: LibraryAccount, saved: Envelope) {
-  const bytes = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: saved.iv, additionalData: text.encode(scope(account, saved.space)) },
-    saved.key,
-    saved.ciphertext,
-  )
-  try {
-    return new TextDecoder().decode(bytes)
-  } finally {
-    new Uint8Array(bytes).fill(0)
-  }
+  return decrypt(saved.key, text.encode(scope(account, saved.space)), saved)
 }
 
 export class TrustChanged extends Error {}
@@ -191,16 +193,8 @@ export async function trust(
   space?: SpaceTrust,
 ) {
   const associated = scope(account, space)
-  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
-    'encrypt',
-    'decrypt',
-  ])
-  const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, additionalData: text.encode(associated) },
-    key,
-    text.encode(value),
-  )
+  const key = await deviceKey()
+  const sealed = await seal(key, text.encode(associated), value)
   const updated = await access(
     account.did,
     (row) => {
@@ -210,8 +204,7 @@ export async function trust(
         revision: crypto.randomUUID(),
         saved: {
           key,
-          iv,
-          ciphertext,
+          ...sealed,
           scope: associated,
           binding: account.continuityBinding ?? account.binding,
           ...(space && { space }),
