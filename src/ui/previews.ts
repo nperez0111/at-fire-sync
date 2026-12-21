@@ -1,3 +1,5 @@
+import { collectionPath } from '../../shared/auth.ts'
+
 // Only static copy and paths belong in previews. In particular, never share
 // OAuth parameters, pairing channels or values from a signed-in account.
 const cards = {
@@ -27,7 +29,7 @@ const cards = {
     'og/privacy',
   ],
   '/signin': [
-    'Sign in to Firefox',
+    'Sign in',
     'Use your Bluesky or other Atmosphere account to sign in to AT Fire Sync.',
     'og/signin',
   ],
@@ -41,10 +43,33 @@ const cards = {
     'Scan a QR code from your computer to connect Firefox on your phone or tablet.',
     'og/pair',
   ],
+  '/bookmarks': [
+    'Firefox bookmarks',
+    'Browse, search and organize your Firefox bookmarks. Your library unlocks in this browser.',
+    'og/bookmarks',
+  ],
+  '/zen': ['Zen Spaces', 'Browse and organize tabs synced from your Zen spaces.', 'og/zen'],
+  '/passwords': ['Firefox passwords', 'Browse and edit saved Firefox logins.', 'og/collections'],
+  '/devices': ['Devices', 'Browse and rename devices in your Space.', 'og/collections'],
+  '/history': [
+    'Firefox history',
+    'Browse and search synced Firefox visits in this browser.',
+    'og/collections',
+  ],
+  '/settings/collections': [
+    'Collection inspector',
+    'Inspect a Firefox Sync collection in your browser.',
+    'og/collections',
+  ],
   '/settings': [
-    'Account & devices',
+    'Overview',
     'Check your latest sync, manage connected devices and review recovery options.',
     'og/settings',
+  ],
+  '/settings/account': [
+    'Account',
+    'Review your AT Fire Sync account and the data stored in your Space.',
+    'og/account',
   ],
   '/settings/clients': [
     'Connected devices',
@@ -68,7 +93,14 @@ const cards = {
   ],
 } as const
 
-export type PagePath = keyof typeof cards
+type PagePath = keyof typeof cards
+
+export function previewPath(path: string): PagePath | '' {
+  const page = path.replace(/\/+$/, '') || '/'
+  if (collectionPath(page)) return '/settings/collections'
+  if (page === '/pair/supp') return '/pair'
+  return Object.hasOwn(cards, page) ? (page as PagePath) : ''
+}
 
 export function preview(path: PagePath | '') {
   const [title, description, file] = cards[path || '/signin']

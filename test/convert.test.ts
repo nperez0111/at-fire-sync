@@ -3,12 +3,26 @@ import { convert, recover } from '../scripts/convert-space.ts'
 import { recoverySucceeded } from '../scripts/inventory.ts'
 import { keys } from '../src/core/keys.ts'
 import { generationDigest, verifyGeneration } from '../src/space/generation.ts'
-import { encode } from '../scripts/format-two.ts'
+import { encode, restore } from '../scripts/format-two.ts'
 import { Store } from '../src/core/store.ts'
 import { hash, random } from '../src/core/crypto.ts'
 import { collection } from '../src/space/personal.ts'
 import { readSnapshot } from '../src/space/publish.ts'
 import type { Call } from '../src/space/remote.ts'
+
+test('format two rejects invalid collection keys and future revisions before reading chunks', async () => {
+  const chunks = [hash('chunk') + '-' + 'a'.repeat(22)]
+  for (const [name, modified] of [
+    ['__proto__', 1],
+    ['history', 1],
+    [':history', 2],
+  ] as const) {
+    const data = JSON.stringify({ modified: 1, collections: { [name]: { modified, chunks } } })
+    let reads = 0
+    await expect(restore(data, hash(data), async () => ++reads)).rejects.toThrow()
+    expect(reads).toBe(0)
+  }
+})
 
 function fixture() {
   const db = new Store(':memory:')

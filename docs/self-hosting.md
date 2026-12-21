@@ -51,8 +51,11 @@ don’t read `.env`. Changing the project name can start an empty database.
 
 ## Build from source
 
-From the repository root, configure `.env` as above for a
-new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local` to `.env`, then run:
+For local development, follow the [Nuxt dev server instructions](development.md).
+To package a deployment, use Bash, Docker and OpenSSL. The image check starts
+a disposable PostgreSQL container. From the repository root, configure `.env`
+as above for a new installation. Add `AT_FIRE_SYNC_IMAGE=at-fire-sync:local`
+to `.env`, then run:
 
 ```sh
 docker build -t at-fire-sync:local .
@@ -111,7 +114,8 @@ After backing up the `sync` volume and verifying your saved encryption key,
 repeat `docker compose up -d --wait --pull always sync`
 to update the published image, or repeat the source build commands for a local image.
 
-To **move to another operator**, first verify your saved key in Settings and back
+To **move to another operator**, first verify your saved key under
+**Passkeys & recovery → Recovery key options** and back
 up your browser profile. Stop syncing to the old instance, revoke its AT access
 and sign out in Firefox, keeping local data. Set the new origin. Use the same DID, Space type
 and saved key. The server verifies the generation marker before linking. If the
@@ -130,9 +134,13 @@ the Space cannot recover that key.
   the namespace, [publish both lexicons](https://atproto.com/guides/publishing-lexicons)
   under your own authority before sign-in. Some providers check the Space
   declaration before showing the consent screen.
-- Browser sign-in renews for a year on visits. The separate local recovery
-  key unlock lasts 15 minutes or until sign-out. Firefox access and storage
-  tokens last up to an hour. Desktop authentication and mobile refresh renew
+- Browser sign-in renews for a year on visits. Pairing and recovery unlock
+  for up to 15 minutes. [Remembered access](guide.md#unlock-sync-data-in-your-browser)
+  requires a live website session check. Trusted browsers can then preview cached
+  Bookmarks and Zen Spaces read-only while Space verification runs. Remote
+  revocation may take effect after the preview appears. A failed check hides
+  the preview; edits require successful verification.
+  Firefox access and storage tokens last up to an hour. Desktop authentication and mobile refresh renew
   a 180-day inactivity window at most once per day.
 - Compose uses a confidential AT OAuth client with ES256 `private_key_jwt`.
   Your AT provider controls grant lifetime. If it requires reauthorization,

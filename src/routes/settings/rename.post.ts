@@ -1,4 +1,4 @@
-import { renameDevice } from '../../account/settings.ts'
+import { updateDevice } from '../../account/settings.ts'
 import { handler } from '../../http/handler.ts'
 
-export default handler(renameDevice)
+export default handler((ctx) => updateDevice(ctx, 'rename'))

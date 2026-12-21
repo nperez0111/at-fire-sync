@@ -1,7 +1,7 @@
 import * as v from 'valibot'
-import { check, json, parse } from '../src/core/validation.ts'
+import { check, json, jsonObject, parse } from '../src/core/validation.ts'
 import { hash, random } from '../src/core/crypto.ts'
-import { snapshotSchema, timestamp, validate, type Snapshot } from '../src/space/snapshot.ts'
+import { timestamp, validate, type Snapshot } from '../src/space/snapshot.ts'
 
 export const profileBytes = 32 * 1024 * 1024
 export const manifestBytes = 64000
@@ -12,11 +12,22 @@ const manifestText = v.pipe(
   v.check((data) => Buffer.byteLength(data) <= manifestBytes),
 )
 const chunkRef = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
-const manifestSchema = snapshotSchema(
+const collection = v.strictObject({
+  modified: timestamp,
+  chunks: v.pipe(v.array(chunkRef), v.nonEmpty()),
+})
+const manifestSchema = v.pipe(
   v.strictObject({
     modified: timestamp,
-    chunks: v.pipe(v.array(chunkRef), v.nonEmpty()),
+    collections: v.pipe(
+      jsonObject,
+      v.check((map) => Object.keys(map).every((key) => /^:[\w.-]{1,32}$/.test(key))),
+      v.record(v.string(), collection),
+    ),
   }),
+  v.check(({ modified, collections }) =>
+    Object.values(collections).every((col) => col.modified <= modified),
+  ),
 )
 type Manifest = v.InferOutput<typeof manifestSchema>
 

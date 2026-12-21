@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict'
+import { test } from 'vitest'
+import { hash, random } from '../../../src/core/crypto.ts'
+import { Failure } from '../../../src/core/validation.ts'
+import { initialWrites } from '../../../src/space/publish.ts'
+import type { Call } from '../../../src/space/remote.ts'
+import type { Snapshot } from '../../../src/space/snapshot.ts'
+import { publication as fixture, type Write } from '../../support/space.ts'
+import { published } from './fixtures.ts'
+
+function profile(count = 2): Snapshot {
+  const items = Object.fromEntries(
+    Array.from({ length: count }, (_, n) => {
+      const id = String(n)
+      const payload =
+        count > 2 ? Array.from({ length: 4200 }, (_, i) => hash(`${id}:${i}`)).join('') : '旧'
+      return [':' + id, { id, modified: n + 1, payload }]
+    }),
+  )
+  return { modified: count, collections: { ':tabs': { modified: count, items } } }
+}
+
+test('a reset between generation and head reads cannot reopen an empty writable store', async () => {
+  const { key, records, batches, load, call, reads } = fixture()
+  let markerRead = false
+  const reset: Call = async (op, args) => {
+    if (args.rkey === 'generation') markerRead = true
+    if (args.rkey === key) {
+      assert.ok(markerRead)
+      records.clear()
+    }
+    return call(op, args)
+  }
+  await assert.rejects(load({ collection: 'tabs', ids: ['a'] }, reset), { status: 503 })
+  assert.deepEqual(reads, ['generation', key])
+  assert.deepEqual(batches, [])
+  assert.equal(records.size, 0)
+})
+
+test('one random guard fences stale writers even if version and digest are reused', async () => {
+  const { kid, key, guard, records, batches, load } = fixture()
+  const sentinel = records.get(key + '-1')
+  const old = guard()
+  const stale = await load()
+  await (await load()).commit()
+  const rotation = batches.at(-1)!
+  assert.ok(rotation.some((w) => w.rkey === old && !w.value))
+  assert.ok(rotation.some((w) => w.rkey === guard() && w.$type.endsWith('#create')))
+  assert.ok(rotation.some((w) => w.rkey === key && w.$type.endsWith('#update')))
+  assert.equal(records.get(guard()).version, 2)
+  assert.equal(records.get(key + '-1'), sentinel)
+  // Simulate resetting and reinitializing the same account before a stale write.
+  records.clear()
+  const fresh = initialWrites(kid)
+  for (const w of fresh) records.set(w.rkey, w.value)
+  assert.notEqual(guard(), old)
+  await assert.rejects(stale.commit(), { status: 503 })
+  assert.equal([...records.keys()].filter((id) => id.startsWith('guard-')).length, 1)
+  records.delete(key)
+  await assert.rejects(load(), { status: 503 })
+})
+
+test.each(['prefix', 'manifest'])('a changed %s cannot confirm a lost write', async (field) => {
+  const { key, load, call, cold } = fixture()
+  let didPublish = false
+  const writer = await load(undefined, async (op, args) => {
+    const result = await call(op, args)
+    if (op === 'applyWrites' && (args.writes as Write[]).some((w) => w.rkey === key)) {
+      didPublish = true
+      throw new Failure(503)
+    }
+    if (didPublish && args.rkey === key)
+      return { value: { ...result.value, [field]: field === 'prefix' ? random() : '' } }
+    return result
+  })
+  Object.assign(writer.state, profile())
+  await assert.rejects(writer.commit(), { status: 503 })
+  assert.deepEqual(await cold(), writer.state)
+})
+
+test('bulk import stages under the existing guard and survives lost confirmation', async () => {
+  const { key, records, batches, load, call, cold, guard } = fixture()
+  const initial = guard()
+  let lost = false
+  const store = await load(undefined, async (op, args) => {
+    const result = await call(op, args)
+    if (op === 'applyWrites' && records.get(key)?.version === 2) {
+      lost = true
+      throw new Failure(503)
+    }
+    return result
+  })
+  Object.assign(store.state, profile(14))
+  await store.commit()
+  assert.ok(lost)
+  assert.ok(batches.length >= 3)
+  for (const stage of batches.slice(0, -1)) {
+    assert.ok(stage.some((w) => w.rkey === initial && w.$type.endsWith('#update')))
+    assert.ok(stage.every((w) => w.rkey !== key))
+  }
+  assert.deepEqual(await cold(), store.state)
+})
+
+test('a superseding selective write can inherit staged chunks after a lost response', async () => {
+  const { key, load, call, cold } = fixture()
+  await (await load()).commit()
+  const writer = await load(undefined, async (op, args) => {
+    const result = await call(op, args)
+    if (op === 'applyWrites' && (args.writes as Write[]).some((w) => w.rkey === key)) {
+      const newer = await load({ collection: 'history', ids: [] })
+      await newer.commit(20, new Map())
+      throw new Failure(503)
+    }
+    return result
+  })
+  Object.assign(writer.state, profile(10))
+  await assert.rejects(writer.commit(), { status: 503 })
+  assert.deepEqual((await cold()).collections[':tabs'], writer.state.collections[':tabs'])
+})
+
+async function savedTabs() {
+  const state = profile()
+  const { items } = state.collections[':tabs']
+  items[':0'].expires = 10
+  return { ...(await published(state)), items }
+}
+
+test('a stream shows only records live at its selected time', async () => {
+  const { load, items } = await savedTabs()
+  const stream = await load({ collection: 'tabs', stream: true, time: 10 })
+  const rows = []
+  for await (const row of stream.scan({ reverse: true })) rows.push(row)
+  assert.deepEqual(rows, [items[':1']])
+  await assert.rejects(stream.commit(3, new Map()), { status: 503 })
+})
+
+test('a point edit cannot delete an unselected record', async () => {
+  const { load, cold, items } = await savedTabs()
+  const edit = await load({ collection: 'tabs', ids: ['1'], time: 9 })
+  await assert.rejects(edit.commit(3, new Map([['0', null]])), { status: 503 })
+  assert.deepEqual((await cold()).collections[':tabs'].items, items)
+})
+
+test('modified-only and point requests skip unrelated spilled expiry indexes', async () => {
+  const state = profile()
+  const items = Object.fromEntries(
+    Array.from({ length: 500 }, (_, i) => [
+      ':' + i,
+      { id: String(i), modified: 1, payload: 'x', expires: i },
+    ]),
+  )
+  state.collections[':history'] = { modified: 1, items }
+  const { uncached } = await published(state)
+  const cold = uncached()
+  const modified = await cold.load({ info: 'collections', time: 250 })
+  assert.equal(modified.summary.collections.history.modified, 1)
+  const edit = await cold.load({ collection: 'tabs', ids: ['1'], time: 250 })
+  edit.state.collections[':tabs'].items[':1'].payload = 'edited'
+  await edit.commit(2, new Map([['1', edit.state.collections[':tabs'].items[':1']]]))
+  assert.equal(cold.reads.filter((id) => id.startsWith('chunk-')).length, 1)
+  const counts = await cold.load({ info: 'collection_counts', time: 250 })
+  assert.equal(counts.summary.collections.history.count, 249)
+  assert.ok(cold.reads.filter((id) => id.startsWith('chunk-')).length > 1)
+})
+
+test('wipe streams more than 2,000 detached chunks in bounded batches', async () => {
+  const client = fixture()
+  const writer = await client.load()
+  writer.state.modified = 1
+  for (let i = 0; i < 2050; i++) {
+    writer.state.collections[':c' + i] = {
+      modified: 1,
+      items: { ':a': { id: 'a', payload: String(i), modified: 1 } },
+    }
+  }
+  await writer.commit()
+  // Warm nodes could mask a traversal that deletes a directory before reading it.
+  const { load, records, batches, cold } = client.uncached()
+  const chunks = () => [...records.keys()].filter((id) => id.startsWith('chunk-'))
+  assert.ok(chunks().length > 2000)
+  await (await load({ clear: true })).commit(2)
+  assert.ok(batches.length > 1)
+  assert.deepEqual(chunks(), [])
+  assert.deepEqual((await cold()).collections, {})
+})
+
+test('wipe publishes before any subtree traversal and retirement failure is harmless', async () => {
+  const { key, load, call, cold, reads } = await published(profile(8))
+  reads.length = 0
+  let didPublish = false
+  let cleanup = false
+  const wipe = await load({ clear: true }, async (op, args) => {
+    if (didPublish) {
+      cleanup = true
+      throw new Failure(503)
+    }
+    const result = await call(op, args)
+    if (op === 'applyWrites') didPublish = true
+    return result
+  })
+  assert.equal(wipe.summaryScope, 'none')
+  await wipe.commit(9)
+  assert.deepEqual(reads, ['generation', key])
+  assert.ok(didPublish && cleanup)
+  assert.equal(wipe.summaryScope, 'full')
+  assert.deepEqual(await cold(), { modified: 9, collections: {} })
+})

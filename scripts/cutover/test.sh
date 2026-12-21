@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 
 export GITHUB_REPOSITORY=example/test GITHUB_REF=refs/heads/main GITHUB_RUN_ID=99 GITHUB_RUN_ATTEMPT=1
-export CI_RUN=123 CI_ATTEMPT=1 PROJECT=production
+export CI_RUN=123 CI_ATTEMPT=1
 export GITHUB_SHA INVENTORY DIGEST
 GITHUB_SHA=$(printf 'a%.0s' {1..64})
 INVENTORY=$(printf 'b%.0s' {1..64})
@@ -26,17 +26,6 @@ mv original.json candidate.json
 [[ $(INVENTORY=${DIGEST#*:} approval) != "$approved" ]]
 if GITHUB_REF=refs/heads/feature approval || GITHUB_SHA=wrong approval ||
   DIGEST=sha256:$INVENTORY approval || CI_RUN=999 approval; then exit 1; fi
-
-jq '[{Image:(.image+"@"+.digest), ImageID:.amd64, State:"running", Status:"Up (healthy)",
-  Labels:{"com.docker.compose.project":"production", "com.docker.compose.service":"sync",
-    "org.opencontainers.image.revision":.sha}}]' candidate.json > running.json
-verify() {
-  jq "$1" running.json | jq -e --slurpfile candidate candidate.json -f "$dir/running.jq" >/dev/null
-}
-verify '.'
-for bad in '[]' '.+.' '.[0].Image="old"' '.[0].ImageID="other"' '.[0].Status="Up (unhealthy)"'; do
-  if verify "$bad"; then exit 1; fi
-done
 
 cat > ready <<'EOF'
 live-batches 0

@@ -10,7 +10,8 @@ revision=${1:?provide the full approved converter commit}
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
 git archive "$revision" -- package.json pnpm-lock.yaml pnpm-workspace.yaml patches \
-  tsconfig.json src scripts/Converter.Dockerfile 'scripts/*.ts' test/convert.test.ts test/inventory.test.ts |
+  tsconfig.standalone.json src packages/client scripts/Converter.Dockerfile 'scripts/*.ts' \
+  test/convert.test.ts test/inventory.test.ts |
   tar -xf - -C "$context"
 
 docker build --platform linux/amd64 --file "$context/scripts/Converter.Dockerfile" \

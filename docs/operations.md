@@ -2,9 +2,15 @@
 
 ## Checks and releases
 
-CI runs on branch pushes, pull requests and Mondays at 04:17 UTC. It runs
-`pnpm check`, Vitest (`pnpm test`), the offline Firefox
-desktop test, the recovery drill below and the production Docker build.
+[CI](../.github/workflows/ci.yml) runs on branch and `v*` tag pushes, pull
+requests, manual dispatch and Mondays at 04:17 UTC. It runs:
+
+- `pnpm check`, `pnpm test`, the Firefox ESR recovery drill (`pnpm test:desktop`)
+  and the Chromium suite (`pnpm test:browser`).
+- The recovery drill below, `bash scripts/test-cluster.sh` and `bash scripts/cutover/test.sh`.
+- Production image builds and `bash scripts/test-image.sh <image>` on both
+  architectures, including read-only runtime and temporary storage checks.
+
 `pnpm audit --audit-level high` checks the lockfile including development
 dependencies. Trivy checks the saved runtime image. High and critical findings
 block release. Review advisories, update dependencies or base images, then rerun
@@ -12,7 +18,7 @@ CI. When updating Trivy, update its archive SHA-256 in `ci.yml` too.
 
 The AT SDK depends on Zod 3. The local patch for GHSA-mrhx-c7xc-m3w5 rejects
 oversized arrays before parsing elements and caps unbounded arrays at 4,096.
-The audit exception is guarded by `test/zod-patch.test.ts`. Remove both the
+The audit exception is guarded by `test/integration/operations/zod-patch.test.ts`. Remove both the
 patch and exception when upgrading the SDK to a fixed Zod version.
 
 CI builds, runs and scans Linux amd64 and arm64 images on native runners.
@@ -46,9 +52,9 @@ roll back first. Do not delete the journal: apparently unused chunks may
 still be needed for rollback.
 
 ```sh
-corepack pnpm exec tsx scripts/maintain-space.ts
-corepack pnpm exec tsx scripts/maintain-space.ts --apply
-corepack pnpm exec tsx scripts/maintain-space.ts
+pnpm exec tsx scripts/maintain-space.ts
+pnpm exec tsx scripts/maintain-space.ts --apply
+pnpm exec tsx scripts/maintain-space.ts
 ```
 
 The default reports unreachable owned chunks (`orphans`) and expired rows
@@ -231,6 +237,15 @@ Failed batches emit `export_failed` locally and are not requeued.
 
 For Sync, `auth` includes saving the replay nonce, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, `publish` sums remote write times including cleanup, and `diagnostics` includes the dashboard and device activity commit. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes authentication and queue time. Unreached or incomplete stages can report zero.
 
-Inspect `Server-Timing` in the browser's Network panel. Dynamic routes report milliseconds from application handler entry to response creation (`total`), split into service initialization (`init`), browser/session checks (`session`), request body (`body`), and route work (`handler` or `dashboard`). On failure, `error` measures creating the error response. Static files, network transit and browser rendering are outside these measurements.
+Inspect `Server-Timing` on API and protocol responses. The shared handler reports
+milliseconds from entry to response creation (`total`), split into initialization
+(`init`), session checks (`session`), request body (`body`) and route work
+(`handler`). On failure, `error` measures creating the error response.
 
-Nested metrics are **not additive**: `restore` is the part of `session` waiting for the OAuth check, including shared in-flight work. `data` and `render` break down signed-in dashboard preparation and HTML generation. `space` measures cumulative Space calls during SyncStorage handling and can overlap if requests run in parallel. Dashboard logs include the same breakdown rounded to milliseconds.
+Nested metrics overlap. For browser sessions, `restore` measures time waiting
+for the OAuth check. Signed-in `/api/settings` and `/api/settings/clients`
+responses include `dashboard`, split into loading data (`data`) and creating
+the JSON response (`render`). Nuxt fetches this data internally and does not
+forward these timings to the HTML page. The `request` log records rounded
+`duration_ms` for the handler. Neither measurement includes page rendering.
+For SyncStorage, `space` sums Space call durations, including concurrent calls.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { rehearse } from '../scripts/check-provider.ts'
 import { ref } from '../src/space/personal.ts'
-import { space } from './space.ts'
+import { space } from './support/space.ts'
 
 async function probe(mode: 'strict' | 'partial' | 'missing-delete' | 'occupied') {
   const did = 'did:plc:abcdefghijklmnopqrstuvwx'

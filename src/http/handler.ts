@@ -3,23 +3,29 @@ import { getCookie } from 'h3'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
-import { pagePolicy } from './render.ts'
+import { secureHeaders } from './security.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
-import { failureResponse } from './errors.tsx'
+import { failureResponse, recordsReason } from './errors.ts'
 import { log } from '../core/log.ts'
-import { checkBrowser, renewBrowser } from '../account/browser.ts'
+import { renewBrowser } from '../account/browser.ts'
+import { checkCurrent, pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
 type Policy = {
-  browser?: 'renew' | 'background'
+  browser?: 'renew'
+  boundPostLimit?: number
+  readBudgetMs?: number
   lane?: 'account' | 'storage' | 'login' | 'health'
 }
 
-export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account' }: Policy = {}) {
+export function handler(
+  run: Endpoint,
+  { browser: sessionPolicy, lane = 'account', boundPostLimit, readBudgetMs }: Policy = {},
+) {
   const storage = lane === 'storage'
   return defineHandler(async (event) => {
     const started = performance.now()
@@ -34,12 +40,22 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
       phase = next
     }
     const { req } = event
-    const res = new ProtocolReply(req.signal)
+    // Share the settings metadata budget with the preceding cold session check.
+    const settingsRead =
+      sessionPolicy === 'renew' &&
+      req.method === 'GET' &&
+      /^\/api\/settings(?:\/(?:account|clients))?\/*$/i.test(event.url.pathname)
+    const duration = readBudgetMs ?? (settingsRead ? 6000 : undefined)
+    const budget = duration ? new AbortController() : undefined
+    const timer = budget && setTimeout(() => budget.abort(), duration)
+    const res = new ProtocolReply(
+      budget ? AbortSignal.any([req.signal, budget.signal]) : req.signal,
+    )
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
+    let reason: ReturnType<typeof recordsReason>
     let release: (() => void) | undefined
-    let background: Promise<unknown> | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
       const { db } = config
@@ -50,14 +66,20 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
         check(req.headers.get('authorization')?.startsWith('Hawk '), 401)
       const sid = lane === 'health' ? undefined : getCookie(event, '__Host-session')
       const browser = hash(sid || '')
-      if (sid && req.method === 'GET') {
-        if (sessionPolicy === 'renew') await renewBrowser(event, config, sid, timings)
-        else if (sessionPolicy === 'background')
-          background = checkBrowser(config, sid, url.pathname).catch(() => {})
-      }
+      if (sid && req.method === 'GET' && sessionPolicy === 'renew')
+        await renewBrowser(event, config, sid, timings, budget && res.signal)
       const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
-      const body = await readBody(req, storage)
+      if (boundPostLimit !== undefined) {
+        // Authenticate before buffering a larger body. The endpoint rechecks under the DID lock.
+        check(req.method === 'POST' && req.headers.get('origin') === config.origin, 403)
+        checkCurrent(
+          did &&
+            req.headers.get('x-account-binding') ===
+              pageBinding({ origin: config.origin, browser, did }),
+        )
+      }
+      const body = await readBody(req, storage, boundPostLimit)
       advance('handler')
       const result = await run(
         {
@@ -71,6 +93,7 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
             method: req.method,
             url: url.pathname + url.search,
             headers: Object.fromEntries(req.headers),
+            signal: req.signal,
           },
           body,
         },
@@ -80,29 +103,19 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
     } catch (error) {
       await res.discard()
       advance('error')
-      response = failureResponse(error, event)
-      if (response.status === 429 || ((!release || storage) && response.status === 503)) {
-        response.headers.set('retry-after', lane === 'login' ? '60' : '10')
+      reason = recordsReason(error, event.url.pathname)
+      response = failureResponse(error, event, reason)
+      if (response.status === 429 || response.status === 503) {
+        const loginLimit = lane === 'login' && (response.status === 429 || !release)
+        response.headers.set('retry-after', loginLimit ? '60' : '10')
         if (storage) response.headers.set('x-weave-backoff', '10')
       }
     } finally {
-      if (background && release) void background.then(release)
-      else release?.()
+      clearTimeout(timer)
+      release?.()
     }
     advance('done')
     const total = previous - started
-    if (timings.render !== undefined) {
-      stages.dashboard = stages.handler
-      delete stages.handler
-      log({
-        event: 'dashboard',
-        session_ms: Math.round(stages.session),
-        duration_ms: Math.round(total),
-        restore_ms: Math.round(timings.restore ?? 0),
-        data_ms: Math.round(timings.data ?? 0),
-        render_ms: Math.round(timings.render),
-      })
-    }
     const { headers } = response
     headers.append(
       'server-timing',
@@ -110,16 +123,12 @@ export function handler(run: Endpoint, { browser: sessionPolicy, lane = 'account
         .map(([name, ms]) => `${name};dur=${ms.toFixed(2)}`)
         .join(', '),
     )
-    headers.set('cache-control', 'no-store')
-    headers.set('referrer-policy', 'same-origin')
-    if (!headers.has('content-security-policy')) headers.set('content-security-policy', pagePolicy)
-    headers.set('x-content-type-options', 'nosniff')
-    headers.set('x-frame-options', 'DENY')
-    headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()')
+    secureHeaders(headers)
     if (lane !== 'health')
       log({
         event: 'request',
         area: storage ? 'storage' : 'account',
+        ...(reason && { reason }),
         status: response.status,
         duration_ms: Math.round(total),
       })

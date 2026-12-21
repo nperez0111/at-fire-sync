@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { check, jsonObject, RecoveryKeyMismatch } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
-import { collection, personal, ref, isPersonal } from './personal.ts'
+import { collection, personal, ref, isPersonal, SpaceFailure } from './personal.ts'
 import { checkFormat, UnsupportedFormat } from './format.ts'
 import { initialWrites } from './publication.ts'
 
@@ -27,19 +27,19 @@ async function get(call: Call, did: string, rkey: string) {
   return record.value
 }
 
-async function matchesMarker(call: Call, did: string, digest: string, initializing = false) {
-  const value = await get(call, did, rkey)
+function matchesMarker(value: unknown, digest: string, initializing = false) {
   if (value === null) return false
   check(v.is(marker, value), 503)
-  check(!value.prefix, 409)
+  if (value.prefix) throw new SpaceFailure(409, 'reset_in_progress')
   if (initializing && value.digest !== digest) throw new RecoveryKeyMismatch()
-  check(value.digest === digest, 409)
+  if (value.digest !== digest) throw new SpaceFailure(409, 'recovery_key_mismatch')
   return true
 }
 
 export async function requireGeneration(call: Call, did: string, digest: string) {
-  const [, matches] = await Promise.all([personal(call, did), matchesMarker(call, did, digest)])
-  check(matches, 409)
+  // Never report marker state until the personal Space policy has passed.
+  const [, value] = await Promise.all([personal(call, did), get(call, did, rkey)])
+  if (!matchesMarker(value, digest)) throw new SpaceFailure(409, 'missing_generation')
 }
 
 export async function verifyGeneration(
@@ -60,7 +60,7 @@ export async function verifyGeneration(
   const repo = { space: ref(did), repo: did }
   const digest = generationDigest(did, kid, proof)
   async function matches() {
-    if (!(await matchesMarker(call, did, digest, mode === 'initialize'))) return false
+    if (!matchesMarker(await get(call, did, rkey), digest, mode === 'initialize')) return false
     const key = 'head-' + hash(kid)
     const head = await get(call, did, key)
     if (!head) {

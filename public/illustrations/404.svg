@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 250" fill="none">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".58" stop-color="#e1e8ff"/>
+      <stop offset="1" stop-color="#99abe7"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop offset=".7" stop-color="#ff9957" stop-opacity=".48"/>
+      <stop offset=".9" stop-color="#ed734d" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#ed734d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="planet" cx=".68" cy=".74" r=".79">
+      <stop stop-color="#0b1230"/>
+      <stop offset=".56" stop-color="#1b2451"/>
+      <stop offset=".75" stop-color="#494978"/>
+      <stop offset=".88" stop-color="#bd6663"/>
+      <stop offset=".96" stop-color="#ffa15d"/>
+      <stop offset="1" stop-color="#ffe2b4"/>
+    </radialGradient>
+    <linearGradient id="dust">
+      <stop stop-color="#ff9957"/>
+      <stop offset=".32" stop-color="#ffddb6"/>
+      <stop offset=".78" stop-color="#b47e90"/>
+      <stop offset="1" stop-color="#6773ad"/>
+    </linearGradient>
+    <path id="four" fill="url(#ice)" fill-rule="evenodd"
+      d="M12 146 99 32h40v111h24v33h-24v42h-39v-42H12Zm88-3V82l-46 61Z"/>
+  </defs>
+  <use href="#four"/>
+  <use href="#four" x="425"/>
+  <g transform="translate(300 125)">
+    <circle r="123" fill="url(#light)"/>
+    <g transform="rotate(-24)" stroke="url(#dust)">
+      <ellipse rx="146" ry="27" stroke-width="1.5"/>
+      <ellipse rx="134" ry="22" stroke-width="7" opacity=".58"/>
+    </g>
+    <circle r="91" fill="url(#planet)" stroke="#97a6fd" stroke-opacity=".32"/>
+    <g transform="rotate(-24)" stroke="url(#dust)">
+      <path d="M-146 0a146 27 0 0 0 292 0" stroke-width="1.5"/>
+      <path d="M-134 0a134 22 0 0 0 268 0" stroke-width="7" opacity=".84"/>
+      <path d="M-121 0a121 15 0 0 0 242 0" opacity=".62"/>
+    </g>
+    <circle cx="92" cy="-93" r="7" fill="url(#ice)"/>
+    <circle cx="-113" cy="99" r="3" fill="#ffa36a"/>
+  </g>
+</svg>

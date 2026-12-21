@@ -16,21 +16,17 @@ the preparation checks below.
    Verify these protections before dispatch. Keep old workflows from writing
    release tags or calling deployment hooks.
 2. Verify GHCR write, signing and provenance access. For hosted main releases
-   provision the environment's `PORTAINER_WEBHOOK_URL` and `PORTAINER_API_KEY`
-   secrets, `PORTAINER_DOCKER_API` (trusted HTTPS
-   `https://HOST/api/endpoints/ID/docker`) and `COMPOSE_PROJECT` variables.
-   Use restricted read access to running containers on the actual serving
-   endpoint. Rehearse in isolation: the webhook must redeploy the configured
-   digest pin, and Docker must report the pinned `Image`, matching config
-   `ImageID`, revision label and health. This verifier assumes **one** `sync`
-   container on that Compose endpoint. Stop for another topology; implement
-   verification of every serving replica first. Disable floating-tag watchers.
+   configure `PORTAINER_WEBHOOK_URL` to pull the `:main` tag. The workflow
+   checks webhook acceptance and public `/health`. Health alone does not
+   identify the running build; verify the revision on the host at cutover.
 3. Use reviewed, committed server and `ops/convert-indexed-spaces` revisions.
    The latter must include the `inventory-v1` converter and pass its own tests,
    including conversion, rollback, cleanup and reading converted data with
    this server. Install locked dependencies separately. CI compares the whole
    committed `src/space` and `lexicons` trees (SHA-256 of Git tree listings),
-   and records the exact converter commit. Reconcile differences upstream;
+   including colocated `*.unit.test.ts` files, and records the exact converter
+   commit. Moving tests into `src/space` changes this fingerprint even if the
+   storage implementation is unchanged. Reconcile differences upstream;
    never substitute a moving branch during maintenance.
 4. Wait for successful **CI** on the exact main or stable tag ref. Feature
    branches and PRs run checks only. CI tests and scans the two native runtime
@@ -108,9 +104,9 @@ upload account identifiers, database contents, grants or reports to Actions.
 
 ## Promote once
 
-1. For main, stage the exact `AT_FIRE_SYNC_IMAGE=image@sha256:…` setting
-   for the next Portainer redeploy while traffic is closed. Do not start the
-   service yet. Dispatch **Promote tested candidate** on the same frozen ref
+1. Keep the hosted stack on `ghcr.io/nperez0111/at-fire-sync:main`. Keep application
+   traffic paused. Only promotion moves the tag
+   to the approved digest and triggers the webhook to pull it. Dispatch **Promote tested candidate** on the same frozen ref
    with CI run ID, CI attempt, full index digest and evidence fingerprint
    (64 lowercase hex characters). Stable tags publish version aliases only;
    they never deploy. Do not publish stable aliases before hosted readiness.
@@ -127,7 +123,7 @@ upload account identifiers, database contents, grants or reports to Actions.
    promotion workflow, never just the failed job.
 3. Promotion copies the approved index to `sha-<commit>` and `main` or
    stable version aliases, checking the resulting digest. Main then calls
-   the webhook and checks the actual running container and public `/health`.
+   the webhook and checks public `/health`.
    Keep health reachable under maintenance. On failure assume tags or
    deployment may already have changed; inspect actual state before retrying.
    Do not reopen on webhook success or HTTP health alone. Verify routing,
@@ -148,7 +144,7 @@ privately. Never reset a Space or discard a journal to close the list.
   inventory-specific promotion inputs together in a reviewed follow-up.
   Until then every promotion requires the full gate. Keep single builds,
   scans, signed candidate records, digest promotion, protected release review
-  and running-image verification.
+  and public health checks.
 - Keep the pinned operator revision usable during the support window. Before
   each repair verify its codec against the running server and test recovery
   in isolation. After the window and notice period, retire `recover2:` hint
@@ -158,4 +154,4 @@ privately. Never reset a Space or discard a journal to close the list.
   Unknown formats must still fail closed.
 
 Offline checks: `bash scripts/cutover/test.sh` exercises approval binding,
-inventory drift and runtime mismatches using fixtures only.
+and inventory drift using fixtures only.
