@@ -95,7 +95,15 @@ Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect
 
 ## Backups, upgrades and sessions
 
-This build reads and writes format 3 only.
+**Before upgrading, verify that every existing Space uses format 3.** If any
+Space still uses format 2 or you cannot confirm its format, keep the compatible
+release pinned by digest. This build cannot upgrade those Spaces.
+
+If a previous upgrade was interrupted, keep writers paused and resolve any
+outstanding journals with the original tooling before deploying this build or
+running Space maintenance. A readable format-3 snapshot alone does not prove
+cleanup finished.
+
 Do not mix snapshots from different formats or roll out mixed-format workers.
 Pin the existing image by digest before upgrading. Keep local Firefox data.
 Unsupported snapshots block Sync. Keep your recovery key and profile backup,

@@ -65,7 +65,9 @@ the entire profile into memory and checking every index and payload. The
 account needs a working provider grant. A check can refresh that grant.
 
 Maintenance requires a link for this account and origin. Resolve pending resets
-before inspection or cleanup. Verify backups before applying changes.
+and [finish any interrupted storage upgrade](self-hosting.md#backups-upgrades-and-sessions)
+before inspection or cleanup. `--apply` can delete chunks that an unfinished
+upgrade still needs for rollback. Verify backups before applying changes.
 
 ```sh
 pnpm exec tsx scripts/maintain-space.ts
