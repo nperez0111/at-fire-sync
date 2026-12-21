@@ -110,12 +110,17 @@ async function mountOverview(linked = true, saved = true, longList = false) {
     version: '',
     os: '',
   }))
-  vi.mocked(openDevices).mockResolvedValue({
-    devices,
-    skipped: 0,
-    tabsUnavailable: false,
-    rename: vi.fn(),
-    remove: vi.fn(),
+  // The tabs and devices unlock independently. Exercise tabs arriving first.
+  const deviceLoad = saved && longList ? Promise.withResolvers<void>() : undefined
+  vi.mocked(openDevices).mockImplementation(async () => {
+    await deviceLoad?.promise
+    return {
+      devices,
+      skipped: 0,
+      tabsUnavailable: false,
+      rename: vi.fn(),
+      remove: vi.fn(),
+    }
   })
   const records = devices.slice(0, 2).map(({ id, name, modified }, index) => ({
     id,
@@ -171,8 +176,13 @@ async function mountOverview(linked = true, saved = true, longList = false) {
   document.body.append(root)
   app.mount(root)
   await document.fonts.ready
-  if (saved && longList) await expect.element(page.getByText('55 left')).toBeVisible()
-  else if (saved) await previews(root)
+  if (deviceLoad) {
+    await expect.element(page.getByText('55 left')).toBeVisible()
+    deviceLoad.resolve()
+    await expect
+      .element(page.getByRole('button', { name: 'Show more devices (10 left)' }))
+      .toBeVisible()
+  } else if (saved) await previews(root)
   else await expect.element(page.getByRole('button', { name: 'Enter recovery key' })).toBeVisible()
   document.documentElement.dataset.theme = 'dark'
   return { root, account, key, devices }

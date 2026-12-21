@@ -206,16 +206,22 @@ def check_bookmark_sync(m):
 
     click('nav[aria-label="Workspace"] a[href="/bookmarks"]')
     ready(m,'/bookmarks')
-    wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
+    toolbar='#rows button[title="Open Bookmarks Toolbar"]'
+    wait(f"""document.querySelector('{toolbar}') && document.querySelector('#refresh:enabled')""")
     lock_library('#passkey')
     click("#passkey")
-    wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
-    folders=m.find_element('xpath',"//*[@id='folders']//button[normalize-space()='Firefox folders']")
+    wait(f"""document.querySelector('{toolbar}') && document.querySelector('#refresh:enabled')""")
+    folders=m.find_element('css selector','button[aria-label="Folder tree"]')
     assert folders.get_attribute('aria-expanded')=='false'
     folders.click()
     assert folders.get_attribute('aria-expanded')=='true'
-    assert m.find_element('css selector','#folders button[title="Bookmarks Toolbar"]').is_displayed()
-    button(m,'All bookmarks')
+    folder=m.find_element('css selector','dialog[open] .folder-tree button[title="Bookmarks Toolbar"]')
+    assert folder.is_displayed()
+    folder.click()
+    wait("""!document.querySelector('dialog[open]') &&
+        document.querySelector('#trail h2')?.textContent === 'Bookmarks Toolbar'""")
+    assert folders.get_attribute('aria-expanded')=='false'
+    click('nav[aria-label="Bookmark views"] button[aria-label="All bookmarks"]')
     wait("document.querySelector('#rows a[href=\"https://example.org/at-fire-sync-test\"]')")
     m.find_element("id","find").send_keys("at-fire-sync-test")
     assert m.execute_script("""return document.querySelectorAll('#rows a').length === 1 &&
@@ -283,14 +289,21 @@ def check_bookmark_sync(m):
     command("Delete…")
     save("Delete")
     assert m.execute_script("""return document.querySelector('#trail h2').textContent === 'Bookmarks Toolbar' &&
-      !document.querySelector('#shelves').textContent.includes('Manager folder') &&
-      !document.querySelector('#folders').textContent.includes('Manager folder')""")
+      !document.querySelector('#shelves').textContent.includes('Manager folder')""")
+    folders.click()
+    tree='dialog[open] .folder-tree'
+    assert m.find_element('css selector',tree+' button[title="Bookmarks Toolbar"][aria-current="page"]').is_displayed()
+    expand=tree+' button[aria-label="Expand Bookmarks Toolbar"]'
+    if m.find_elements('css selector',expand):
+        click(expand)
+    assert 'Manager folder' not in m.find_element('css selector',tree).text
+    click('dialog[open] button[aria-label="Close"]')
     sync()
     assert chrome(m,"""return !(await PlacesUtils.bookmarks.fetch({
       url:"https://example.org/at-fire-sync-manager"}));""")
     lock_library('#entry #backup')
     assert m.execute_script("""return !document.querySelector('#backup').value &&
-      !document.querySelector('#find, #rows, #folders, #library') &&
+      !document.querySelector('#find, #rows, .folder-tree, #library') &&
       !document.body.textContent.includes('AT Firefox integration bookmark')""")
     print("PASS: manager refreshed Firefox rename, synced confirmed deletion and cleared on lock")
 
@@ -300,7 +313,9 @@ def check_device_access(m, *, linked):
     assert add.is_displayed() and add.text=='Add a device', href
     storage=m.find_element('css selector','#overview .storage h2')
     devices=m.find_element('css selector','#overview #devices h2')
-    assert storage.is_displayed() and storage.text=='Storage'
+    assert storage.is_displayed() and storage.text=='Data in your Space'
+    usage=m.find_element('css selector','#overview .storage a[href="/settings/account#data"]')
+    assert usage.is_displayed() and usage.text=='View storage by data type'
     assert devices.is_displayed() and devices.text.startswith('Synced devices on this server')
 
 def check_handle_picker(m):
@@ -457,7 +472,7 @@ def check_destructive_controls(m,target):
         assert not choice.is_selected()
         if erase:choice.click()
         button(m,'Sign in again to continue')
-        wait_for(m,"document.body.innerText.includes('Confirm account deletion')",'Missing deletion confirmation')
+        wait_for(m,"document.querySelector('.deletion h1')?.innerText === 'Confirm AT Fire Sync account deletion'",'Missing deletion confirmation')
         action='Delete account and erase Sync data' if erase else 'Delete account only'
         confirm=m.find_element('id','confirm')
         confirm.send_keys('delete')
@@ -708,7 +723,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
                             Array.from(document.querySelectorAll('#overview dt')).some(term =>
                               term.innerText === 'Data types' && Number(term.nextElementSibling.innerText) >= 4)""",
                             'Overview did not show the synced Space collections')
-                        visit(m,origin+"/settings/clients")
+                        visit(m,target+"/settings/clients")
                         check_device_access(m,linked=True)
                         assert m.find_element('css selector','#devices h2 small').text==str(count)
                         print("PASS: first transfer opened Overview with correct actions for device count",count)
