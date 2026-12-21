@@ -7,7 +7,8 @@ requests, manual dispatch and Mondays at 04:17 UTC. It runs:
 
 - `pnpm check`, `pnpm test`, the Firefox ESR recovery drill (`pnpm test:desktop`)
   and the Chromium suite (`pnpm test:browser`).
-- The recovery drill below, `bash scripts/test-cluster.sh` and `bash scripts/cutover/test.sh`.
+- The recovery drill below, `bash scripts/test-cluster.sh` and offline release checks
+  (`bash scripts/test-release.sh`).
 - Production image builds and `bash scripts/test-image.sh <image>` on both
   architectures, including read-only runtime and temporary storage checks.
 
@@ -21,19 +22,37 @@ oversized arrays before parsing elements and caps unbounded arrays at 4,096.
 The audit exception is guarded by `test/integration/operations/zod-patch.test.ts`. Remove both the
 patch and exception when upgrading the SDK to a fixed Zod version.
 
-CI builds, runs and scans Linux amd64 and arm64 images on native runners.
-After checks pass on main or a release tag, CI combines those same images,
-signs the candidate index with Cosign and attaches GitHub provenance. Pull
-requests cannot publish. A successful build alone does not move the deployment
-tags or restart the service. Follow the [indexed Space release gate](cutover.md)
-to verify and promote the exact digest with independent approval.
-Restrict `v*` tag creation and changes to release maintainers.
+Only pushes to `main` and stable `vX.Y.Z` tags can publish. PRs, other branches,
+scheduled runs and manual dispatches only validate. Protect main and workflow
+changes, restrict release tags to maintainers and keep the `release` environment
+restricted to main and stable tags. Its configured protection rules apply before
+publication. Keep registry write access limited to trusted workflows.
+
+After all checks pass, the serialized release job loads the tested, scanned
+Linux amd64 and arm64 images from the same run. It verifies architecture and
+revision, assembles their digests, signs the index with Cosign and attaches
+GitHub provenance. Check the run summary for the commit, index digest and
+platform image IDs. CI rechecks the source ref before tagging the signed digest
+as `sha-<commit>` and either `main` or the stable aliases (`X.Y.Z`, `X.Y`, `latest`).
+Publish stable tags in increasing order; they never trigger hosted deployment.
+
+For hosted releases, configure `PORTAINER_WEBHOOK_URL` to pull the `:main`
+tag. CI verifies its registry digest and the current main commit before posting
+to the webhook, then requires a successful public `/health` response. No
+Portainer API credentials are needed. Health checks HTTP and database access;
+verify the running revision and platform image ID separately on the host.
+If publication or deployment fails, inspect the tags and running service
+before retrying. A webhook timeout can follow a successful update. Rerun the
+current main push while both runtime artifacts remain available (one day),
+or rerun all jobs on that push to rebuild and retest. Never rerun historical
+deployment workflows. For a rollback, review a revert through main and verify
+storage compatibility before deployment.
+
 Record the approved digest, project name, origin,
 `SPACE_TYPE`, proxy configuration and release commit outside the volumes.
 To pin a deployment, set `AT_FIRE_SYNC_IMAGE` in `.env` to
 `ghcr.io/nperez0111/at-fire-sync@sha256:<digest>`. Keep `ORIGIN` set for all
-Compose commands. Hosted promotion from `main` uses a Portainer webhook and
-verifies the running image against the candidate. Release tags don't deploy.
+Compose commands.
 
 ## Inspect and reclaim a format-3 Space
 
@@ -45,11 +64,10 @@ account lock. Schedule a quiet window: both modes hold the lock while reading
 the entire profile into memory and checking every index and payload. The
 account needs a working provider grant. A check can refresh that grant.
 
-Never run maintenance alongside the converter. Both inspection and `--apply`
-refuse to run if a conversion journal exists for the linked generation or a
-recovery journal exists for the account. Resume the converter to finish or
-roll back first. Do not delete the journal: apparently unused chunks may
-still be needed for rollback.
+Maintenance requires a link for this account and origin. Resolve pending resets
+and [finish any interrupted storage upgrade](self-hosting.md#backups-upgrades-and-sessions)
+before inspection or cleanup. `--apply` can delete chunks that an unfinished
+upgrade still needs for rollback. Verify backups before applying changes.
 
 ```sh
 pnpm exec tsx scripts/maintain-space.ts
@@ -58,7 +76,7 @@ pnpm exec tsx scripts/maintain-space.ts
 ```
 
 The default reports unreachable owned chunks (`orphans`) and expired rows
-(`expired`) without writing to the Space. Use it after conversion to check a
+(`expired`) without writing to the Space. Use it to check a
 linked account or when investigating provider quota pressure. `--apply`
 rechecks everything and removes those entries. It rotates the publication
 guard even for orphan-only work, invalidating pending upload batches, but

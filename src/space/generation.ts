@@ -3,7 +3,7 @@ import { check, jsonObject, RecoveryKeyMismatch } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import type { Call } from './remote.ts'
 import { collection, personal, ref, isPersonal, SpaceFailure } from './personal.ts'
-import { checkFormat, UnsupportedFormat } from './format.ts'
+import { checkFormat } from './format.ts'
 import { initialWrites } from './publication.ts'
 
 const rkey = 'generation'
@@ -63,12 +63,7 @@ export async function verifyGeneration(
     if (!matchesMarker(await get(call, did, rkey), digest, mode === 'initialize')) return false
     const key = 'head-' + hash(kid)
     const head = await get(call, did, key)
-    if (!head) {
-      // Format 2 could create a marker before its first publication. Only
-      // that verified legacy case is eligible for the offline recovery hint.
-      check(!(await get(call, did, `${key}-1`)), 503)
-      throw new UnsupportedFormat(2)
-    }
+    if (!head) throw new SpaceFailure(503, 'missing_snapshot')
     checkFormat(head)
     return { key, head, digest }
   }

@@ -13,7 +13,7 @@ authorize the new installation and follow the steps below. Keep the original
 database untouched. Don't copy it to a new origin to move your account.
 
 If the server reports an unsupported format, **don't reset**. Ask the operator
-to check the Space format and conversion options. Never send them your recovery
+to check the Space format and server version. Never send them your recovery
 key. Neither a server backup nor an AT login can reconstruct missing encrypted
 records or replace a lost key. Keep a separate backup of your Firefox profile.
 

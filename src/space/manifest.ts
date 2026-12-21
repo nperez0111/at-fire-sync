@@ -224,8 +224,8 @@ async function verifyDirectories(io: ChunkIO, descriptor: Descriptor, items: Rec
   check(expiring === 0, 503)
 }
 
-export async function buildSnapshot(state: Snapshot, allocate?: () => string) {
-  const io = new Chunks(async () => null, undefined, allocate)
+export async function buildSnapshot(state: Snapshot) {
+  const io = new Chunks(async () => null)
   const index = await new Index(io, emptyManifest(), -1).replace(state)
   return { ...encodeManifest(index), added: io.added }
 }

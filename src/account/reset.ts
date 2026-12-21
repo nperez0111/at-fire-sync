@@ -10,7 +10,7 @@ import { ProviderFailure } from '../space/remote.ts'
 import { requireSpaceGrant } from '../oauth/preflight.ts'
 import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
-import { OfflineEraseRequired, planReset } from '../space/reset.ts'
+import { planReset } from '../space/reset.ts'
 import { clearBrowser, revokeAccount } from './revoke.ts'
 import { continuityBinding } from './page-binding.ts'
 
@@ -96,12 +96,10 @@ function outcome(title: string, content: string, status = 200) {
 }
 
 function retry(action: Action, { error, changed }: { error?: unknown; changed?: boolean }) {
-  if (error instanceof OfflineEraseRequired)
+  if (error instanceof Failure && error.status === 409)
     return outcome(
-      'This Firefox Space needs an offline reset',
-      `<p>No data was deleted. This older Space cannot be erased safely online.
-      Contact the server operator to arrange a separate, owner-authorized offline erase.
-      Never send your recovery key.</p>`,
+      'Could not verify your Firefox Space',
+      '<p>No data was deleted. Check your Space with the server operator before trying again. Never send your recovery key.</p>',
       409,
     )
   const message = changed

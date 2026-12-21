@@ -35,7 +35,6 @@ export const keys = {
   deletedAt: family('deleted-at'),
 
   link: family('link'),
-  retainedSpace: family('recover2'),
   uid: family('uid'),
   session: family('session'),
   access: family('access'),

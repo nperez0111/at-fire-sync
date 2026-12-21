@@ -38,22 +38,18 @@ async function fixture() {
   return { ...client, call, link, orphan }
 }
 
-test('maintenance refuses outstanding linked and recovery conversion journals for this account', async () => {
+test('maintenance requires the matching account and origin with no pending reset', async () => {
   const db = new Store(':memory:')
   const { link } = await fixture()
-  const { did, generation } = link
+  const { did } = link
   const origin = 'https://sync.example'
   try {
     await db.set(keys.link(did), { ...link, origin })
-    await db.set('convert3:recover:' + hash('did:plc:other'), {})
-    for (const key of [
-      'convert3:' + hash(JSON.stringify([did, generation])),
-      'convert3:recover:' + hash(did),
-    ]) {
-      await db.set(key, { phase: 'cleanup' }, 'permanent')
-      await expect(maintenanceLink(db, did, origin)).rejects.toThrow('409')
-      await db.del(key)
-    }
+    await expect(maintenanceLink(db, did, 'https://other.example')).rejects.toThrow('409')
+    await expect(maintenanceLink(db, 'did:plc:other', origin)).rejects.toThrow('409')
+    await db.set(keys.resetPending(did), true)
+    await expect(maintenanceLink(db, did, origin)).rejects.toThrow('409')
+    await db.del(keys.resetPending(did))
     expect(await maintenanceLink(db, did, origin)).toMatchObject(link)
   } finally {
     await db.close()

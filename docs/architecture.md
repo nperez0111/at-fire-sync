@@ -147,7 +147,7 @@ Reconsider only if a 30-day production window shows either:
   ordinary incremental syncs.
 
 These are decision criteria, not observed failures. Tune the implementation
-within format 3 otherwise. [Cutover readiness](cutover.md) is a separate decision.
+within format 3 otherwise.
 
 ## Where changes belong
 

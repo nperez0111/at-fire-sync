@@ -8,7 +8,7 @@ import { collection } from '../../../src/space/personal.ts'
 
 test.each([
   [2, 409],
-  ['marker-only', 409],
+  ['marker-only', 503],
   ['sentinel-only', 503],
   [99, 409],
   ['2', 503],
@@ -51,24 +51,8 @@ test.each([
   })
   expect(response.status).toBe(status)
   if (status === 409) expect(await response.json()).toEqual({ code: 'unsupported_format' })
-  expect(reads).toEqual([
-    'getRecord:generation',
-    `getRecord:head-${hash(kid)}`,
-    ...(format === 'marker-only' || format === 'sentinel-only'
-      ? [`getRecord:head-${hash(kid)}-1`]
-      : []),
-  ])
+  expect(reads).toEqual(['getRecord:generation', `getRecord:head-${hash(kid)}`])
   expect(await db.get(keys.link(did))).toBeUndefined()
-  expect(await db.get(keys.retainedSpace(did))).toEqual(
-    format === 2 || format === 'marker-only'
-      ? {
-          did,
-          kid,
-          origin,
-          generation: generationDigest(did, kid, proof),
-        }
-      : undefined,
-  )
   await db.close()
 })
 

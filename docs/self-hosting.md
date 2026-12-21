@@ -95,18 +95,23 @@ Health alone doesn’t test the PDS. Open `/setup` on your own origin to connect
 
 ## Backups, upgrades and sessions
 
-**Breaking storage change:** this build reads and writes format 3 only.
+**Before upgrading, verify that every existing Space uses format 3.** If any
+Space still uses format 2 or you cannot confirm its format, keep the compatible
+release pinned by digest. This build cannot upgrade those Spaces.
+
+If a previous upgrade was interrupted, keep writers paused and resolve any
+outstanding journals with the original tooling before deploying this build or
+running Space maintenance. A readable format-3 snapshot alone does not prove
+cleanup finished.
+
 Do not mix snapshots from different formats or roll out mixed-format workers.
 Pin the existing image by digest before upgrading. Keep local Firefox data.
-For format 2, use the [one-time offline converter](https://github.com/nperez0111/at-fire-sync/blob/ops/convert-indexed-spaces/scripts/CONVERSION.md)
-with the existing SQLite database before deploying this image. Validate the
-published lexicon, finish cleanup and pass the full readiness check before
-reopening traffic. Switch databases separately. Unconverted snapshots block
-Sync; [reset](guide.md#lost-your-recovery-key) is a destructive last resort that
-also deletes passkey backups. Restoring SQLite does not restore a Space.
+Unsupported snapshots block Sync. Keep your recovery key and profile backup,
+check the server version and avoid resetting Sync. A reset erases the synced
+copy and passkey backups. Restoring SQLite does not restore a Space.
 
-Upstream CI stages a candidate. [Promotion](cutover.md) requires evidence for
-that exact image and a successful Sync canary. `/health` alone does not verify
+Upstream CI publishes signed images after checks pass on main. Verify the
+image digest and test Sync after upgrading. `/health` alone does not verify
 Space compatibility.
 
 See [operations](operations.md) for encrypted backups, restore drills and image pinning.

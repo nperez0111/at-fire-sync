@@ -110,7 +110,7 @@ test('only an unlinked, confirmed empty snapshot collection offers setup, withou
   assert.deepEqual(await summary(), unavailable)
   listing = { records: [] }
   marker = false
-  for (const key of [keys.existing, keys.retainedSpace, keys.syncStatus, keys.resetPending]) {
+  for (const key of [keys.existing, keys.syncStatus, keys.resetPending]) {
     await db.set(key(did), true)
     assert.deepEqual(await summary(), unavailable, key(did))
     await db.del(key(did))
