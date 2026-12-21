@@ -41,6 +41,15 @@ tag. CI verifies its registry digest and the current main commit before posting
 to the webhook, then requires a successful public `/health` response. No
 Portainer API credentials are needed. Health checks HTTP and database access;
 verify the running revision and platform image ID separately on the host.
+
+Keep Cloudflare Rocket Loader **off** for `at-fire-sync.nickthesick.com` with
+a hostname-only configuration rule. Rewriting the inline Nuxt config can
+break CSP nonce checks and leave the page visible but unresponsive. After
+`/health` passes, a separate read-only job opens public `/setup` in Chrome
+and checks for uncaught startup errors and a visible client-only Copy button.
+If it fails, check the rule, browser console and delivered script tags for
+Rocket Loader before retrying. Keep CSP strict. CI does not roll back automatically.
+
 If publication or deployment fails, inspect the tags and running service
 before retrying. A webhook timeout can follow a successful update. Rerun the
 current main push while both runtime artifacts remain available (one day),

@@ -175,3 +175,22 @@ jobs:
           DIGEST: ${{ steps.index.outputs.digest }}
           PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
         run: bash scripts/release.sh deploy
+
+  public-setup:
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+      - run: |
+          npm install -g "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify anonymous setup through the public CDN
+        timeout-minutes: 1
+        run: node scripts/check-public-setup.mjs

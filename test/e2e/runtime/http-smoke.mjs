@@ -177,7 +177,6 @@ for (const path of ['/', '/setup', '/privacy', '/signin', '/bookmarks?demo']) {
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
     if (tag.startsWith('<script')) {
       assert.ok(tag.includes(` nonce="${nonce}"`), `Script nonce mismatch for ${path}`)
-      assert.ok(tag.split(/\ssrc=/)[0].includes(' data-cfasync="false"'), `Rocket Loader: ${path}`)
       if (tag.includes(' type="module"') && tag.includes(' src="/_nuxt/')) hasEntry = true
     }
     if (tag.startsWith('<link') && !tag.includes('rel="modulepreload"')) continue
