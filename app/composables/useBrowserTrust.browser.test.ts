@@ -55,15 +55,34 @@ function mount(isolated = false, initial = original) {
   return { identity, panel, shell, invalidate, unmount }
 }
 
+function deferForget(phase: 'verification' | 'deletion') {
+  const pending = Promise.withResolvers<void>()
+  if (phase === 'verification') vi.mocked(verifyBrowserSession).mockReturnValueOnce(pending.promise)
+  else vi.mocked(forgetBrowser).mockReturnValueOnce(pending.promise)
+  return pending
+}
+
+function deferTrustRead() {
+  const pending = Promise.withResolvers<BrowserTrustState>()
+  vi.mocked(browserTrustState).mockReturnValueOnce(pending.promise)
+  return pending
+}
+
+function expectOriginalDeletion() {
+  expect(forgetBrowser).toHaveBeenCalledWith(
+    original.did,
+    original.binding,
+    expect.any(AbortSignal),
+    'original-revision',
+  )
+}
+
 test.each(['verification', 'deletion'] as const)(
   'Forget survives Back and Forward during %s without reopening or starting a second action',
   async (phase) => {
     const identity = { ...original, binding: crypto.randomUUID() }
     const first = mount(false, identity)
-    const deferred = Promise.withResolvers<void>()
-    if (phase === 'verification')
-      vi.mocked(verifyBrowserSession).mockReturnValueOnce(deferred.promise)
-    else vi.mocked(forgetBrowser).mockReturnValueOnce(deferred.promise)
+    const deferred = deferForget(phase)
     const action = first.panel.forget()
     if (phase === 'deletion') await poll(() => expect(forgetBrowser).toHaveBeenCalledOnce())
     first.unmount()
@@ -92,8 +111,7 @@ test.each(['verification', 'deletion'] as const)(
 test('a failed Forget after navigation exposes retry to the replacement observer', async () => {
   const identity = { ...original, binding: crypto.randomUUID() }
   const first = mount(false, identity)
-  const response = Promise.withResolvers<void>()
-  vi.mocked(verifyBrowserSession).mockReturnValueOnce(response.promise)
+  const response = deferForget('verification')
   const action = first.shell.forget()
   first.unmount()
   const next = mount(false, identity)
@@ -111,8 +129,7 @@ test('sign-out stays pending across remount through server acceptance and local 
   const identity = { ...original, binding: crypto.randomUUID() }
   const first = mount(false, identity)
   const response = Promise.withResolvers<void>()
-  const cleanup = Promise.withResolvers<void>()
-  vi.mocked(forgetBrowser).mockReturnValueOnce(cleanup.promise)
+  const cleanup = deferForget('deletion')
   const action = first.shell.signOut(() => response.promise)
   first.unmount()
   const back = mount(false, identity)
@@ -132,8 +149,8 @@ test('one page shares one status read per refresh and rejects a superseded read'
   const { shell, panel } = mount()
   await poll(() => expect(panel.trust.value).toBe('automatic'))
   expect(browserTrustState).toHaveBeenCalledOnce()
-  const slow = Promise.withResolvers<BrowserTrustState>()
-  vi.mocked(browserTrustState).mockReturnValueOnce(slow.promise).mockResolvedValueOnce('paused')
+  const slow = deferTrustRead()
+  vi.mocked(browserTrustState).mockResolvedValueOnce('paused')
   window.dispatchEvent(new Event('focus'))
   window.dispatchEvent(new Event('pageshow'))
   await poll(() => expect(shell.trust.value).toBe('paused'))
@@ -146,8 +163,7 @@ test('one page shares one status read per refresh and rejects a superseded read'
 test('scoped notices immediately invalidate the view, including repeated locks during a read', async () => {
   const { panel, invalidate } = mount(true)
   await poll(() => expect(panel.saved.value).toBe(true))
-  const slow = Promise.withResolvers<BrowserTrustState>()
-  vi.mocked(browserTrustState).mockReturnValueOnce(slow.promise)
+  const slow = deferTrustRead()
   const read = panel.refresh()
   notifyLock({ ...original, binding: 'stale', forget: true })
   notifyLock({ ...original, did: 'did:plc:b', forget: false })
@@ -176,12 +192,7 @@ test('sign-out hides the view immediately, waits for acceptance and tolerates lo
   expect(forgetBrowser).not.toHaveBeenCalled()
   response.resolve()
   expect(await result).toBe(false)
-  expect(forgetBrowser).toHaveBeenCalledWith(
-    original.did,
-    original.binding,
-    expect.any(AbortSignal),
-    'original-revision',
-  )
+  expectOriginalDeletion()
   expect(shell.pending.value).toBeUndefined()
 })
 
@@ -199,19 +210,15 @@ test.each(['verification', 'forget'] as const)(
   async (phase) => {
     const { shell, panel, invalidate } = mount()
     await poll(() => expect(panel.saved.value).toBe(true))
-    const delayed = Promise.withResolvers<void>()
-    const check = vi.mocked(verifyBrowserSession)
-    const write = vi.mocked(forgetBrowser)
-    if (phase === 'verification') check.mockReturnValueOnce(delayed.promise)
-    else write.mockReturnValueOnce(delayed.promise)
+    const delayed = deferForget(phase === 'forget' ? 'deletion' : 'verification')
     vi.mocked(browserTrustState).mockReturnValueOnce(new Promise(() => {}))
     const result = panel.forget()
     expect(invalidate).toHaveBeenCalledWith(false)
     expect(shell.pending.value).toBeDefined()
     expect(await result).toBe(false)
-    const signal = check.mock.calls[0]![1]
+    const signal = vi.mocked(verifyBrowserSession).mock.calls[0]![1]
     expect(signal.aborted).toBe(true)
-    if (phase !== 'verification') expect(write.mock.calls[0]![2]).toBe(signal)
+    if (phase === 'forget') expect(vi.mocked(forgetBrowser).mock.calls[0]![2]).toBe(signal)
     expect(panel.error.value).toBe('forget')
     expect(panel.saved.value).toBe(true)
     expect(shell.pending.value).toBeUndefined()
@@ -227,8 +234,7 @@ test.each(['verification', 'forget'] as const)(
 
 test('a late successful page check cannot authorize forgetting after an identity change', async () => {
   const { shell, identity, invalidate } = mount()
-  const pending = Promise.withResolvers<void>()
-  vi.mocked(verifyBrowserSession).mockReturnValueOnce(pending.promise)
+  const pending = deferForget('verification')
   const action = shell.forget()
   expect(invalidate).toHaveBeenCalledWith(false)
   identity.value = { ...original, binding: 'rotated' }
@@ -238,8 +244,7 @@ test('a late successful page check cannot authorize forgetting after an identity
 })
 
 test('a rejected sign-out during the initial read restores status without deleting trust', async () => {
-  const slow = Promise.withResolvers<BrowserTrustState>()
-  vi.mocked(browserTrustState).mockReturnValueOnce(slow.promise)
+  const slow = deferTrustRead()
   const { shell } = mount()
   await expect(
     shell.signOut(async () => {
@@ -268,12 +273,7 @@ test('a failed forget keeps cleanup available and a retry is shared with the she
   expect(panel.error.value).toBe('forget')
   expect(panel.saved.value).toBe(true)
   expect(await panel.forget()).toBe(true)
-  expect(forgetBrowser).toHaveBeenCalledWith(
-    original.did,
-    original.binding,
-    expect.any(AbortSignal),
-    'original-revision',
-  )
+  expectOriginalDeletion()
   expect(shell.error.value).toBeUndefined()
   expect(shell.trust.value).toBe('forgotten')
 })
@@ -281,13 +281,11 @@ test('a failed forget keeps cleanup available and a retry is shared with the she
 test('a link change isolates a new operation from the previous result', async () => {
   const { identity, shell, panel } = mount()
   await poll(() => expect(shell.saved.value).toBe(true))
-  const old = Promise.withResolvers<void>()
-  vi.mocked(forgetBrowser).mockReturnValueOnce(old.promise)
+  const old = deferForget('deletion')
   const deletion = shell.forget()
   await poll(() => expect(forgetBrowser).toHaveBeenCalledOnce())
   const writeSignal = vi.mocked(forgetBrowser).mock.calls[0]![2]!
-  const replacement = Promise.withResolvers<BrowserTrustState>()
-  vi.mocked(browserTrustState).mockReturnValueOnce(replacement.promise)
+  const replacement = deferTrustRead()
   identity.value = { ...original, trustBinding: 'new-link' }
   expect(writeSignal.aborted).toBe(true)
   expect(await deletion).toBe(false)
@@ -315,9 +313,7 @@ test.each(['verification', 'deletion', 'already changed'])(
     const account = { ...original, binding: crypto.randomUUID(), continuityBinding: 'shared' }
     const first = mount(false, account)
     await poll(() => expect(first.panel.saved.value).toBe(true))
-    const stalled = Promise.withResolvers<void>()
-    if (phase === 'deletion') vi.mocked(forgetBrowser).mockReturnValueOnce(stalled.promise)
-    else vi.mocked(verifyBrowserSession).mockReturnValueOnce(stalled.promise)
+    const stalled = deferForget(phase === 'deletion' ? 'deletion' : 'verification')
     const action = first.panel.forget()
     if (phase === 'deletion') await poll(() => expect(forgetBrowser).toHaveBeenCalledOnce())
     first.unmount()
@@ -372,19 +368,9 @@ test('a remote revocation closes the view before the pause is confirmed', async 
 })
 
 test('unmount detaches notice and refresh listeners and discards late results', async () => {
-  const slow = Promise.withResolvers<BrowserTrustState>()
-  vi.mocked(browserTrustState).mockReturnValueOnce(slow.promise)
-  const invalidate = vi.fn()
-  let observer!: ReturnType<typeof useBrowserTrust>
-  const app = createApp({
-    setup() {
-      observer = useBrowserTrust(() => original)
-      observer.onLock(invalidate)
-      return () => null
-    },
-  })
-  app.mount(document.createElement('div'))
-  app.unmount()
+  const slow = deferTrustRead()
+  const { panel: observer, invalidate, unmount } = mount(true)
+  unmount()
   notifyLock({ ...original, forget: false })
   window.dispatchEvent(new Event('pageshow'))
   slow.resolve('automatic')

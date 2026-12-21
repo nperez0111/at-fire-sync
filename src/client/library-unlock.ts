@@ -69,29 +69,26 @@ export function scopedOptions(
         headers: Object.fromEntries(headers),
       })
       signal.throwIfAborted()
-      if (response.ok || response.status === 412) return response
+      const { status } = response
+      if (response.ok || status === 412) return response
+      const denied = status === 401 || status === 403
+      if (inspector && !denied && status !== 409) return response
+      // Older servers only include the reason in JSON. Never read a denial
+      // body or let a delayed reply invalidate a replacement session.
       const reason = spaceReason(response.headers.get('X-AT-Sync-Error'))
-      if (response.status === 401 || response.status === 403) {
-        const message = reason?.message ?? 'Your sign-in changed. Reload this page to continue.'
+      const failure = reason ?? (denied ? undefined : await spaceError(response))
+      signal.throwIfAborted()
+      if (denied || (status === 409 && failure?.generationChanged)) {
+        const message = failure?.message ?? 'Your sign-in changed. Reload this page to continue.'
         // A data request can also be denied because another tab rotated
         // the session. Only a confirmed mismatch should erase local trust.
-        if (reason?.generationChanged) onRevoked?.()
+        if (failure?.generationChanged) onRevoked?.()
         onUnauthorized?.(message)
         throw new LibraryAccessError(message)
       }
-      if (inspector && response.status !== 409) return response
-      // Older servers only include the reason in JSON. A delayed reply must
-      // never invalidate the session that replaced this one.
-      const failure = reason ?? (await spaceError(response))
-      signal.throwIfAborted()
-      if (response.status === 409 && failure?.generationChanged) {
-        onRevoked?.()
-        onUnauthorized?.(failure.message)
-        throw new LibraryAccessError(failure.message)
-      }
       if (!inspector && init.method === 'GET') {
         if (failure) throw new LibraryAccessError(failure.message)
-        if (response.status === 409)
+        if (status === 409)
           throw new LibraryAccessError(
             'Couldn’t verify your Firefox Space (409). Check that you’re using the same account and server as Firefox. If this continues, contact your administrator.',
           )

@@ -136,14 +136,11 @@ function observe(account: Identity) {
     }
   }
 
-  function begin(
-    action: Revocation['action'],
-    did: string,
-    binding: string,
-    owner?: AbortController,
-  ) {
+  function begin(action: Revocation['action'], binding: string, owner?: AbortController) {
+    const identity = account()
+    const { did, continuityBinding } = identity
     const previous = revocation.value
-    const entry = { did, binding, action, owner, link: linkOf(account()) }
+    const entry = { did, binding, action, owner, link: linkOf(identity) }
     // Retry must not retarget a replacement found by a focus/status refresh.
     const target =
       previous?.action === action && previous.link === entry.link && previous.target !== undefined
@@ -159,7 +156,14 @@ function observe(account: Identity) {
         ? [...others, { did, binding, action, failure, link: entry.link, target }]
         : others
     }
-    return { target, finish }
+    function remove(signal: AbortSignal) {
+      return bounded(signal, async () => {
+        const expected = await target
+        signal.throwIfAborted()
+        await forgetBrowser(did, continuityBinding ?? binding, signal, expected)
+      })
+    }
+    return { remove, finish }
   }
 
   function dismissFailure() {
@@ -199,7 +203,7 @@ function observe(account: Identity) {
 
   async function forget() {
     if (!unsubscribe || pending.value) return false
-    const { did, binding, continuityBinding, trustBinding } = account()
+    const { binding, trustBinding } = account()
     // Drop private content immediately, but never let a stale page revoke
     // another tab's access using the shared continuity binding.
     if (!binding) {
@@ -212,16 +216,13 @@ function observe(account: Identity) {
     // Capture the displayed revision (or the already-started initial read)
     // before waiting for verification. Never look up a new target afterwards.
     const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(2000)])
-    const { target, finish } = begin('forget', did, binding, owner)
+    const { remove, finish } = begin('forget', binding, owner)
     let failure: Revocation['failure'] = 'verification'
     try {
       await bounded(signal, () => verifyBrowserSession(binding, signal, trustBinding))
       signal.throwIfAborted()
       failure = 'storage'
-      const expected = await bounded(signal, () => Promise.resolve(target))
-      await bounded(signal, () =>
-        forgetBrowser(did, continuityBinding ?? binding, signal, expected),
-      )
+      await remove(signal)
       signal.throwIfAborted()
       clearRecoverySession()
       finish()
@@ -243,17 +244,12 @@ function observe(account: Identity) {
   // A stale document can share its successor's local credential. Close only
   // this view until the server accepts the original page's logout request.
   async function signOut(submit: () => Promise<void>) {
-    const { did, binding, continuityBinding } = account()
+    const { binding } = account()
     if (!binding || pending.value || !unsubscribe) throw Error('Sign-out unavailable')
-    const { target, finish } = begin('sign-out', did, binding)
+    const { remove, finish } = begin('sign-out', binding)
     try {
       await submit()
-      const signal = AbortSignal.timeout(2000)
-      const removed = await bounded(signal, async () => {
-        const expected = await target
-        signal.throwIfAborted()
-        await forgetBrowser(did, continuityBinding ?? binding, signal, expected)
-      }).then(
+      const removed = await remove(AbortSignal.timeout(2000)).then(
         () => true,
         () => false,
       )

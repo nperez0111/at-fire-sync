@@ -46,27 +46,36 @@ function fixture(did: string = `did:plc:${crypto.randomUUID()}`) {
   return { account, open, check, browser, gate, draft, unmount }
 }
 
-test.each(['forget', 'sign-out'])(
+async function manuallyOpened() {
+  const first = fixture()
+  await poll(() => expect(first.gate.busy.value).toBe(false))
+  await first.gate.start('manual', value)
+  return first
+}
+
+const actions = ['forget', 'sign-out'] as const
+
+function remountDuring(first: ReturnType<typeof fixture>, action: (typeof actions)[number]) {
+  const response = Promise.withResolvers<Response>()
+  first.check.mockReturnValueOnce(response.promise)
+  const pending =
+    action === 'forget'
+      ? first.browser.forget()
+      : first.browser.signOut(async () => {
+          await response.promise
+        })
+  first.unmount()
+  return { next: fixture(first.account.did), response, pending }
+}
+
+test.each(actions)(
   'a remounted panel stays idle and retryable after rejected %s',
   async (action) => {
-    const first = fixture()
-    await poll(() => expect(first.gate.busy.value).toBe(false))
-    await first.gate.start('manual', value)
-    const response = Promise.withResolvers<Response>()
-    first.check.mockReturnValueOnce(response.promise)
-    const pending =
-      action === 'forget'
-        ? first.browser.forget()
-        : first.browser
-            .signOut(async () => {
-              await response.promise
-            })
-            .catch(() => false)
-    first.unmount()
-    const next = fixture(first.account.did)
+    const first = await manuallyOpened()
+    const { next, response, pending } = remountDuring(first, action)
     expect(next.gate.busy.value).toBe(false)
     response.reject(Error('offline'))
-    expect(await pending).toBe(false)
+    expect(await (action === 'sign-out' ? pending.catch(() => false) : pending)).toBe(false)
     await poll(() => expect(next.browser.saved.value).toBe(true))
     window.dispatchEvent(new Event('focus'))
     await next.browser.refresh()
@@ -81,23 +90,12 @@ test.each(['forget', 'sign-out'])(
   },
 )
 
-test.each(['forget', 'sign-out'])(
+test.each(actions)(
   'delayed %s cannot delete a replacement sharing the continuity binding',
   async (action) => {
-    const first = fixture()
-    await poll(() => expect(first.gate.busy.value).toBe(false))
-    await first.gate.start('manual', value)
+    const first = await manuallyOpened()
     const original = await inspectTrust(first.account)
-    const stalled = Promise.withResolvers<Response>()
-    first.check.mockReturnValueOnce(stalled.promise)
-    const pending =
-      action === 'forget'
-        ? first.browser.forget()
-        : first.browser.signOut(async () => {
-            await stalled.promise
-          })
-    first.unmount()
-    const next = fixture(first.account.did)
+    const { next, response, pending } = remountDuring(first, action)
     const successor = {
       ...first.account,
       binding: 'rotated',
@@ -110,7 +108,7 @@ test.each(['forget', 'sign-out'])(
       new AbortController().signal,
       original.saved!.space,
     )
-    stalled.resolve(new Response(null, { status: 204 }))
+    response.resolve(new Response(null, { status: 204 }))
     expect(await pending).toBe(false)
     if (action === 'forget') {
       await next.browser.refresh()
@@ -165,9 +163,7 @@ test('a missed Forget requires a fresh submission', async () => {
 })
 
 test('pagehide and cancelling a slow automatic open preserve the saved Space revision and proof', async () => {
-  const { account, open, check, browser, gate } = fixture()
-  await poll(() => expect(gate.busy.value).toBe(false))
-  await gate.start('manual', value)
+  const { account, open, check, browser, gate } = await manuallyOpened()
   expect(gate.ready.value).toBe(true)
   const { revision } = await inspectTrust(account)
   const [first, signal] = open.mock.calls[0]!
@@ -189,9 +185,7 @@ test('pagehide and cancelling a slow automatic open preserve the saved Space rev
 })
 
 test('a missed legacy pause requires a new credential', async () => {
-  const { account, open, browser, gate } = fixture()
-  await poll(() => expect(gate.busy.value).toBe(false))
-  await gate.start('manual', value)
+  const { account, open, browser, gate } = await manuallyOpened()
   const { saved } = await inspectTrust(account)
   await browser.lock()
   await legacyPause(account.did)

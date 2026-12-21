@@ -29,13 +29,19 @@ import {
 
 const locked = 'Locked. You’re still signed in.'
 const storageError = 'Browser storage is unavailable.'
+const accessChanged = 'Browser access changed. Try unlocking again.'
 
 export type LibraryPreview = (
   input: { root: PreparedUnlock['root']; cache: Pick<LibraryCache, 'read'> },
   lifetime: AbortSignal,
   previewSignal: AbortSignal,
 ) => Promise<boolean>
-type SavedKey = NonNullable<Awaited<ReturnType<typeof inspectTrust>>['saved']>
+type TrustState = Awaited<ReturnType<typeof inspectTrust>>
+type SavedKey = NonNullable<TrustState['saved']>
+
+function matchesTrust(state: TrustState, revision: string | undefined) {
+  return !!state.saved && !state.paused && state.revision === revision
+}
 
 export type UnlockOptions = {
   account: LibraryAccount
@@ -126,9 +132,16 @@ export function createUnlock(
   let prepared: PreparedUnlock | undefined
   let page: AbortController | undefined
   let previewDeadline = 0
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
   let observedRevision: string | undefined
   let space: SpaceTrust | undefined
   let cleaning = false
+
+  function endPreview() {
+    clearTimeout(previewTimer)
+    previewDeadline = 0
+    view.previewing = false
+  }
 
   function release(message = '') {
     if (cleaning) return
@@ -136,8 +149,8 @@ export function createUnlock(
     active = undefined
     prepared = undefined
     view.entryRevision++
-    view.ready = view.busy = view.previewing = false
-    previewDeadline = 0
+    view.ready = view.busy = false
+    endPreview()
     view.status = message
     view.trustedRevision = undefined
     space = undefined
@@ -174,25 +187,24 @@ export function createUnlock(
     const signal = active?.signal
     if (previewDeadline && document.hidden) return release(unavailable)
     if (previewDeadline && Date.now() >= previewDeadline) view.previewing = false
-    if (signal && view.previewing) void checkSession(signal)
-    if (signal && !signal.aborted && view.ready && !document.hidden) void checkSession(signal)
+    if (signal && !signal.aborted && (view.previewing || (view.ready && !document.hidden)))
+      void checkSession(signal)
   }
 
   async function checkSession(signal: AbortSignal) {
     try {
       await verify(props.account, signal, space)
       // Suspended documents may miss the lock notification.
-      if (!signal.aborted && view.trustedRevision) {
-        const state = await inspectTrust(props.account).catch(() => undefined)
-        if (signal.aborted) return
-        if (!state) {
-          report('unavailable')
-          return release()
-        }
-        if (state.revision !== view.trustedRevision || !state.saved || state.paused) {
-          report(trustStatus(state), state.revision)
-          release(state.saved ? '' : locked)
-        }
+      if (signal.aborted || !view.trustedRevision) return
+      const state = await inspectTrust(props.account).catch(() => undefined)
+      if (signal.aborted) return
+      if (!state) {
+        report('unavailable')
+        return release()
+      }
+      if (!matchesTrust(state, view.trustedRevision)) {
+        report(trustStatus(state), state.revision)
+        release(state.saved ? '' : locked)
       }
     } catch (error) {
       if (signal.aborted) return
@@ -235,6 +247,14 @@ export function createUnlock(
     savedKey: SavedKey,
     parent: AbortSignal,
   ) {
+    // Withdraw stale UI even if live verification is slow. The live
+    // request and any staged promotion still belong to the parent.
+    const lifetime = 12_000
+    previewDeadline = Date.now() + lifetime
+    previewTimer = setTimeout(() => {
+      if (!parent.aborted && previewDeadline) view.previewing = false
+    }, lifetime)
+
     // Keep the one-shot handoff even on timeout: the live read must consume
     // the cancelled decode rather than starting the same work a second time.
     const cache = createLibraryCache(account, revision, parent, savedKey.space)
@@ -252,7 +272,7 @@ export function createUnlock(
       async function checkRevision() {
         const state = await inspectTrust(account)
         signal.throwIfAborted()
-        if (!state.saved || state.paused || state.revision !== revision) throw new TrustChanged()
+        if (!matchesTrust(state, revision)) throw new TrustChanged()
         if (document.hidden) throw Error(unavailable)
       }
       await checkRevision()
@@ -290,6 +310,7 @@ export function createUnlock(
   }
 
   function opened() {
+    endPreview()
     view.busy = false
     view.status = ''
     view.ready = true
@@ -302,7 +323,6 @@ export function createUnlock(
     const account = { ...props.account }
     const cached = method === 'auto'
     const persist = canTrust()
-    let previewTimer: ReturnType<typeof setTimeout> | undefined
     let promoteCache: (() => LibraryCache) | undefined
     view.busy = true
     view.status = 'Unlocking…'
@@ -313,22 +333,19 @@ export function createUnlock(
       const previousRevision = observedRevision
       if (state) observedRevision = state.revision
       // A concurrent lock or enrollment wins over an older form.
-      if (!cached && state?.saved && !state.paused) {
-        report('automatic', state.revision)
-        return release('Sync data is available. Try again.')
+      if (!cached && state) {
+        if (state.saved && !state.paused) {
+          report('automatic', state.revision)
+          return release('Sync data is available. Try again.')
+        }
+        const acknowledged =
+          browser.trust === 'forgotten' || (state.paused && browser.trust === 'paused')
+        if (state.revision !== previousRevision && !acknowledged) {
+          report(trustStatus(state), state.revision)
+          return release('Browser access changed. Try again.')
+        }
       }
-      if (
-        !cached &&
-        state &&
-        state.revision !== previousRevision &&
-        browser.trust !== 'forgotten' &&
-        !(state.paused && browser.trust === 'paused')
-      ) {
-        report(trustStatus(state), state.revision)
-        return release('Browser access changed. Try again.')
-      }
-      const writeTrust = persist && !cached
-      const staged = writeTrust ? stageCache(signal) : undefined
+      const staged = persist && !cached ? stageCache(signal) : undefined
       failure = 'Couldn’t verify this recovery key. Try again.'
       if (method === 'passkey' && view.passkey) {
         failure = 'Passkey unavailable or cancelled. Try again or use your recovery key.'
@@ -347,34 +364,19 @@ export function createUnlock(
         space = state.saved.space
         view.trustedRevision = state.revision
         if (props.preview && !props.collection && state.revision && !document.hidden) {
-          // Withdraw stale UI even if live verification is slow. The live
-          // request and any staged promotion still belong to the parent.
-          const budget = 12_000
-          previewDeadline = Date.now() + budget
-          previewTimer = setTimeout(() => {
-            if (!signal.aborted && previewDeadline) view.previewing = false
-          }, budget)
-          signal.addEventListener('abort', () => clearTimeout(previewTimer), { once: true })
           const [result] = await Promise.all([
             optionalPreview(props.preview, account, state.revision, state.saved, signal),
             verify(account, signal, space),
           ])
           signal.throwIfAborted()
           promoteCache = result
-          if (!view.previewing) previewDeadline = 0
+          if (!view.previewing) endPreview()
         } else await verify(account, signal, space)
         signal.throwIfAborted()
         failure = storageError
         const currentTrust = await inspectTrust(account)
-        if (
-          !currentTrust.saved ||
-          currentTrust.revision !== state.revision ||
-          currentTrust.paused
-        ) {
-          if (!signal.aborted) release('Browser access changed. Try unlocking again.')
-          return
-        }
         signal.throwIfAborted()
+        if (!matchesTrust(currentTrust, state.revision)) return release(accessChanged)
         failure =
           'Couldn’t unlock the saved key. Choose Lock Sync data in your account menu, then enter your key again.'
         value = await unseal(account, state.saved)
@@ -393,7 +395,7 @@ export function createUnlock(
             ? createLibraryCache(account, state.revision, signal, space)
             : undefined)
         prepared = cache ? { ...unlock, cache } : unlock
-        if (!writeTrust) value = ''
+        if (!staged) value = ''
         if (previewDeadline && Date.now() >= previewDeadline) view.previewing = false
         await props.open(prepared, signal)
       } catch (error) {
@@ -402,7 +404,7 @@ export function createUnlock(
       }
       signal.throwIfAborted()
       failure = unavailable
-      if (persist && !cached && withoutLink(account)) {
+      if (staged && withoutLink(account)) {
         const verified = await verifySpace(account, signal, prepared.root.keyId)
         signal.throwIfAborted()
         space = verified
@@ -410,24 +412,18 @@ export function createUnlock(
       signal.throwIfAborted()
       if (persist) {
         failure = storageError
-        const revision = writeTrust
+        const revision = staged
           ? await trust(account, value, state?.revision, signal, space)
           : state?.revision
         value = ''
         signal.throwIfAborted()
-        failure = storageError
         const committed = await inspectTrust(account)
-        if (!revision || !committed.saved || committed.paused || committed.revision !== revision) {
-          if (!signal.aborted) release('Browser access changed. Try unlocking again.')
-          return
-        }
         signal.throwIfAborted()
+        if (!revision || !matchesTrust(committed, revision)) return release(accessChanged)
         view.trustedRevision = revision
         staged?.activate(createLibraryCache(account, revision, signal, space))
         report('automatic', revision)
       }
-      previewDeadline = 0
-      view.previewing = false
       opened()
       const check = setInterval(recheck, 60_000)
       signal.addEventListener('abort', () => clearInterval(check))
@@ -436,7 +432,7 @@ export function createUnlock(
       if (error instanceof TrustChanged) {
         // The atomic write lost to an enrollment, pause or deletion. Never
         // carry the original consent into a retry against the new revision.
-        release('Browser access changed. Try unlocking again.')
+        release(accessChanged)
         void browser.refresh()
         return
       }
@@ -449,8 +445,6 @@ export function createUnlock(
       if (error instanceof Revoked) return revoke(error.message)
       if (error instanceof StaleSession) return release(changed)
       release(failure)
-    } finally {
-      clearTimeout(previewTimer)
     }
   }
 
@@ -492,7 +486,7 @@ export function createUnlock(
   }
 
   function lock(forget: boolean) {
-    release(forget ? locked : browser.saved ? '' : locked)
+    release(forget || !browser.saved ? locked : '')
   }
   function reset() {
     if (!page) return

@@ -181,18 +181,23 @@ export function createSession(
     return result
   }
 
-  function adopt(prepared: PreparedUnlock, owner: AbortSignal) {
+  function matchingPreview(prepared: PreparedUnlock, owner: AbortSignal) {
     const current = attempt
     if (
-      !current?.staged ||
+      !current?.read ||
+      current.live ||
       current.owner !== owner ||
-      owner.aborted ||
       current.read !== prepared.cache?.read ||
       current.keyId !== prepared.root.keyId ||
-      current.zenOnly !== !!options.zenOnly ||
-      document.hidden
+      current.zenOnly !== !!options.zenOnly
     )
-      return false
+      return
+    return current
+  }
+
+  function adopt(prepared: PreparedUnlock, owner: AbortSignal) {
+    const current = matchingPreview(prepared, owner)
+    if (!current?.staged || owner.aborted || document.hidden) return false
     showPreview(current, current.staged)
     current.staged = undefined
     return true
@@ -208,17 +213,7 @@ export function createSession(
 
   async function open(prepared: PreparedUnlock, owner: AbortSignal) {
     owner.throwIfAborted()
-    let current = attempt
-    if (
-      !current ||
-      current.owner !== owner ||
-      current.live ||
-      current.zenOnly !== !!options.zenOnly ||
-      !current.read ||
-      current.read !== prepared.cache?.read ||
-      current.keyId !== prepared.root.keyId
-    )
-      current = begin(owner)
+    const current = matchingPreview(prepared, owner) ?? begin(owner)
     const { zenOnly, signal } = current
     try {
       if (!current.preview) current.wait?.abort()
