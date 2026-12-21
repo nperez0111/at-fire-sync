@@ -44,3 +44,16 @@
     </g>
   </svg>
 </template>
+<style scoped>
+#library .library-rail svg.bookmark-orbit {
+  width: 100%;
+  height: auto;
+  margin-top: auto;
+  stroke: none;
+}
+@media (max-height: 640px) {
+  #library .bookmark-orbit {
+    display: none;
+  }
+}
+</style>

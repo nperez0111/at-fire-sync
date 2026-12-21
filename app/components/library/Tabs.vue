@@ -13,3 +13,22 @@ const { state, actions, live } = useLibrary()
     >Zen Spaces</LibraryCommand
   >
 </template>
+<style scoped>
+@media (max-width: 780px) {
+  #library #library-tabs button {
+    flex: 1;
+    flex-direction: column;
+    padding: 4px;
+    gap: 2px;
+    font-size: 13px;
+    background: transparent;
+    color: #d9e2ff;
+    border: none;
+  }
+  #library #library-tabs button[aria-current] {
+    color: #ff985c;
+    background: #26365f;
+    font-weight: 700;
+  }
+}
+</style>

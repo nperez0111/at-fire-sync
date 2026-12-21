@@ -1,6 +1,7 @@
 import { nextTick } from 'vue'
 import type { BookmarkItem, LibraryState, Change, Location } from './controller.ts'
 type Items = LibraryState['items']
+export const pageSize = 100
 
 export function focusRow(status: 'revealed' | 'pending') {
   const row = document.querySelector<HTMLElement>(`#rows .${status}`)
@@ -92,7 +93,7 @@ export function navigation(
   signal: AbortSignal,
   sharedViews?: ViewHistory,
 ) {
-  const views = sharedViews ?? new Map()
+  const views: ViewHistory = sharedViews ?? new Map()
   // Shared history spans controllers. The hidden verification screen's
   // scroll position must never replace that of the last visible rows.
   let awaitingContent = !!sharedViews
@@ -114,6 +115,7 @@ export function navigation(
     views.set(state.view, { folder, limit, query, reveal, zenId, y: scrollY })
   }
   function entry(push: boolean) {
+    if (push) remember()
     // Back changes the URL before Overview finishes loading. A still-mounted
     // library (or a late unlock) must never overwrite that entry or prune Forward.
     if (signal.aborted || !ownsEntry()) return
@@ -126,17 +128,14 @@ export function navigation(
     else history.replaceState({ ...history.state, view }, '')
     state.view = view
   }
+  function resetFolder(folder?: string, reveal?: string) {
+    Object.assign(state, { overlay: undefined, folder, reveal, query: '', limit: pageSize })
+  }
   function restore(handle?: string) {
     const saved = handle && views.get(handle)
     if (!handle || !saved) {
       entry(false)
-      Object.assign(state, {
-        overlay: undefined,
-        folder: home,
-        reveal: undefined,
-        limit: 100,
-        query: '',
-      })
+      resetFolder(home)
       return
     }
     state.view = handle
@@ -179,7 +178,8 @@ export function navigation(
   async function focusView(y?: number) {
     await nextTick()
     if (signal.aborted) return
-    const field = y !== undefined && state.query && document.querySelector<HTMLInputElement>('#find')
+    const field =
+      y !== undefined && state.query && document.querySelector<HTMLInputElement>('#find')
     if (field) field.focus({ preventScroll: true })
     const row = field ? undefined : focusRow('revealed').row
     if (y !== undefined || !row) scrollTo(0, y ?? 0)
@@ -187,17 +187,13 @@ export function navigation(
     remember()
   }
   function go(folder?: string, reveal?: string) {
-    if (state.folder !== folder || reveal || state.query) {
-      remember()
-      entry(true)
-    }
-    Object.assign(state, { overlay: undefined, folder, reveal, query: '', limit: 100 })
+    if (state.folder !== folder || reveal || state.query) entry(true)
+    resetFolder(folder, reveal)
     syncView()
     focusView()
   }
   function selectSpace(id: string) {
     if (state.zenId === id) return
-    remember()
     entry(true)
     state.zenId = id
     state.query = ''
@@ -226,11 +222,8 @@ export function navigation(
     { signal },
   )
   function search(query: string) {
-    if (!state.query && query) {
-      remember()
-      entry(true)
-    }
-    Object.assign(state, { query, limit: 100, reveal: undefined })
+    if (!state.query && query) entry(true)
+    Object.assign(state, { query, limit: pageSize, reveal: undefined })
     syncView()
     scrollTo(0, 0)
   }
@@ -290,9 +283,8 @@ export function navigation(
     state.items = preview.items
     state.pending = preview.id
     if (destination && (destination !== state.folder || state.query)) {
-      remember()
       entry(true)
-      Object.assign(state, { folder: destination, query: '', limit: 100 })
+      Object.assign(state, { folder: destination, query: '', limit: pageSize })
     }
     state.reveal = deleting ? undefined : preview.id
     syncView()
@@ -304,7 +296,7 @@ export function navigation(
   }
   function more() {
     const start = state.limit
-    state.limit += 100
+    state.limit += pageSize
     syncView()
     void nextTick(() => {
       if (!signal.aborted)

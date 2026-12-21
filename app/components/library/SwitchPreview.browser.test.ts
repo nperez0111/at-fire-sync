@@ -90,13 +90,12 @@ async function library(trusted = true) {
     await session.open(prepared, owner.signal)
     session.confirm()
   }
-  await session.open(prepared, owner.signal)
-  return { session, owner, space, keys, paths, read, decrypt, switchTo, live, view: () => view }
+  await live()
+  return { owner, paths, read, decrypt, switchTo, live, view: () => view }
 }
 
 test('only the requested collection is decoded, once per view including live verification', async () => {
   const app = await library()
-  app.session.confirm()
   expect(app.decrypt.mock.calls.map(([name]) => name)).toEqual(['bookmarks'])
   for (const zen of [true, false, true]) {
     const start = app.read.mock.calls.length
@@ -125,7 +124,6 @@ test('only the requested collection is decoded, once per view including live ver
 
 test('a stalled switch preview cannot hold up the live read or replace it later', async () => {
   const app = await library()
-  app.session.confirm()
   const wait = Promise.withResolvers<never>()
   app.read.mockReturnValueOnce(wait.promise)
   const switched = app.switchTo(true)
@@ -140,7 +138,6 @@ test('a stalled switch preview cannot hold up the live read or replace it later'
 
 test('a save attempt suppresses stale switch previews', async () => {
   const app = await library()
-  app.session.confirm()
   expect(await app.switchTo(true)).toBe(true)
   await app.live()
   const before = app.decrypt.mock.calls.length
@@ -155,7 +152,6 @@ test('a save attempt suppresses stale switch previews', async () => {
 
 test('temporary access uses live reads only without exposing cached previews', async () => {
   const app = await library(false)
-  app.session.confirm()
   for (const zen of [true, false, true]) {
     expect(await app.switchTo(zen)).toBe(false)
     await app.live()

@@ -235,7 +235,8 @@ Editing stays off until a refresh loads the complete library.
 JavaScript bookmarks are labeled **Bookmarklet**. You can view and copy the
 code, but the manager never runs it or offers it for sharing.
 
-Choose **••• → Share** to review or edit the URL before opening Bluesky,
+Choose **••• → Share** on a bookmark or Zen tab, or **Share tab** beside
+an open tab in Devices. Review or edit the URL before opening Bluesky,
 Semble or Kipclip. Opening the destination sends it the URL, including any
 query parameters, even if you don’t finish the post or save there.
 

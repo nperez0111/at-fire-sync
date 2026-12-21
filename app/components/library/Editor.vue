@@ -1,20 +1,36 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { destinations, handoff, webLink } from '../../../src/client/bookmark-links'
+import { webLink } from '../../../src/client/bookmark-links'
 import type { BookmarkItem, Draft, Overlay } from '../../../src/client/library/controller'
 const { overlay } = defineProps<{ overlay: Overlay }>()
 const { state, actions } = useLibrary()
 const { kind, link, move, draft } = overlay
 const item = overlay.item as BookmarkItem | undefined
-const sharing = overlay.type === 'share'
 const creating = !!link && !item
 const missing = computed(() => item && item !== state.value.items.get(item.id))
 const disabled = computed(
   () => state.value.busy || state.value.stale || missing.value || !!draft?.unconfirmed,
 )
 const form = ref<HTMLFormElement>()
-const url = ref(draft?.url ?? item?.url ?? '')
-const title = ref(draft?.title ?? item?.savedTitle ?? '')
+const values = ref({
+  url: draft?.url ?? item?.url ?? '',
+  title: draft?.title ?? item?.savedTitle ?? '',
+})
+function inputOrder(): ('title' | 'url')[] {
+  if (move) return []
+  if (creating) return ['url', 'title']
+  return link ? ['title', 'url'] : ['title']
+}
+const inputs = inputOrder()
+const labels = {
+  title: creating ? 'Title (optional)' : 'Title',
+  url: 'URL',
+}
+const titleHint = computed(() =>
+  creating
+    ? webLink(values.value.url.trim())?.hostname || 'Uses the site name if blank'
+    : undefined,
+)
 const error = ref<{ name: string; message: string }>()
 const urlHint =
   'Enter a web address starting with https:// or http://, without a username or password.'
@@ -26,19 +42,18 @@ function invalid(name: string, message: string) {
   })
 }
 function snapshot(): Draft {
-  const fields = new FormData(form.value!)
   return {
     kind: kind!,
     item,
     move: !!move,
     unconfirmed: draft?.unconfirmed,
-    title: fields.has('title') ? title.value : undefined,
-    url: fields.has('url') ? url.value : undefined,
-    parentId: fields.get('parentId')?.toString(),
+    title: inputs.includes('title') ? values.value.title : undefined,
+    url: inputs.includes('url') ? values.value.url : undefined,
+    parentId: new FormData(form.value!).get('parentId')?.toString(),
   }
 }
 function submit() {
-  if (sharing || disabled.value || !form.value?.isConnected) return
+  if (disabled.value || !form.value?.isConnected) return
   const next = snapshot()
   const fields: { title: string; url?: string } = { title: next.title?.trim() ?? '' }
   if (!move && link) {
@@ -64,12 +79,6 @@ function submit() {
     next,
   )
 }
-function share(name: keyof typeof destinations) {
-  const target = url.value.trim()
-  if (!webLink(target)) return invalid('url', urlHint)
-  window.open(handoff(name, target), '_blank', 'noopener,noreferrer,width=600,height=700')
-  actions.value.close()
-}
 </script>
 <template>
   <form ref="form" novalidate @submit.prevent="submit" @input="error = undefined">
@@ -90,66 +99,50 @@ function share(name: keyof typeof destinations) {
       :error="error?.name"
       @clear="error = undefined"
     />
-    <template v-if="!move">
-      <template v-for="field in creating ? ['url', 'title'] : ['title', 'url']" :key="field">
-        <label v-if="field === 'url' && (link || sharing)"
-          >{{ sharing ? 'URL to send' : 'URL'
-          }}<input
-            v-model="url"
-            name="url"
-            type="url"
-            required
-            autocomplete="off"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            enterkeyhint="done"
-            placeholder="https://example.com"
-            :autofocus="creating && !draft"
-            :aria-invalid="error?.name === 'url' || undefined"
-            :aria-describedby="error?.name === 'url' ? 'action-error' : undefined"
-        /></label>
-        <label v-if="field === 'title' && !sharing"
-          >{{ creating ? 'Title (optional)' : 'Title'
-          }}<input
-            v-model="title"
-            type="text"
-            name="title"
-            autocomplete="off"
-            spellcheck="false"
-            enterkeyhint="done"
-            :required="!creating"
-            :placeholder="
-              creating ? webLink(url.trim())?.hostname || 'Uses the site name if blank' : undefined
-            "
-            :autofocus="!creating && !draft"
-            :aria-invalid="error?.name === 'title' || undefined"
-            :aria-describedby="error?.name === 'title' ? 'action-error' : undefined"
-        /></label>
-      </template>
-    </template>
+    <label v-for="field in inputs" :key="field">
+      {{ labels[field] }}
+      <input
+        v-model="values[field]"
+        :name="field"
+        :type="field === 'url' ? 'url' : 'text'"
+        :required="field === 'url' || !creating"
+        :placeholder="field === 'url' ? 'https://example.com' : titleHint"
+        :autofocus="field === inputs[0] && !draft"
+        :autocapitalize="field === 'url' ? 'none' : undefined"
+        :autocorrect="field === 'url' ? 'off' : undefined"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="done"
+        :aria-invalid="error?.name === field || undefined"
+        :aria-describedby="error?.name === field ? 'action-error' : undefined"
+      />
+    </label>
     <p v-if="error" class="danger" id="action-error" role="alert">{{ error.message }}</p>
-    <template v-if="sharing"
-      ><small>Only this URL goes to the service you choose. Finish sharing there.</small>
-      <button v-for="(_, name) in destinations" :key="name" type="button" @click="share(name)">
-        Continue to {{ name }} ↗
-      </button>
-      <button type="button" @click="actions.close()">Cancel</button></template
+    <button
+      v-if="draft && state.stale"
+      type="button"
+      @click="actions.reload(undefined, snapshot())"
     >
-    <template v-else>
-      <button
-        v-if="draft && state.stale"
-        type="button"
-        @click="actions.reload(undefined, snapshot())"
-      >
-        Refresh
-      </button>
-      <div class="editor-actions">
-        <button type="button" @click="actions.close()">Cancel</button
-        ><button class="primary" type="submit" :disabled="disabled">
-          {{ move ? 'Move here' : 'Save' }}
-        </button>
-      </div>
-    </template>
+      Refresh
+    </button>
+    <LibraryEditorActions :submit="move ? 'Move here' : 'Save'" :disabled="disabled" />
   </form>
 </template>
+<style scoped>
+#library dialog form {
+  display: contents;
+}
+#library dialog form p,
+#library dialog #action-error {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+#library .bookmark-editor #action-error {
+  margin-top: -6px;
+  padding: 0;
+  background: transparent;
+  color: var(--error);
+}
+</style>

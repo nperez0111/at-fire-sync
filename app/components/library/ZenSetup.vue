@@ -4,10 +4,12 @@ defineProps<{ missing: boolean }>()
 <template>
   <div class="zen-setup">
     <h3>{{ missing ? 'Zen hasn’t synced spaces yet' : 'No spaces in your latest sync' }}</h3>
-    <p v-if="missing">
-      In Zen, <a href="/setup">connect to AT Fire Sync</a>. Enable Spaces in Sync settings and
-      choose Sync Now.
+    <p v-if="missing">First, <a href="/setup">connect to AT Fire Sync</a> in Zen.</p>
+    <p>
+      In Zen, go to <strong>Settings → General → Sync Settings</strong> and turn on
+      <strong>Spaces</strong>. You can also include unpinned tabs.
     </p>
+    <p v-if="missing">Then choose Sync Now.</p>
     <p v-else>Create a space in Zen, then choose Sync Now to make it available here.</p>
   </div>
 </template>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { shortcuts } from '../../../src/client/library/navigation'
 const { state, actions, query } = useLibrary()
 const views = [
-  { id: 'root', label: 'Folders', short: 'Folders' },
-  { id: undefined, label: 'All bookmarks', short: 'All' },
-  { id: 'recent', label: 'Recently added', short: 'Recent' },
+  { id: 'root', text: 'Folders', short: 'Folders' },
+  ...shortcuts.map((view) => ({ ...view, short: view.id === 'recent' ? 'Recent' : 'All' })),
 ]
 const selected = computed(() => {
   const { folder } = state.value
@@ -16,29 +16,25 @@ const selected = computed(() => {
     <nav aria-label="Bookmark views">
       <button
         v-for="view in views"
-        :key="view.label"
+        :key="view.text"
         type="button"
         :aria-current="!query && selected === view.id ? 'page' : undefined"
-        :aria-label="view.label"
+        :aria-label="view.text"
         @click="actions.go(view.id)"
       >
-        <span>{{ view.label }}</span><span>{{ view.short }}</span>
+        <span>{{ view.text }}</span><span>{{ view.short }}</span>
       </button>
     </nav>
-    <button
-      type="button"
+    <LibraryCommand
+      glyph="tree"
       class="browse"
+      aria-label="Folder tree"
       title="Jump to a folder or expand its subfolders"
       aria-haspopup="dialog"
       :aria-expanded="state.overlay?.type === 'folders'"
-      @click="
-        actions.show('folders', 'Folder tree', {
-          trigger: $event.currentTarget as HTMLButtonElement,
-        })
-      "
+      @click="actions.show('folders', 'Folder tree', { trigger: $event.currentTarget })"
+      >Folder tree</LibraryCommand
     >
-      <LibraryIcon name="tree" /><span>Folder tree</span>
-    </button>
   </div>
 </template>
 <style scoped>
@@ -137,11 +133,8 @@ const selected = computed(() => {
     width: 44px;
     justify-content: center;
   }
-  .browse span {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
+  .browse :deep(span) {
+    display: none;
   }
 }
 </style>

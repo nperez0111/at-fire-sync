@@ -8,9 +8,13 @@ const { overlay } = defineProps<{ overlay: Overlay }>()
 const { state, actions } = useLibrary()
 const { type, from, canEdit } = overlay
 const item = overlay.item!
-const saving = type === 'saveTab',
-  moving = from !== undefined
+const saving = type === 'saveTab'
+const moving = from !== undefined
 const choices = computed(() => state.value.zen?.destinations.filter((d) => d.id !== from) ?? [])
+const waiting = computed(() => {
+  const { loadingFolders, folderError, zen } = state.value
+  return saving ? loadingFolders || folderError : !zen || zen.unreadable || !choices.value.length
+})
 const selected = ref<string>()
 watch(
   choices,
@@ -43,15 +47,9 @@ function submit(event: Event) {
 }
 </script>
 <template>
-  <template v-if="saving && (state.loadingFolders || state.folderError)">
-    <p role="status">{{ state.folderError || 'Loading bookmark folders…' }}</p>
-    <div class="editor-actions">
-      <button @click="actions.close()">Cancel</button>
-      <button v-if="state.folderError" @click="actions.loadDestinations()">Try again</button>
-    </div>
-  </template>
-  <template v-else-if="!saving && (!state.zen || state.zen.unreadable || !choices.length)">
-    <LibraryZenProgress v-if="!state.zen && !state.zenError" />
+  <template v-if="waiting">
+    <p v-if="saving" role="status">{{ state.folderError || 'Loading bookmark folders…' }}</p>
+    <LibraryZenProgress v-else-if="!state.zen && !state.zenError" />
     <LibraryZenSetup
       v-else-if="state.zen && !state.zen.unreadable && !state.zen.spaces.length"
       :missing="state.zen.missing"
@@ -60,31 +58,61 @@ function submit(event: Event) {
       Some Zen records couldn’t be read. Refresh before editing tabs.
     </p>
     <p v-else>{{ state.zenError || 'No writable spaces. Sync Zen and refresh.' }}</p>
-    <div class="editor-actions">
-      <button @click="actions.close()">Cancel</button>
-      <button v-if="state.zenError || state.zen" @click="actions.loadSpaces()">Try again</button>
-    </div>
+    <LibraryEditorActions>
+      <button
+        v-if="saving ? state.folderError : state.zenError || state.zen"
+        @click="saving ? actions.loadDestinations() : actions.loadSpaces()"
+      >
+        Try again
+      </button>
+    </LibraryEditorActions>
   </template>
   <form v-else @submit.prevent="submit">
     <p>{{ item.title || item.label || item.url }}</p>
     <LibraryDestination v-if="saving" />
-    <label v-else
-      >Zen space or folder<select v-model="selected" required name="parentId">
+    <label v-else>
+      Zen space or folder
+      <select v-model="selected" required name="parentId">
         <option v-for="d in choices" :key="d.id" :value="d.id">{{ d.label }}</option>
-      </select></label
-    >
-    <label v-if="!moving && (!saving || canEdit)" class="zen-remove"
-      ><input v-model="remove" type="checkbox" name="remove" />{{
+      </select>
+    </label>
+    <label v-if="!moving && (!saving || canEdit)" class="zen-remove">
+      <input v-model="remove" type="checkbox" name="remove" />
+      {{
         saving
           ? 'Close tab on synced devices after saving'
           : 'Remove bookmark from Firefox after pinning'
-      }}</label
-    >
-    <div class="editor-actions">
-      <button type="button" @click="actions.close()">Cancel</button
-      ><button type="submit" class="primary" :disabled="state.busy">
-        {{ saving ? 'Save' : moving ? 'Move tab' : 'Pin tab' }}
-      </button>
-    </div>
+      }}
+    </label>
+    <LibraryEditorActions
+      :submit="saving ? 'Save' : moving ? 'Move tab' : 'Pin tab'"
+      :disabled="state.busy"
+    />
   </form>
 </template>
+<style scoped>
+#library dialog form {
+  display: contents;
+}
+#library dialog form p {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+#library dialog label.zen-remove {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+#library dialog .zen-remove input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+</style>

@@ -39,7 +39,9 @@ export function index(rows: BookmarkRows, foldersOnly = false) {
   return items
 }
 
-function failure(change: Change, status: WriteResult['status'] | 'rejected') {
+type SaveResult = WriteResult | { status: 'rejected' }
+
+function failure(change: Change, status: SaveResult['status']) {
   if (change.type === 'delete' && change.pinnedIn)
     return `Pinned in ${change.pinnedIn}. Check whether the original bookmark was removed.`
   if (status === 'conflict')
@@ -89,6 +91,16 @@ export function bookmarkActions(
   signal.addEventListener('abort', () => {
     api = undefined
   })
+  async function save(change: Change, showPreview?: () => void): Promise<SaveResult> {
+    try {
+      if (!api) return { status: 'rejected' }
+      showPreview?.()
+      return await writeChange(api, source.open, change)
+    } catch {
+      // Only the SDK can distinguish a lost receipt from a definite rejection.
+      return { status: 'rejected' }
+    }
+  }
   async function loadDestinations() {
     if (!state.zenOnly || state.preview || state.busy || state.loadingFolders || signal.aborted)
       return
@@ -132,12 +144,7 @@ export function bookmarkActions(
     const destination = folder.title
     const closeTab = change.closeTab ? actions.prepareClose(change.closeTab) : undefined
     actions.begin('Saving…', true)
-    let result: WriteResult | { status: 'rejected' }
-    try {
-      result = await writeChange(api, source.open, change)
-    } catch {
-      result = { status: 'rejected' }
-    }
+    const result = await save(change)
     if (signal.aborted) return
     api = undefined
     state.items = new Map()
@@ -170,16 +177,10 @@ export function bookmarkActions(
     )
     try {
       if (change) {
-        let result: WriteResult | { status: 'rejected' }
-        try {
-          if (!api) throw Error('Missing bookmark snapshot')
+        const result = await save(change, () => {
           actions.showChange(change, preview(before, change))
           previewView = state.view
-          result = await writeChange(api, source.open, change)
-        } catch {
-          // Only the SDK can distinguish a lost receipt from a definite rejection.
-          result = { status: 'rejected' }
-        }
+        })
         signal.throwIfAborted()
         if (result.status === 'committed') {
           committed = result.id

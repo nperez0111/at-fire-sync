@@ -184,3 +184,253 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
     </div>
   </template>
 </template>
+<style scoped>
+#library #zen:not([hidden]) {
+  display: grid;
+  margin-top: 10px;
+  grid-template-columns: clamp(156px, 22%, 224px) minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
+  background: linear-gradient(145deg, light-dark(#dad9f7, #403755), light-dark(#c6e7ea, #22404a));
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  font: 500 15px/1.45 var(--sans);
+}
+#library .zen-panel,
+#library .zen-rail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#library .zen-rail {
+  padding: 4px;
+  position: relative;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#library .zen-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 54px;
+  padding-inline: 10px;
+  color: var(--muted);
+  opacity: 0.16;
+}
+#library .zen-placeholder::before,
+#library .zen-placeholder::after {
+  content: '';
+  border-radius: 8px;
+  background: currentColor;
+}
+#library .zen-placeholder::before {
+  flex: 0 0 24px;
+  height: 24px;
+}
+#library .zen-placeholder::after {
+  width: min(60%, 240px);
+  height: 10px;
+}
+#library .zen-placeholder:nth-child(odd)::after {
+  width: min(42%, 160px);
+}
+#library .zen-rail .zen-placeholder {
+  flex: 0 0 112px;
+  height: 46px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library .zen-rail .zen-icon {
+    transition: transform 150ms var(--motion-ease);
+  }
+  #library .zen-rail button[aria-pressed='true'] .zen-icon {
+    transform: scale(1.08);
+  }
+}
+#library #zen :deep(small),
+#library .space-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#library .space-label {
+  white-space: nowrap;
+}
+#library .zen-panel {
+  border-radius: 15px;
+  padding: 8px;
+  background: color-mix(in srgb, var(--paper) 82%, transparent);
+}
+#library .zen-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 6px 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#library .zen-filter h2 {
+  margin: 0;
+  color: var(--ink);
+  font: 620 15px/1.4 var(--sans);
+}
+#library .zen-count {
+  flex: none;
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  text-align: center;
+  font: 600 12px/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+#library .zen-rail .zen-count {
+  margin-inline-start: auto;
+}
+#library #zen .zen-empty button {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent);
+  padding-inline: 14px;
+}
+#library #zen .zen-section > summary h3,
+#library #zen .zen-rail > h3 {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin: 0;
+}
+#library #zen .zen-rail > h3 {
+  margin: 8px 8px 10px;
+}
+#library #zen :deep(:is(button, summary)) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px;
+  text-align: start;
+}
+#library #zen :deep(button:where(:not(.item-row))) {
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  background: transparent;
+}
+#library #zen .zen-rail button {
+  width: 100%;
+  min-height: 44px;
+  gap: 6px;
+  margin-bottom: 4px;
+  font: inherit;
+}
+#library #zen .zen-rail button:is([aria-pressed='true'], :focus-visible) .space-label {
+  white-space: normal;
+}
+@media (hover: hover) {
+  #library #zen .zen-empty button:enabled:hover,
+  #library #zen :deep(button:where(:not(.item-row)):enabled:hover),
+  #library #zen :deep(summary:hover) {
+    background: var(--soft);
+  }
+}
+#library #zen .zen-rail button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow:
+    inset 4px 0 currentColor,
+    0 2px 6px #15163818;
+}
+#library #zen .zen-rail button:focus-visible {
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  #library #zen .zen-rail button[aria-pressed='true'] {
+    position: relative;
+  }
+  #library #zen .zen-rail button[aria-pressed='true']::before {
+    content: '';
+    position: absolute;
+    inset-block: 20%;
+    inset-inline-start: 4px;
+    border-inline-start: 4px solid Highlight;
+  }
+}
+#library #zen :deep(small) {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+#library #zen :deep(summary) {
+  min-height: 44px;
+  list-style: none;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+}
+#library #zen :deep(summary::after) {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 6px;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+#library #zen :deep(details[open] > summary::after) {
+  transform: rotate(135deg);
+}
+#library #zen :deep(summary::-webkit-details-marker) {
+  display: none;
+}
+#library #zen .zen-section + .zen-section {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+#library #zen .zen-more > summary {
+  color: var(--accent);
+  font-size: 14px;
+}
+@container (max-width: 660px) {
+  #library #zen:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 8px;
+    padding: 4px;
+    gap: 6px;
+  }
+  #library .zen-rail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    scroll-padding-inline: 5px;
+    overscroll-behavior-inline: contain;
+  }
+  #library #zen .zen-rail button {
+    width: max-content;
+    max-width: 90%;
+    flex: none;
+    margin: 0;
+  }
+  #library #zen .zen-rail button .space-label {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  #library #zen .zen-rail h3 {
+    display: none;
+  }
+  #library .zen-panel {
+    padding: 4px;
+  }
+  #library #zen :deep(summary) {
+    padding-inline: 5px;
+    gap: 6px;
+  }
+}
+</style>

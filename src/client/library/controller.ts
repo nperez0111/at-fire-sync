@@ -1,6 +1,6 @@
-import { navigation, type ViewHistory } from './navigation.ts'
+import { navigation, pageSize, type ViewHistory } from './navigation.ts'
 import { bookmarkActions, index } from './writes.ts'
-import { zenActions, spaceLoader } from './spaces.ts'
+import { displaySpaces, zenActions, spaceLoader } from './spaces.ts'
 import { transfers } from './transfers.ts'
 import type { LibraryPreview } from './preview.ts'
 import type { Bookmark, BookmarkWrites, Row, WriteResult } from '../../../packages/client/index.ts'
@@ -151,11 +151,10 @@ export function controller(
     hiddenRoots: new Set(),
     zenExpanded: new Set(),
     query: '',
-    limit: 100,
+    limit: pageSize,
     compact: compact.matches,
     demo: source.demo,
     zenOnly: source.zenOnly,
-    folder: source.zenOnly ? 'live' : undefined,
     hasZen: source.zenOnly,
     ...(initial && { ready: true, preview: true, busy: true }),
   }
@@ -195,10 +194,13 @@ export function controller(
     const compatible = item && item.kind === draft.kind && !!item.link === !!draft.item?.link
     editor(draft.kind, compatible ? item : draft.item, draft.move, draft)
   }
-  function begin(message: string, saving: boolean) {
-    if (saving) source.editing?.()
+  function clearFeedbackTimers() {
     clearTimeout(timer)
     clearTimeout(copyTimer)
+  }
+  function begin(message: string, saving: boolean) {
+    if (saving) source.editing?.()
+    clearFeedbackTimers()
     Object.assign(state, {
       busy: true,
       overlay: undefined,
@@ -246,8 +248,7 @@ export function controller(
     { signal },
   )
   signal.addEventListener('abort', () => {
-    clearTimeout(timer)
-    clearTimeout(copyTimer)
+    clearFeedbackTimers()
     state.items.clear()
     state.expanded.clear()
     state.hiddenRoots.clear()
@@ -320,11 +321,7 @@ export function controller(
     },
   }
   if (initial) {
-    if ('zen' in initial) {
-      state.zen = initial.zen
-      if (!initial.zen.spaces.some((space) => space.id === state.zenId))
-        state.zenId = initial.zen.spaces[0]?.id
-    }
+    if ('zen' in initial) displaySpaces(state, initial.zen, true)
     syncView()
   }
   // Keep the promotion capability private to the session. A published view

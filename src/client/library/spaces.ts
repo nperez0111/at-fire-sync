@@ -9,6 +9,16 @@ import type {
 } from './controller.ts'
 import type { transfers } from './transfers.ts'
 
+export function displaySpaces(
+  state: LibraryState,
+  view: NonNullable<LibraryState['zen']>,
+  select: boolean,
+) {
+  state.zen = view
+  if (select && !view.spaces.some((space) => space.id === state.zenId))
+    state.zenId = view.spaces[0]?.id
+}
+
 export function spaceLoader(
   state: LibraryState,
   publish: () => void,
@@ -24,9 +34,7 @@ export function spaceLoader(
   function install(next: ZenSnapshot) {
     snapshot = next
     const { save: _save, ...view } = next
-    state.zen = view
-    if (state.folder === 'live' && !next.spaces.some((space) => space.id === state.zenId))
-      state.zenId = next.spaces[0]?.id
+    displaySpaces(state, view, state.folder === 'live')
   }
   function loadSpaces() {
     if (signal.aborted || state.preview) return Promise.resolve()
@@ -142,9 +150,7 @@ export function zenActions(state: LibraryState, actions: ZenDependencies, signal
         'Zen accepted the pin, but we couldn’t verify the tab. Your bookmark was kept. Check Zen before trying again.',
         false,
       )
-      return actions.syncView()
-    }
-    actions.finish(message, committed)
+    } else actions.finish(message, committed)
     actions.syncView()
   }
   return {

@@ -63,15 +63,109 @@ function toggle(event: Event, id: string) {
         title="Save to Firefox bookmarks…"
         @click="saveTab(item, canEdit)"
       />
-      <LibraryCommand
-        v-if="!state.preview && (canEdit || target)"
-        glyph="more"
-        :label="`Actions for ${label}`"
-        :title="`Actions for ${label}`"
-        :aria-haspopup="state.compact ? 'dialog' : undefined"
-        :aria-expanded="state.overlay?.item === item && !!state.overlay.trigger"
-        @click="actions.popup($event.currentTarget, label, { item, tab: true, parent, canEdit })"
+      <LibraryItemActions
+        v-if="canEdit || target"
+        :item="item"
+        :title="label"
+        :tab="{ parent, canEdit }"
       />
     </div>
   </template>
 </template>
+<style scoped>
+#library .zen-row:has(:focus-visible, [aria-expanded='true']) {
+  background: var(--selection);
+}
+@media (hover: hover) {
+  #library .zen-row:has(a, button):hover {
+    background: var(--selection);
+  }
+  #library #zen .zen-row button:enabled:hover {
+    background: var(--field);
+    color: var(--accent);
+  }
+}
+#library #zen .zen-row button:is(:focus-visible, [aria-expanded='true']) {
+  background: var(--field);
+  color: var(--accent);
+}
+#library .zen-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#library .zen-text small {
+  white-space: nowrap;
+}
+#library .zen-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#library .zen-tab:focus-visible .zen-title {
+  -webkit-line-clamp: unset;
+}
+#library .zen-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px;
+  text-align: start;
+}
+#library #zen .zen-tab {
+  padding-block: 5px;
+  line-height: 1.35;
+  min-height: 48px;
+}
+#library .zen-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  border-radius: 10px;
+  padding-inline-end: 4px;
+}
+#library #zen .zen-row button {
+  height: 44px;
+  font-size: 20px;
+  color: var(--muted);
+}
+#library #zen details > small {
+  padding: 4px 9px 10px;
+}
+#library #zen .zen-folder > summary::before {
+  content: '';
+  flex: 0 0 28px;
+  height: 22px;
+  background: url('/zen-folder.svg') center / contain no-repeat;
+}
+#library #zen .zen-folder[open] > summary::before {
+  background-image: url('/zen-folder-open.svg');
+}
+#library #zen .zen-folder > div {
+  margin-top: 4px;
+  padding-inline-start: 16px;
+}
+@container (max-width: 660px) {
+  #library #zen .zen-folder > div {
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--line);
+  }
+  #library #zen .zen-folder .zen-folder .zen-folder > div {
+    padding-inline-start: 0;
+    border: 0;
+  }
+  #library #zen .zen-tab {
+    gap: 6px;
+    padding: 8px 4px;
+  }
+  #library .zen-tab .zen-icon {
+    flex-basis: 20px;
+    width: 20px;
+  }
+  #library #zen .zen-folder > summary::before {
+    flex-basis: 20px;
+  }
+}
+</style>

@@ -1,7 +1,11 @@
-import { computed, inject, provide, shallowRef, type InjectionKey } from 'vue'
+import { computed, inject, provide, shallowRef, type ComputedRef, type InjectionKey } from 'vue'
 import { visibleItems } from '../../src/client/library/navigation'
 import type { Item, LibraryView } from '../../src/client/library/controller'
 
+type MountedLibrary = ReturnType<typeof provideLibrary> & {
+  state: ComputedRef<LibraryView['state']>
+  actions: ComputedRef<LibraryView['actions']>
+}
 const key: InjectionKey<ReturnType<typeof provideLibrary>> = Symbol('library')
 
 // Snapshots are local to the mounted page. Preserve item identity for stale draft
@@ -17,16 +21,18 @@ export function provideLibrary(openBookmarks: () => void) {
   const live = computed(() => folder.value === 'live')
   const visible = computed(() => {
     const all = items.value
-    const active = current.value
-    const text = query.value
     if (!all || live.value) return []
-    const hidden = folder.value === 'root' && !text ? state.value?.hiddenRoots : undefined
-    return visibleItems(all, active, folder.value, text, hidden)
+    const hidden = folder.value === 'root' && !query.value ? state.value?.hiddenRoots : undefined
+    return visibleItems(all, current.value, folder.value, query.value, hidden)
   })
-  const writable = computed(
-    () => items.value && [...items.value.values()].some((item) => item.kind === 'folder'),
-  )
-  const canCreate = computed(() => !state.value?.preview && !state.value?.stale && !!writable.value)
+  const writable = computed(() => {
+    if (!items.value) return false
+    for (const item of items.value.values()) {
+      if (item.kind === 'folder') return true
+    }
+    return false
+  })
+  const canCreate = computed(() => !state.value?.preview && !state.value?.stale && writable.value)
   const canSaveTab = computed(() => !state.value?.busy && (state.value?.zenOnly || canCreate.value))
   const context = {
     openBookmarks,
@@ -61,10 +67,5 @@ export function provideLibrary(openBookmarks: () => void) {
 }
 export function useLibrary() {
   // The page mounts these children only with an active session.
-  const library = inject(key)!
-  return {
-    ...library,
-    state: computed(() => library.state.value!),
-    actions: computed(() => library.actions.value!),
-  }
+  return inject(key) as MountedLibrary
 }

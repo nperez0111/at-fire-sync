@@ -72,6 +72,20 @@ function restoreFolders() {
   </LibraryEmptyState>
 </template>
 <style scoped>
+#library .hide-root {
+  color: var(--muted);
+  font-size: 14px;
+  margin-top: 12px;
+  border: none;
+  background: transparent;
+  font-weight: 500;
+}
+#library .hide-root + small {
+  max-width: 42ch;
+  margin-top: -6px;
+  font-size: 13px;
+  text-wrap: balance;
+}
 .empty-actions {
   display: flex;
   flex-wrap: wrap;

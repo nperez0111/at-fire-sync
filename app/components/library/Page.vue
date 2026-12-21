@@ -186,14 +186,162 @@ function isolateDialogKeys(event: KeyboardEvent) {
     </footer>
   </div>
 </template>
-<style scoped src="./library.css"></style>
-<style scoped src="./navigation.css"></style>
-<style scoped src="./rows.css"></style>
-<style scoped src="./overlay.css"></style>
-<style scoped src="./responsive.css"></style>
-<style scoped src="./zen.css"></style>
-<style scoped src="./editor.css"></style>
 <style scoped>
+#library {
+  --hairline: color-mix(in srgb, var(--line) 72%, var(--paper));
+  --selection: var(--soft);
+  --lift: 0 8px 32px light-dark(#182f6810, #070a1b40);
+  --rail: clamp(256px, 22vw, 306px);
+  --gutter: clamp(18px, 3vw, 54px);
+  width: 100%;
+  margin: 0;
+  font: 15px/1.45 var(--sans);
+  scroll-margin-top: 74px;
+}
+#library :deep(:is(button, input, select)) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+#library :deep(:is(button, input, select):where(:not(.item-row))) {
+  color: inherit;
+  border: 1px solid var(--line);
+  background: var(--field);
+  border-radius: 10px;
+  padding: 9px 14px;
+  min-height: 44px;
+}
+#library :deep(button) {
+  cursor: pointer;
+  font-weight: 590;
+  font-size: 15px;
+}
+@media (hover: hover) {
+  #library :deep(button:where(:not(.item-row)):enabled:hover) {
+    background: var(--soft);
+  }
+  #library :deep(.primary:enabled:hover) {
+    background: #ffb484;
+    color: #101733;
+  }
+}
+#library :deep(:disabled) {
+  opacity: 0.65;
+  cursor: default;
+}
+#library :deep(:is(input, select)) {
+  width: 100%;
+  margin-top: 6px;
+  font: 400 16px/1.4 var(--sans);
+  border-color: color-mix(in srgb, var(--border) 60%, var(--line));
+}
+#library :deep(input::placeholder) {
+  color: var(--muted);
+  opacity: 1;
+}
+#library :deep(label) {
+  font-size: 15px;
+  font-weight: 620;
+}
+#library :deep([hidden]) {
+  display: none !important;
+}
+#library :deep(button.primary) {
+  background: #ff985c;
+  color: #101733;
+  border: 0;
+  border-radius: 100px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+#library :deep(.primary:enabled[aria-expanded='true']) {
+  background: #ffb484;
+  color: #101733;
+}
+#library :deep(.danger) {
+  color: var(--error);
+}
+#library :deep(small) {
+  font-size: 14px;
+  color: var(--muted);
+}
+#library :deep(svg) {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#library :deep(:focus-visible:where(:not(.item-row))) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#library :deep(:is(.bookmark-row, .crumbs button):focus-visible) {
+  outline-offset: -2px;
+}
+#library :deep(:is(input, select, textarea):focus) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--soft);
+}
+#library :deep(button:not([hidden]):has(svg):where(:not(.bookmark-body > button))) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#library :deep(button:has(svg):where(:not(.bookmark-body > button))) {
+  gap: 9px;
+  line-height: 1.3;
+}
+#library :deep(button:has(svg) > span) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  #library :deep(button:where(:not(.item-row))) {
+    transition:
+      background-color 120ms var(--motion-ease),
+      color 120ms var(--motion-ease);
+  }
+}
+@media (max-width: 780px) {
+  #library {
+    --library-footer: var(
+      --demo-footer,
+      max(var(--workspace-footer, 0px), env(safe-area-inset-bottom, 0px))
+    );
+  }
+}
+@media (forced-colors: active) {
+  #library :deep(:is([aria-current], .revealed, [aria-expanded='true'].more)) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+#library :deep(.crumbs) {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  color: var(--muted);
+}
+#library :deep(.crumbs button) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 3px 8px;
+  border-radius: 6px;
+  min-height: 32px;
+  font-size: 14px;
+}
+#library :deep(.crumbs svg) {
+  width: 13px;
+  height: 13px;
+  opacity: 0.7;
+}
 footer,
 footer nav {
   display: flex;
