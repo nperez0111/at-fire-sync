@@ -8,6 +8,7 @@ import { Chunks } from '../../../src/space/chunks.ts'
 import { buildSnapshot, decodeManifest, verifySnapshot } from '../../../src/space/manifest.ts'
 import { pack, readPage, validatePage } from '../../../src/space/pages.ts'
 import { type Snapshot } from '../../../src/space/snapshot.ts'
+import { published } from './fixtures.ts'
 
 function profile(count: number): Snapshot {
   const items = Object.fromEntries(
@@ -26,10 +27,7 @@ function profile(count: number): Snapshot {
 }
 
 test('large profiles: warm reads fetch only the marker and head; edits reuse immutable chunks', async () => {
-  const { load, cold, reads, batches, records, key, guard } = fixture()
-  const first = await load()
-  Object.assign(first.state, profile(26))
-  await first.commit()
+  const { first, load, cold, reads, batches, records, key, guard } = await published(profile(26))
   const initial = guard()
   assert.deepEqual(await cold(), first.state)
   reads.length = batches.length = 0
@@ -133,10 +131,7 @@ test('offline verification preserves serialized item order and accounts for ever
 })
 
 test('a failed publication leaves the previous snapshot readable', async () => {
-  const { load, call, cold } = fixture()
-  const first = await load()
-  Object.assign(first.state, profile(0))
-  await first.commit()
+  const { first, load, call, cold } = await published(profile(0))
   const failed = await load(undefined, async (op, args) => {
     if (op === 'applyWrites') throw new Failure(503)
     return call(op, args)
@@ -147,10 +142,7 @@ test('a failed publication leaves the previous snapshot readable', async () => {
 })
 
 test('interrupted staging cleans only its own keys and competing publishes stay fenced', async () => {
-  const { load, call, records, cold, guard } = fixture()
-  const first = await load()
-  Object.assign(first.state, profile(0))
-  await first.commit()
+  const { load, call, records, cold, guard } = await published(profile(0))
   const before = new Map(records)
   const previous = guard()
   let batches = 0
@@ -174,10 +166,7 @@ test('interrupted staging cleans only its own keys and competing publishes stay 
 })
 
 test('cold readers reject bad content, missing chunks and tampered manifests', async () => {
-  const { load, cold, records, key } = fixture()
-  const store = await load()
-  Object.assign(store.state, profile(0))
-  await store.commit()
+  const { load, cold, records, key } = await published(profile(0))
   const chunk = [...records.keys()].find((k) => k.startsWith('chunk-'))!
   const original = records.get(chunk)
   records.set(chunk, { content: 'e30=' + original.content })
@@ -193,10 +182,7 @@ test(
   'profiles beyond 32 MiB publish in bounded batches and remain readable',
   { timeout: 30000 },
   async () => {
-    const { load, cold, batches, guard } = fixture()
-    const first = await load()
-    Object.assign(first.state, profile(0))
-    await first.commit()
+    const { load, cold, batches, guard } = await published(profile(0))
     batches.length = 0
     const next = await load()
     Object.assign(next.state, profile(170))

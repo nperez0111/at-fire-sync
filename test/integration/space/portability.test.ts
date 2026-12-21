@@ -1,47 +1,23 @@
 import { keys } from '../../../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
+import { testStore } from '../../support/store.ts'
 import { Failure } from '../../../src/core/validation.ts'
 import { hash } from '../../../src/core/crypto.ts'
 import { Store } from '../../../src/core/store.ts'
 import { verifyGeneration } from '../../../src/space/generation.ts'
 import type { Call } from '../../../src/space/remote.ts'
 import { open } from '../../../src/space/publish.ts'
-import { browserCookie, pageHeaders, result, testApp } from '../../support/app.ts'
+import { browserCookie, browserPost, pageHeaders, testApp } from '../../support/app.ts'
+import { provider } from './fixtures.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const other = '1700000000001-abcdefghijklmnopqrstuv'
 const proof = hash('browser proof')
 
-function provider(exists = false) {
-  const records = new Map<string, { value: any }>()
-  const call: Call = async (op, args: any) => {
-    if (op === 'createSpace') {
-      assert.equal(exists, false)
-      exists = true
-      return {}
-    }
-    if (op === 'getSpace')
-      return exists
-        ? { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-        : null
-    assert.equal(args.repo, did)
-    if (op === 'getRecord') return records.get(args.rkey) ?? null
-    if (op === 'listRecords')
-      return { records: [...records.keys()].slice(0, args.limit).map((rkey) => ({ rkey })) }
-    assert.equal(op, 'applyWrites')
-    for (const w of args.writes)
-      if (w.$type.endsWith('#create') && records.has(w.rkey)) throw new Failure(503)
-    for (const w of args.writes)
-      if (w.value) records.set(w.rkey, { value: w.value })
-      else records.delete(w.rkey)
-  }
-  return { records, call }
-}
-
 async function instance(call: Call, origin = 'https://new.example') {
-  const db = new Store(':memory:')
+  const db = testStore()
   const cookie = await browserCookie(db, did)
   const app = testApp(db, origin, {
     getRemote: async (_, account) => {
@@ -49,14 +25,7 @@ async function instance(call: Call, origin = 'https://new.example') {
       return call
     },
   })
-  const post = async (path: string, data: object) =>
-    result(
-      await app.request(path, {
-        method: 'POST',
-        headers: pageHeaders(origin, did, cookie),
-        body: JSON.stringify(data),
-      }),
-    )
+  const post = browserPost(app, origin, did, cookie)
   async function login(key = kid, binding = proof) {
     const { transaction } = await post('/begin', {})
     return post('/finish', {
@@ -71,7 +40,7 @@ async function instance(call: Call, origin = 'https://new.example') {
 }
 
 test('only submitted key mismatches get recovery guidance on sign-in and pairing', async () => {
-  const { call, records } = provider()
+  const { call, records } = provider(did)
   await verifyGeneration(call, did, kid, proof, 'initialize')
   const db = new Store(':memory:')
   const origin = 'https://other.example'
@@ -119,7 +88,7 @@ test('only submitted key mismatches get recovery guidance on sign-in and pairing
 })
 
 test('logout during generation verification leaves no local link or credentials', async () => {
-  const { call } = provider()
+  const { call } = provider(did)
   const local = await instance(async (op, args) => {
     const response = await call(op, args)
     if (op === 'applyWrites') {
@@ -141,7 +110,7 @@ test('logout during generation verification leaves no local link or credentials'
 })
 
 test('a fresh instance recovers the same generation but issues independent credentials', async () => {
-  const { call, records } = provider()
+  const { call, records } = provider(did)
   const first = await instance(call, 'https://first.example')
   const second = await instance(call)
   await first.login()
@@ -163,7 +132,7 @@ test('a fresh instance recovers the same generation but issues independent crede
 })
 
 test('a missing committed head never appears empty, even with a valid marker', async () => {
-  const { call, records } = provider()
+  const { call, records } = provider(did)
   const local = await instance(call)
   await local.login()
   await (await open(call, did, kid, (await local.link()).generation)).commit()
@@ -172,12 +141,14 @@ test('a missing committed head never appears empty, even with a valid marker', a
   await assert.rejects((await instance(call)).login(), { status: 503 })
 })
 
-test('neither a matching snapshot nor a local link can replace a missing marker', async () => {
-  for (const snapshot of [true, false]) {
-    const { call, records } = provider()
+test.each(['matching snapshot', 'local link with a legacy record'])(
+  'a %s cannot replace a missing marker',
+  async (source) => {
+    const { call, records } = provider(did)
     const local = await instance(call)
     await local.login()
-    if (snapshot) await (await open(call, did, kid, (await local.link()).generation)).commit()
+    if (source === 'matching snapshot')
+      await (await open(call, did, kid, (await local.link()).generation)).commit()
     else records.set('a'.repeat(64) + '-0', { value: { content: 'YQ==' } })
     records.delete('generation')
     const before = new Map(records)
@@ -187,11 +158,11 @@ test('neither a matching snapshot nor a local link can replace a missing marker'
     await assert.rejects(local.login(), { status: 409 })
     assert.equal(await fresh.link(), undefined)
     assert.deepEqual(records, before)
-  }
-})
+  },
+)
 
 test('first login reconciles a lost marker response in an empty Space', async () => {
-  const { call } = provider(true)
+  const { call } = provider(did, new Map())
   const local = await instance(async (op, data, missing) => {
     const response = await call(op, data, missing)
     if (op === 'applyWrites') throw new Failure(503)
@@ -206,7 +177,7 @@ test('first login reconciles a lost marker response in an empty Space', async ()
 })
 
 test('an unconfirmed generation write leaves no local link and can be retried', async () => {
-  const { call } = provider()
+  const { call } = provider(did)
   let outage = true
   const fresh = await instance(async (op, data, missing) => {
     if (outage && op === 'applyWrites') throw new Failure(503)
@@ -220,7 +191,7 @@ test('an unconfirmed generation write leaves no local link and can be retried', 
 })
 
 test('concurrent initializations cannot claim two generations', async () => {
-  const { call } = provider(true)
+  const { call } = provider(did, new Map())
   const outcomes = await Promise.allSettled(
     [kid, other].map((key) => verifyGeneration(call, did, key, proof, 'initialize')),
   )

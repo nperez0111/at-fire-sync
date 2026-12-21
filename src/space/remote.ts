@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { boundedBytes } from '../../packages/client/bounded.ts'
 import { check, Failure, json, jsonObject, parse } from '../core/validation.ts'
 import type { NodeOAuthClient } from '@atproto/oauth-client-node'
 
@@ -68,29 +69,9 @@ export async function remote(
           response.status,
         )
       }
-      const reader = response.body?.getReader()
-      check(reader, 503)
-      const cancel = () => {
-        void reader.cancel().catch(() => {})
-      }
-      if (signal.aborted) {
-        cancel()
-        check(false, 503)
-      }
-      signal.addEventListener('abort', cancel, { once: true })
-      const chunks: Uint8Array[] = []
-      let bytes = 0
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        bytes += value.length
-        if (bytes > 1000000) {
-          cancel()
-          check(false, 503)
-        }
-        chunks.push(value)
-      }
-      const result = parse(v.pipe(json, jsonObject), Buffer.concat(chunks).toString(), 503)
+      const bytes = await boundedBytes(response.body, 1_000_000, signal)
+      check(bytes, 503)
+      const result = parse(v.pipe(json, jsonObject), Buffer.from(bytes).toString(), 503)
       if (!response.ok) {
         if (missing && result.error === missing) return null
         if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate', response.status)

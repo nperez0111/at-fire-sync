@@ -6,6 +6,7 @@ import { initialWrites } from '../../../src/space/publish.ts'
 import type { Call } from '../../../src/space/remote.ts'
 import type { Snapshot } from '../../../src/space/snapshot.ts'
 import { publication as fixture, type Write } from '../../support/space.ts'
+import { published } from './fixtures.ts'
 
 function profile(count = 2): Snapshot {
   const items = Object.fromEntries(
@@ -61,14 +62,14 @@ test('one random guard fences stale writers even if version and digest are reuse
 
 test.each(['prefix', 'manifest'])('a changed %s cannot confirm a lost write', async (field) => {
   const { key, load, call, cold } = fixture()
-  let published = false
+  let didPublish = false
   const writer = await load(undefined, async (op, args) => {
     const result = await call(op, args)
     if (op === 'applyWrites' && (args.writes as Write[]).some((w) => w.rkey === key)) {
-      published = true
+      didPublish = true
       throw new Failure(503)
     }
-    if (published && args.rkey === key)
+    if (didPublish && args.rkey === key)
       return { value: { ...result.value, [field]: field === 'prefix' ? random() : '' } }
     return result
   })
@@ -118,13 +119,10 @@ test('a superseding selective write can inherit staged chunks after a lost respo
 })
 
 async function savedTabs() {
-  const client = fixture()
-  const { load } = client
-  const first = await load()
-  Object.assign(first.state, profile())
-  first.state.collections[':tabs'].items[':0'].expires = 10
-  await first.commit()
-  return { ...client, items: first.state.collections[':tabs'].items }
+  const state = profile()
+  const { items } = state.collections[':tabs']
+  items[':0'].expires = 10
+  return { ...(await published(state)), items }
 }
 
 test('a stream shows only records live at its selected time', async () => {
@@ -144,17 +142,15 @@ test('a point edit cannot delete an unselected record', async () => {
 })
 
 test('modified-only and point requests skip unrelated spilled expiry indexes', async () => {
-  const { load, uncached } = fixture()
-  const initial = await load()
-  Object.assign(initial.state, profile())
+  const state = profile()
   const items = Object.fromEntries(
     Array.from({ length: 500 }, (_, i) => [
       ':' + i,
       { id: String(i), modified: 1, payload: 'x', expires: i },
     ]),
   )
-  initial.state.collections[':history'] = { modified: 1, items }
-  await initial.commit()
+  state.collections[':history'] = { modified: 1, items }
+  const { uncached } = await published(state)
   const cold = uncached()
   const modified = await cold.load({ info: 'collections', time: 250 })
   assert.equal(modified.summary.collections.history.modified, 1)
@@ -189,26 +185,23 @@ test('wipe streams more than 2,000 detached chunks in bounded batches', async ()
 })
 
 test('wipe publishes before any subtree traversal and retirement failure is harmless', async () => {
-  const { key, load, call, cold, reads } = fixture()
-  const first = await load()
-  Object.assign(first.state, profile(8))
-  await first.commit()
+  const { key, load, call, cold, reads } = await published(profile(8))
   reads.length = 0
-  let published = false
+  let didPublish = false
   let cleanup = false
   const wipe = await load({ clear: true }, async (op, args) => {
-    if (published) {
+    if (didPublish) {
       cleanup = true
       throw new Failure(503)
     }
     const result = await call(op, args)
-    if (op === 'applyWrites') published = true
+    if (op === 'applyWrites') didPublish = true
     return result
   })
   assert.equal(wipe.summaryScope, 'none')
   await wipe.commit(9)
   assert.deepEqual(reads, ['generation', key])
-  assert.ok(published && cleanup)
+  assert.ok(didPublish && cleanup)
   assert.equal(wipe.summaryScope, 'full')
   assert.deepEqual(await cold(), { modified: 9, collections: {} })
 })

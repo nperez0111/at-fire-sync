@@ -3,6 +3,7 @@ import { test } from 'vitest'
 import { hash, random } from '../../../src/core/crypto.ts'
 import type { Collection, Item } from '../../../src/space/snapshot.ts'
 import { space } from '../../support/space.ts'
+import { historyCollection } from './fixtures.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 
@@ -14,13 +15,7 @@ function changes(items: Collection['items'], removed: string[] = []) {
 
 async function fixture() {
   const client = space(did, random())
-  const items: Collection['items'] = {}
-  for (let i = 0; i < 51; i++) {
-    const id = String(i)
-    items[':' + id] = { id, modified: i + 1, payload: hash(id).repeat(100) }
-  }
-  const history = { modified: 51, items }
-  const state = { modified: 52, collections: { ':history': history } }
+  const state = { modified: 52, collections: { ':history': historyCollection(51) } }
   await client.seed(state)
   return { ...client, state }
 }
