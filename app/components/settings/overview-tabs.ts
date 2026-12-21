@@ -50,7 +50,9 @@ export function matchingTabs(groups: Group[], query: string) {
   })
 }
 
-export function tabCount(page: Pick<ReturnType<typeof tabPreview>, 'groups' | 'next'> & { number: number }) {
+export function tabCount(
+  page: Pick<ReturnType<typeof tabPreview>, 'groups' | 'next'> & { number: number },
+) {
   const total = page.groups.reduce((sum, group) => sum + group.tabs.length, 0)
   const devices = page.groups.length > 1 ? ` · ${page.groups.length} devices` : ''
   const scope = page.number > 1 || page.next ? ' on this page' : ''

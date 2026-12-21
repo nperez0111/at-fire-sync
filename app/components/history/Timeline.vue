@@ -130,7 +130,7 @@ const groups = computed(() => {
         <CollectionSearch
           ref="search"
           v-model="query"
-          placeholder="Search titles or URLs"
+          placeholder="Search"
           aria-label="Search history by title, site or URL"
           aria-describedby="history-title-privacy"
           @keydown.down="move($event, 1)"
@@ -151,7 +151,7 @@ const groups = computed(() => {
         </button>
         <div id="history-options" class="options" :class="{ expanded }" @keydown.esc="closeFilters">
           <label class="control date" :class="{ active: day }">
-            Date
+            <span>Date</span>
             <input v-model="day" type="date" aria-label="Filter by date" autocomplete="off" />
           </label>
           <label class="control unique" :class="{ active: unique }">
@@ -575,7 +575,7 @@ li .chip svg {
   .options {
     flex-basis: 100%;
     margin-top: -1px;
-    padding: 0.5rem;
+    padding: 0.75rem 0.5rem 0.5rem;
     background: var(--soft);
     border: 1px solid var(--accent);
     border-radius: 0.75rem 0 0.75rem 0.75rem;
@@ -588,7 +588,7 @@ li .chip svg {
   }
   .tools .date input,
   .tools .unique {
-    min-height: 44px;
+    min-height: 48px;
   }
   .options:not(.expanded) {
     display: none;
@@ -672,6 +672,15 @@ li .chip svg {
   }
 }
 @media (max-width: 420px) {
+  .options {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 0.25rem;
+    gap: 0.25rem;
+  }
+  .date span {
+    display: none;
+  }
   .filters .toggle {
     padding-inline: 0.35rem;
     gap: 0.2rem;

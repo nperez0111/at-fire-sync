@@ -1,5 +1,12 @@
 import { expect, test } from 'vitest'
-import { batch, matchingTabs, tabCount, tabPages, tabPreview, visibleDevices } from './overview-tabs.ts'
+import {
+  batch,
+  matchingTabs,
+  tabCount,
+  tabPages,
+  tabPreview,
+  visibleDevices,
+} from './overview-tabs.ts'
 
 test('searches past both preview limits by title and domain only', () => {
   const groups = Array.from({ length: 8 }, (_, index) => ({

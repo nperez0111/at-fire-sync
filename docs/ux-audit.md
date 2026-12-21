@@ -6,20 +6,20 @@ The checks below distinguish what was visible on the MacBook preview from what w
 
 ## MacBook preview
 
-| Journey | Result |
-| --- | --- |
-| Home → Add a device → Back, 375 px | Back restored the device chooser. “Add a device” opened only the mobile QR guide. A second computer is a plausible choice too. Label this “Pair a phone or tablet” and give the other setup choices equal visibility. The destination repeats “Add a device” above the selected guide. |
-| Home → FAQ → Tab → Space | The first answer expands. The orange focus outline touches the first line of the answer. Leave a small gap. |
-| Sign-in for History, 320 px | Correct History title and instructions, but the page asks for a handle even while the header says Dashboard. Offer “Continue with this account” where reauthentication is optional. |
-| Account → Data, Security and Reset anchors, 320 px | Data and Reset land on their headings. Security lands at Identity for an unlinked account. Data shows internal collection names alongside readable names, then leads with JSON editing instructions. Move the advanced explanation into the inspector. |
-| Account → Delete account → Cancel | Erasing synced data is unchecked. Cancel returns to the right section, as does Cancel from Reset. Keep deletion in Account, away from the Overview storage totals. Name the two choices explicitly: erase synced data or close the account. |
-| Passkeys & recovery, unlinked, 320 px | The buttons fit and have space between them, but the advice to look in Downloads or a password manager comes after two paragraphs about servers. Lead with where to find the key. |
-| Phone pairing without a QR code | The page invites a tap on Continue despite there being no pairing code. Explain how to scan a fresh code first. |
-| Sample Bookmarks → folder badge → Back → Zen, 375 px | Correct bookmark highlighted and Back restored the list. Folder breadcrumbs break across lines next to New. Zen opens, but the browser title and first heading still say Bookmarks. |
-| Zen sample → filter → change space → return | Switching cleared the filter. Save to Firefox bookmarks opened a destination picker. Escape closed it and visibly returned focus to the bookmark button. |
-| Bookmark actions, 568 × 280 → 900 × 475 → 320 × 480 | Edit, Move and Delete initially sit below the fold with little indication of more actions. End reveals them. Resizing to desktop dismisses the sheet and restores focus to the original actions button. |
-| Privacy → deletion anchor → invalid collection → Back | The invalid name produced an empty document. Back restored the Privacy heading, with the top of its focus outline cut off at 320 px. |
-| iOS setup → lost-key help → sign in → View setup instructions | Returns to Desktop step 1 on the MacBook, losing the explicitly selected iPhone/iPad guide. Preserve the selected platform. |
+| Journey                                                       | Result                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home → Add a device → Back, 375 px                            | Back restored the device chooser. “Add a device” opened only the mobile QR guide. A second computer is a plausible choice too. Label this “Pair a phone or tablet” and give the other setup choices equal visibility. The destination repeats “Add a device” above the selected guide. |
+| Home → FAQ → Tab → Space                                      | The first answer expands. The orange focus outline touches the first line of the answer. Leave a small gap.                                                                                                                                                                            |
+| Sign-in for History, 320 px                                   | Correct History title and instructions, but the page asks for a handle even while the header says Dashboard. Offer “Continue with this account” where reauthentication is optional.                                                                                                    |
+| Account → Data, Security and Reset anchors, 320 px            | Data and Reset land on their headings. Security lands at Identity for an unlinked account. Data shows internal collection names alongside readable names, then leads with JSON editing instructions. Move the advanced explanation into the inspector.                                 |
+| Account → Delete account → Cancel                             | Erasing synced data is unchecked. Cancel returns to the right section, as does Cancel from Reset. Keep deletion in Account, away from the Overview storage totals. Name the two choices explicitly: erase synced data or close the account.                                            |
+| Passkeys & recovery, unlinked, 320 px                         | The buttons fit and have space between them, but the advice to look in Downloads or a password manager comes after two paragraphs about servers. Lead with where to find the key.                                                                                                      |
+| Phone pairing without a QR code                               | The page invites a tap on Continue despite there being no pairing code. Explain how to scan a fresh code first.                                                                                                                                                                        |
+| Sample Bookmarks → folder badge → Back → Zen, 375 px          | Correct bookmark highlighted and Back restored the list. Folder breadcrumbs break across lines next to New. Zen opens, but the browser title and first heading still say Bookmarks.                                                                                                    |
+| Zen sample → filter → change space → return                   | Switching cleared the filter. Save to Firefox bookmarks opened a destination picker. Escape closed it and visibly returned focus to the bookmark button.                                                                                                                               |
+| Bookmark actions, 568 × 280 → 900 × 475 → 320 × 480           | Edit, Move and Delete initially sit below the fold with little indication of more actions. End reveals them. Resizing to desktop dismisses the sheet and restores focus to the original actions button.                                                                                |
+| Privacy → deletion anchor → invalid collection → Back         | The invalid name produced an empty document. Back restored the Privacy heading, with the top of its focus outline cut off at 320 px.                                                                                                                                                   |
+| iOS setup → lost-key help → sign in → View setup instructions | Returns to Desktop step 1 on the MacBook, losing the explicitly selected iPhone/iPad guide. Preserve the selected platform.                                                                                                                                                            |
 
 ## Anonymous Chromium
 
@@ -52,12 +52,12 @@ These are browser checks with synthetic API, passkey and Firefox responses. Call
 
 The Chromium pass used disposable data in both themes at 320, 360, 768, 1024 and 1280 px plus 667 × 375 landscape. After the preview interruption, checks continued on an isolated copy. No horizontal page overflow was observed.
 
-| Page | Exercised | Result |
-| --- | --- | --- |
-| Bookmarks | Folders, All/Recent, search, breadcrumbs, menus, editor cancellation and history navigation | Passed with fixtures; see narrow sample view above. |
-| Zen Spaces | Switching, nested folders, filters, Back/Forward, save dialog and cancelling tab closure | Fixture interactions worked. The sample title and filter behavior still need clarification. |
-| History | Search, dates, duplicate suppression, site filter, pagination, retry and keyboard navigation | Passed. Back/Forward covered page navigation and relocking. |
-| Passwords | Sorting, search, arrow navigation, reveal/hide, editing, cancellation, pagination, relocking and rejected save | Three defects below. |
+| Page       | Exercised                                                                                                      | Result                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Bookmarks  | Folders, All/Recent, search, breadcrumbs, menus, editor cancellation and history navigation                    | Passed with fixtures; see narrow sample view above.                                         |
+| Zen Spaces | Switching, nested folders, filters, Back/Forward, save dialog and cancelling tab closure                       | Fixture interactions worked. The sample title and filter behavior still need clarification. |
+| History    | Search, dates, duplicate suppression, site filter, pagination, retry and keyboard navigation                   | Passed. Back/Forward covered page navigation and relocking.                                 |
+| Passwords  | Sorting, search, arrow navigation, reveal/hide, editing, cancellation, pagination, relocking and rejected save | Three defects below.                                                                        |
 
 1. **High:** At 667 × 375, edit a username, scroll to Save changes and simulate an unconfirmed save. Save disables, focus leaves the form and the only error and reload link are above the viewport. In both themes the screen appears to give no response. Bring the error and recovery action into view, announce it and preserve the entered values.
 2. **Medium:** Save changes looks like Cancel, and Edit has lost its border since the list styling update. Restore the primary and secondary button treatments.

@@ -53,7 +53,10 @@ async function sprites() {
   await add('gold', 66, 48, badges[1].split('</g>')[0].replace('rotate(-42)', 'rotate(0)'))
   if (launch) {
     art.Kipclip = { w: 180, h: 180, img: await loadImage('public/share/kipclip.png') }
-    const semble = read('share/semble').replace('width="32" height="43"', 'width="256" height="344"')
+    const semble = read('share/semble').replace(
+      'width="32" height="43"',
+      'width="256" height="344"',
+    )
     art.Semble = { w: 32, h: 43, img: await loadImage(Buffer.from(semble)) }
   }
 }
@@ -361,9 +364,27 @@ function frame(t) {
     (i === 6 ? 997 : 1138) + 21 * sin(t * 2.35),
     p * (1 - 0.45 * out),
     0.48 * (1 - p) - out * 0.37,
-    () => launch
-      ? launch.draw(i, t, u, { c, group, sprite, type, box, circle, path, orbit, spark, smooth, ease, pop, white, orange, ink, ice })
-      : illustration(i, t, u),
+    () =>
+      launch
+        ? launch.draw(i, t, u, {
+            c,
+            group,
+            sprite,
+            type,
+            box,
+            circle,
+            path,
+            orbit,
+            spark,
+            smooth,
+            ease,
+            pop,
+            white,
+            orange,
+            ink,
+            ice,
+          })
+        : illustration(i, t, u),
   )
   c.globalAlpha = 1
   if (!launch && i === 4) {

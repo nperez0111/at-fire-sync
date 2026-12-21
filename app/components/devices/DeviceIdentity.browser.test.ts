@@ -73,14 +73,14 @@ test.each([1024, 375])(
     expect(second.getBoundingClientRect().top - row.getBoundingClientRect().bottom).toBe(4)
     expect(getComputedStyle(second.parentElement!).borderTopWidth).toBe('0px')
     expect(getComputedStyle(second.parentElement!).borderImageSource).toContain('linear-gradient')
-    const color = getComputedStyle(text).color
+    expect(getComputedStyle(text).color).toBe('rgb(246, 247, 255)')
     const background = getComputedStyle(row).backgroundColor
     for (const part of [text, row.querySelector('.mark')!, row.querySelector(':scope > svg')!]) {
       await userEvent.hover(part)
       await poll(() => expect(getComputedStyle(row).backgroundColor).not.toBe(background))
       expect(getComputedStyle(row).textDecorationLine).toBe('none')
       expect(getComputedStyle(text).textDecorationLine).toBe('none')
-      expect(getComputedStyle(text).color).toBe(color)
+      await poll(() => expect(getComputedStyle(text).color).toBe('rgb(173, 191, 255)'))
     }
     expect(row.offsetWidth).toBe(row.parentElement!.clientWidth)
     root.querySelector<HTMLAnchorElement>('h2 a')!.focus()

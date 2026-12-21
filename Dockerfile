@@ -8,7 +8,8 @@ RUN pnpm build
 
 FROM node:26-alpine
 WORKDIR /app
-RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && mkdir /data && chown node:node /data
 COPY --from=build /app/.output ./.output
 USER node

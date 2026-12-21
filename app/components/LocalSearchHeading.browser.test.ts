@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { h, nextTick } from 'vue'
 import { mountBrowser, viewport } from '../../test/support/mount-browser'
 import '../assets/css/base.css'
@@ -51,6 +51,11 @@ test('local search hints fit at 320px and retain their accessible scope', async 
     hint.remove()
   }
   expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth)
+  const filters = page.getByRole('button', { name: 'Filters' })
+  await expect.element(filters).toHaveAttribute('aria-expanded', 'false')
+  await filters.click()
+  await expect.element(filters).toHaveAttribute('aria-expanded', 'true')
+  expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth)
   const date = root.querySelector('.timeline .date')!.getBoundingClientRect()
   const repeats = root.querySelector('.timeline .unique')!.getBoundingClientRect()
   expect(date.top).toBe(repeats.top)
@@ -59,6 +64,13 @@ test('local search hints fit at 320px and retain their accessible scope', async 
   const visit = root.querySelector('.timeline li')!
   const link = visit.querySelector('a')!
   expect(link.clientWidth).toBeGreaterThan(visit.clientWidth * 0.8)
+  for (const text of link.querySelectorAll('bdi, .path')) {
+    expect(getComputedStyle(text).whiteSpace).toBe('nowrap')
+    expect(text.scrollWidth).toBeGreaterThan(text.clientWidth)
+  }
+  inputs[0].focus()
+  await userEvent.keyboard('{ArrowDown}')
+  await expect.element(link).toHaveFocus()
   for (const text of link.querySelectorAll('bdi, small')) {
     expect(text.clientHeight).toBeGreaterThan(parseFloat(getComputedStyle(text).lineHeight))
   }

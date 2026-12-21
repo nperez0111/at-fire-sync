@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
+import { poll } from '../../../test/support/poll'
 import { createApp, h } from 'vue'
 import { workspaceIdentity, type SettingsData } from '../../../shared/settings'
 import { forgetBrowser } from '../../../src/client/browser-access'
@@ -509,10 +510,12 @@ test('shortcut fills and labels switch themes together, including on hover', asy
         const dark = mode === 'dark'
         const panel = dark ? 'rgb(24, 35, 69)' : 'rgb(248, 249, 255)'
         const soft = dark ? 'rgb(38, 54, 95)' : 'rgb(237, 241, 255)'
-        expect(getComputedStyle(card).backgroundColor).toBe(hovered ? soft : panel)
-        expect(getComputedStyle(card.querySelector('span')!).color).toBe(
-          dark ? 'rgb(246, 247, 255)' : 'rgb(39, 39, 65)',
-        )
+        await poll(() => {
+          expect(getComputedStyle(card).backgroundColor).toBe(hovered ? soft : panel)
+          const ink = dark ? 'rgb(246, 247, 255)' : 'rgb(39, 39, 65)'
+          const accent = dark ? 'rgb(173, 191, 255)' : 'rgb(52, 89, 201)'
+          expect(getComputedStyle(card.querySelector('span')!).color).toBe(hovered ? accent : ink)
+        })
       }
     }
   }

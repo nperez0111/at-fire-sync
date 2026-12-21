@@ -2,19 +2,59 @@
 const apricot = '#ff985c'
 exports.cuts = [0, 3.5, 8, 12, 16, 22, 27, 31]
 exports.titles = [
-  [['Your browser,', 458, 136], ['unlocked.', 620, 160, apricot]],
-  [['Your AT Protocol', 410, 112], ['account', 536, 121], ['+ recovery key', 669, 124, apricot]],
-  [['Left a tab open', 457, 120], ['on your laptop?', 595, 120, apricot]],
-  [['Jump between', 457, 121], ['Zen Spaces.', 603, 148, apricot]],
-  [['Share a bookmark', 457, 112], ['to the Atmosphere.', 595, 109, apricot]],
-  [['Only your browser', 450, 110], ['decrypts your data.', 589, 109, apricot]],
-  [['AT Fire Sync', 407, 158], ['Try it on the web', 559, 109, apricot]],
+  [
+    ['Your browser,', 458, 136],
+    ['unlocked.', 620, 160, apricot],
+  ],
+  [
+    ['Your AT Protocol', 410, 112],
+    ['account', 536, 121],
+    ['+ recovery key', 669, 124, apricot],
+  ],
+  [
+    ['Left a tab open', 457, 120],
+    ['on your laptop?', 595, 120, apricot],
+  ],
+  [
+    ['Jump between', 457, 121],
+    ['Zen Spaces.', 603, 148, apricot],
+  ],
+  [
+    ['Share a bookmark', 457, 112],
+    ['to the Atmosphere.', 595, 109, apricot],
+  ],
+  [
+    ['Only your browser', 450, 110],
+    ['decrypts your data.', 589, 109, apricot],
+  ],
+  [
+    ['AT Fire Sync', 407, 158],
+    ['Try it on the web', 559, 109, apricot],
+  ],
 ]
 
 exports.draw = (i, t, u, tools) => {
-  const { c, group, sprite, type, box, circle, path, orbit, spark, smooth, ease, pop, white, orange, ink, ice } = tools
+  const {
+    group,
+    sprite,
+    type,
+    box,
+    circle,
+    path,
+    orbit,
+    spark,
+    smooth,
+    ease,
+    pop,
+    white,
+    orange,
+    ink,
+    ice,
+  } = tools
   const { sin, cos, PI } = Math
-  const mint = '#98efd1', lilac = '#c9b5ff', navy = '#121c3e'
+  const mint = '#98efd1',
+    lilac = '#c9b5ff',
+    navy = '#121c3e'
   const slide = (start, duration = 0.5) => smooth((u - start) / duration)
   function panel(x, y, w, h, color = white, radius = 44) {
     box(x, y + 14, w, h, radius, '#090e29aa')
@@ -24,8 +64,13 @@ exports.draw = (i, t, u, tools) => {
     const p = slide(start, 0.85)
     if (!p || p === 1) return
     for (let n = 0; n < 12; n++) {
-      const a = n * PI / 6 + p * 0.2
-      spark((r + p * 150) * cos(a), (r + p * 150) * sin(a), 43 * sin(PI * p), n % 2 ? orange : white)
+      const a = (n * PI) / 6 + p * 0.2
+      spark(
+        (r + p * 150) * cos(a),
+        (r + p * 150) * sin(a),
+        43 * sin(PI * p),
+        n % 2 ? orange : white,
+      )
     }
   }
   function row(label, color, y, n, active = false) {
@@ -49,7 +94,13 @@ exports.draw = (i, t, u, tools) => {
     sprite('pilot', -43, -30, 690, 0.15 + 0.1 * sin(2 * t))
     for (const [j, name] of ['tab', 'bookmark', 'key'].entries()) {
       const a = 0.88 + j * 0.72 + 0.24 * sin(t * 1.7)
-      sprite(name, 468 * cos(a), 345 * sin(a) - 48, (j ? 158 : 198) * pop((u - 0.15 * j) / 0.62), 0.2 * sin(t * 2 + j))
+      sprite(
+        name,
+        468 * cos(a),
+        345 * sin(a) - 48,
+        (j ? 158 : 198) * pop((u - 0.15 * j) / 0.62),
+        0.2 * sin(t * 2 + j),
+      )
     }
     burst(0.42, 300)
   } else if (i === 1) {
@@ -62,7 +113,8 @@ exports.draw = (i, t, u, tools) => {
     group(0, 151 - join * 151, pop((u - 0.85) / 0.6) * (1 - join), -0.055, () => {
       panel(-341, -89, 682, 178, orange)
       sprite('gold', -235, 0, 128, -0.65)
-      for (let n = 0; n < 8; n++) circle(-119 + n * 54, 0, 15 * ease((u - 1.28 - n * 0.09) / 0.23), ink)
+      for (let n = 0; n < 8; n++)
+        circle(-119 + n * 54, 0, 15 * ease((u - 1.28 - n * 0.09) / 0.23), ink)
     })
     group(0, 0, join, 0, () => {
       panel(-395, -113, 790, 226, mint)
@@ -74,8 +126,20 @@ exports.draw = (i, t, u, tools) => {
     const pick = slide(1.95)
     sprite('tab', 0, -280, 186, -0.14)
     for (const [j, name] of ['Trail map', 'Train tickets', 'Weekend guide'].entries()) {
-      group((1 - ease((u - 0.15 * j) / 0.7)) * 840, 0, j === 1 ? 1 + pick * 0.15 : 1 - pick * 0.08, 0, () =>
-        row(name, [mint, orange, lilac][j], 65 + (j - 1) * (166 + 28 * pick), j, j === 1 && pick > 0.1))
+      group(
+        (1 - ease((u - 0.15 * j) / 0.7)) * 840,
+        0,
+        j === 1 ? 1 + pick * 0.15 : 1 - pick * 0.08,
+        0,
+        () =>
+          row(
+            name,
+            [mint, orange, lilac][j],
+            65 + (j - 1) * (166 + 28 * pick),
+            j,
+            j === 1 && pick > 0.1,
+          ),
+      )
     }
     cursor(315 - 102 * slide(1.3), 309 - 245 * slide(1.3), 1.97)
     type('Open it here.', 0, 417, 72 * ease((u - 2) / 0.4), white)
@@ -90,7 +154,8 @@ exports.draw = (i, t, u, tools) => {
         row(j ? 'Train tickets' : 'Type library', ice, 126, 1)
       })
     }
-    for (let j = 0; j < 2; j++) circle((j - 0.5) * 70, -309, 13 + 11 * (1 - Math.abs(j - swap)), j ? mint : lilac)
+    for (let j = 0; j < 2; j++)
+      circle((j - 0.5) * 70, -309, 13 + 11 * (1 - Math.abs(j - swap)), j ? mint : lilac)
     cursor(170 - 135 * slide(1), -179 - 120 * slide(1), 1.73)
   } else if (i === 4) {
     const open = slide(1.5, 0.6)
@@ -100,8 +165,7 @@ exports.draw = (i, t, u, tools) => {
       type('Trail map', -48, 25, 76, ink)
       box(146, -58, 229, 116, 58, orange)
       type('Share', 260, 20, 55, ink)
-      group(0, 0, 1 - open, 0, () =>
-        cursor(355 - 88 * slide(0.85), 154 - 121 * slide(0.85), 1.44))
+      group(0, 0, 1 - open, 0, () => cursor(355 - 88 * slide(0.85), 154 - 121 * slide(0.85), 1.44))
     })
     for (const [j, name] of ['Kipclip', 'Semble'].entries()) {
       const side = j ? 1 : -1
@@ -111,16 +175,16 @@ exports.draw = (i, t, u, tools) => {
         type(name, 0, 111, 66, ink)
       })
     }
-    group(0, 382, ease((u - 2.45) / 0.5), 0, () =>
-      type('Only if you choose.', 0, 0, 77, white))
+    group(0, 382, ease((u - 2.45) / 0.5), 0, () => type('Only if you choose.', 0, 0, 77, white))
   } else {
     panel(-361, -307, 722, 508, navy)
     for (let j = 0; j < 3; j++) circle(-290 + j * 44, -246, 12, [orange, lilac, mint][j])
     path('M-350 -190H350', null, '#394d86', 7)
     const unlock = slide(1.1)
     group(0, 0, 1 - unlock, 0, () => {
-      for (let j = 0; j < 3; j++) for (let n = 0; n < 9; n++)
-        circle((n - 4) * 57, (j - 1) * 69, 13, sin(n * 8 + j + t * 7) > 0 ? ice : orange)
+      for (let j = 0; j < 3; j++)
+        for (let n = 0; n < 9; n++)
+          circle((n - 4) * 57, (j - 1) * 69, 13, sin(n * 8 + j + t * 7) > 0 ? ice : orange)
     })
     sprite('fox', 0, 0, 269 * unlock, 0.08 * sin(u * 3))
     sprite('gold', 0, 300 - 285 * unlock, 204 * (1 - unlock), -0.7 + unlock)

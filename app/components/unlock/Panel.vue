@@ -108,6 +108,7 @@ defineExpose({ lock: close, invalidate, switchView, previewing })
     <header v-else class="intro">
       <h1 id="gate-title">{{ title }}</h1>
       <p class="destination">{{ destination }}</p>
+      <img src="/illustrations/locked-web.svg" width="96" height="64" alt="" />
     </header>
     <p v-if="storageUnavailable && !opening" class="notice" role="status">
       This browser can’t save your key. You’ll need it again after reloading.
@@ -208,12 +209,10 @@ defineExpose({ lock: close, invalidate, switchView, previewing })
   align-items: center;
   overflow-wrap: anywhere;
 }
-.intro::after {
-  content: '';
+.intro img {
   grid-area: 1 / 2 / 3;
   width: clamp(66px, 18vw, 96px);
-  aspect-ratio: 3 / 2;
-  background: url('/illustrations/locked-web.svg') center / contain no-repeat;
+  height: auto;
 }
 .retry {
   display: flex;
@@ -273,7 +272,7 @@ h1 {
   margin: 0;
 }
 @media (max-width: 480px) {
-  .intro::after {
+  .intro img {
     grid-row: 1;
   }
   .destination {
@@ -292,7 +291,7 @@ h1 {
   .intro {
     grid-template-columns: minmax(0, 1fr);
   }
-  .intro::after {
+  .intro img {
     display: none;
   }
 }

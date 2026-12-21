@@ -15,7 +15,14 @@ defineProps<{ device: Pick<DeviceRecord, 'browser' | 'type'> }>()
     aria-hidden="true"
   >
     <!-- Zen Browser mark: https://zen-browser.app/favicon.svg -->
-    <svg v-if="device.browser === 'Zen'" width="36" height="36" viewBox="0 0 1024 1024" fill="none" stroke="currentColor">
+    <svg
+      v-if="device.browser === 'Zen'"
+      width="36"
+      height="36"
+      viewBox="0 0 1024 1024"
+      fill="none"
+      stroke="currentColor"
+    >
       <circle cx="512" cy="512" r="340" stroke-width="70" />
       <circle cx="512" cy="512" r="224.915" stroke-width="51" />
       <circle cx="512" cy="512" r="129.018" stroke-width="31" />
@@ -23,10 +30,7 @@ defineProps<{ device: Pick<DeviceRecord, 'browser' | 'type'> }>()
     <svg v-else width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor">
       <path v-if="device.type === 'Desktop'" d="M4 17V5h16v12M2 17h20l-2 2H4Z" />
       <path v-else-if="device.type === 'Tablet'" d="M4 2h16v20H4zM11 19h2" />
-      <path
-        v-else-if="device.type === 'Unknown'"
-        d="M2 5h14v11H2zM9 16v3M5 19h8M18 10h4v11h-4z"
-      />
+      <path v-else-if="device.type === 'Unknown'" d="M2 5h14v11H2zM9 16v3M5 19h8M18 10h4v11h-4z" />
       <path v-else d="M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 19h2" />
     </svg>
   </span>

@@ -4,34 +4,34 @@ Reviewed in the signed-in MacBook Paseo browser, in dark mode, at desktop and ph
 
 ## Finding your way
 
-| Page | Friction | Suggested change |
-| --- | --- | --- |
-| Home | Three equally bright setup buttons compete. “Manage Sync” and “Account & devices” make the same destination sound like two places. | Group the device choices and use a consistent name for the workspace. Keep the fox artwork. |
-| Privacy | On a phone I have to scroll through handle suggestions and identity details to find a topic. | Give readers shortcuts to the sections and keep the summary brief. |
-| Overview | Four large “Open…” buttons repeat the sidebar. “View details” gives little clue about where it leads. | Give storage and recent activity priority. Name the destination and keep shortcuts compact, especially where the menu is hidden. |
-| Devices | An empty server list followed by a populated Space list looks contradictory. “Close” beside the second list sounds like leaving the page. | Explain where a device can be managed. Label the control with the list it hides. |
-| Account | Long byte counts are hard to compare. The collection table separates identity from reset and deletion by many screens. | Use the same units as Overview, retain exact values, show relative sizes and offer section links. |
+| Page     | Friction                                                                                                                                  | Suggested change                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Home     | Three equally bright setup buttons compete. “Manage Sync” and “Account & devices” make the same destination sound like two places.        | Group the device choices and use a consistent name for the workspace. Keep the fox artwork.                                      |
+| Privacy  | On a phone I have to scroll through handle suggestions and identity details to find a topic.                                              | Give readers shortcuts to the sections and keep the summary brief.                                                               |
+| Overview | Four large “Open…” buttons repeat the sidebar. “View details” gives little clue about where it leads.                                     | Give storage and recent activity priority. Name the destination and keep shortcuts compact, especially where the menu is hidden. |
+| Devices  | An empty server list followed by a populated Space list looks contradictory. “Close” beside the second list sounds like leaving the page. | Explain where a device can be managed. Label the control with the list it hides.                                                 |
+| Account  | Long byte counts are hard to compare. The collection table separates identity from reset and deletion by many screens.                    | Use the same units as Overview, retain exact values, show relative sizes and offer section links.                                |
 
 ## Getting connected
 
-| Page | Friction | Suggested change |
-| --- | --- | --- |
-| Desktop setup | The profile decision is buried in a long paragraph. | Lead with the usual path and separate the instructions for keeping accounts apart. |
-| iPhone / iPad and Android setup | At 390 px, device names wrap unevenly. Step numbers lack task names. The address is far above the point where it is pasted. | Show the current task, keep platform choices legible, and make the address easy to reach again. Keep the warning about preserving local data visible. |
-| Sign in | The brand appears three times before the handle field. The title ends with “Sync” on its own line. | Bring the field up and distinguish website sign-in from connecting Firefox. |
-| Connect | “Welcome back” gives no task. A second fox logo and a large notice precede the unlock instructions. | Name the task up front. Keep the browser access warning close to the key controls. |
-| Pair | The setup prerequisite screen interleaves three long addresses with directions for two devices. | Separate computer and phone steps, with readable addresses and a clear starting link. |
-| Recovery and reset | Recovery redirected to setup in this session. Reset offers a useful recovery action, but the heading and introductory text take most of the phone screen. | Explain prerequisites where possible. Keep recovery first and irreversible reset visually separate. |
-| Delete account | The consequences for the server, Space and local copies take several paragraphs to compare. | Make what stays and what goes easy to scan. Keep erasing Space data an explicit, separate choice. |
+| Page                            | Friction                                                                                                                                                  | Suggested change                                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Desktop setup                   | The profile decision is buried in a long paragraph.                                                                                                       | Lead with the usual path and separate the instructions for keeping accounts apart.                                                                    |
+| iPhone / iPad and Android setup | At 390 px, device names wrap unevenly. Step numbers lack task names. The address is far above the point where it is pasted.                               | Show the current task, keep platform choices legible, and make the address easy to reach again. Keep the warning about preserving local data visible. |
+| Sign in                         | The brand appears three times before the handle field. The title ends with “Sync” on its own line.                                                        | Bring the field up and distinguish website sign-in from connecting Firefox.                                                                           |
+| Connect                         | “Welcome back” gives no task. A second fox logo and a large notice precede the unlock instructions.                                                       | Name the task up front. Keep the browser access warning close to the key controls.                                                                    |
+| Pair                            | The setup prerequisite screen interleaves three long addresses with directions for two devices.                                                           | Separate computer and phone steps, with readable addresses and a clear starting link.                                                                 |
+| Recovery and reset              | Recovery redirected to setup in this session. Reset offers a useful recovery action, but the heading and introductory text take most of the phone screen. | Explain prerequisites where possible. Keep recovery first and irreversible reset visually separate.                                                   |
+| Delete account                  | The consequences for the server, Space and local copies take several paragraphs to compare.                                                               | Make what stays and what goes easy to scan. Keep erasing Space data an explicit, separate choice.                                                     |
 
 ## Working with synced data
 
-| Page | Friction | Suggested change |
-| --- | --- | --- |
-| Bookmarks | At 375 px the first folder starts about 285 px down. The folder icon beside “Folders” is ambiguous. “New” gives no hint that it opens a menu. | Compact the heading and default folder information, label folder navigation and signal menus and drill-downs. |
-| Zen Spaces | The title repeats under the mobile header. Search applies only to the current space. | Use the space name for orientation and keep the filter scope clear. |
-| History | The date field only shows a date format. The privacy message sits beside a repeated page title. | Label the date action, make active filters easy to undo, and keep the local search explanation near search. |
-| Passwords | Search starts about 210 px down inside a second inset surface. It looks unrelated to History search. | Align search and privacy cues across pages. Keep credentials concealed. |
+| Page                 | Friction                                                                                                                                                | Suggested change                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Bookmarks            | At 375 px the first folder starts about 285 px down. The folder icon beside “Folders” is ambiguous. “New” gives no hint that it opens a menu.           | Compact the heading and default folder information, label folder navigation and signal menus and drill-downs.       |
+| Zen Spaces           | The title repeats under the mobile header. Search applies only to the current space.                                                                    | Use the space name for orientation and keep the filter scope clear.                                                 |
+| History              | The date field only shows a date format. The privacy message sits beside a repeated page title.                                                         | Label the date action, make active filters easy to undo, and keep the local search explanation near search.         |
+| Passwords            | Search starts about 210 px down inside a second inset surface. It looks unrelated to History search.                                                    | Align search and privacy cues across pages. Keep credentials concealed.                                             |
 | Collection inspector | The back link, inspector label, title, raw name, edit badge and instructions take nearly 370 px before pagination. “Editable JSON” looks like a button. | Combine metadata, distinguish status from controls, and shorten pagination while keeping edit permissions explicit. |
 
 Review boundary: navigation and visible controls only. No password reveals, key entry, pairing approvals, record edits, account resets or deletions. The mobile checks used a resized browser, not native Firefox on a phone.
@@ -46,13 +46,13 @@ Review boundary: navigation and visible controls only. No password reveals, key 
 
 Screenshots worked again on the MacBook. These observations describe what I saw before the second round of fixes.
 
-| How to reproduce | What happened | Expected behavior |
-| --- | --- | --- |
-| Scroll to the iOS account address, choose Next, then use browser Back. | The next step’s title was partly clipped. Back returned to the top of the guide. | Show the new task in full and return to the address on Back. |
-| Open Passkeys & recovery with Space data but no device registered here. | Desktop setup appeared without explanation. | Explain why recovery is unavailable here and how to proceed safely. |
-| Visit Pair before connecting Firefox on this server. | The guide pointed back to Pair for a QR code and assumed a new key. | Explain what enables the code and distinguish existing keys from first-time setup. |
-| Choose Storage by collection on Overview or open Account at `#data`. | At 320 and 360 px the page landed partway through the first row. The heading, units toggle and editing warning were above the viewport. | Start at Data, with its controls and explanation visible. |
-| Compare the mobile pages at 320–360 px. | The History search hint clipped, the iOS address stranded the last two letters of the host, and adjacent collection actions touched. | Keep hints readable, addresses easy to check and actions distinct. |
+| How to reproduce                                                        | What happened                                                                                                                           | Expected behavior                                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Scroll to the iOS account address, choose Next, then use browser Back.  | The next step’s title was partly clipped. Back returned to the top of the guide.                                                        | Show the new task in full and return to the address on Back.                       |
+| Open Passkeys & recovery with Space data but no device registered here. | Desktop setup appeared without explanation.                                                                                             | Explain why recovery is unavailable here and how to proceed safely.                |
+| Visit Pair before connecting Firefox on this server.                    | The guide pointed back to Pair for a QR code and assumed a new key.                                                                     | Explain what enables the code and distinguish existing keys from first-time setup. |
+| Choose Storage by collection on Overview or open Account at `#data`.    | At 320 and 360 px the page landed partway through the first row. The heading, units toggle and editing warning were above the viewport. | Start at Data, with its controls and explanation visible.                          |
+| Compare the mobile pages at 320–360 px.                                 | The History search hint clipped, the iOS address stranded the last two letters of the host, and adjacent collection actions touched.    | Keep hints readable, addresses easy to check and actions distinct.                 |
 
 ### Retest notes
 
