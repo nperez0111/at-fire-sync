@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { filterVisits, localDay, readVisits } from '../../../src/client/history'
 import { CollectionConflictError } from '../../../src/client/collections/errors'
+import CollectionTools from '../CollectionTools.vue'
+import ResultSummary from '../ResultSummary.vue'
+import SkippedRecords from '../SkippedRecords.vue'
+import CollectionSearch from '../CollectionSearch.vue'
 import LocalSearchHeading from '../LocalSearchHeading.vue'
+import EmptyResults from '../EmptyResults.vue'
+import ResultCount from '../ResultCount.vue'
+import ResultPagination, { useResultPages } from '../ResultPagination.vue'
 
 type Page = { records: { id: string; value: unknown }[]; next?: string }
 const props = defineProps<{
@@ -55,40 +62,7 @@ const query = ref('')
 const day = ref('')
 const site = ref('')
 const unique = ref(false)
-const search = ref<HTMLInputElement>()
-const limit = ref(100)
-function backToTop() {
-  window.scrollTo({ top: 0, behavior: 'instant' })
-  search.value?.focus({ preventScroll: true })
-}
-function move(event: KeyboardEvent, step: number) {
-  if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-  const rows = search.value?.closest('.timeline')?.querySelectorAll<HTMLAnchorElement>('li a')
-  if (!rows?.length) return
-  const index = Array.from(rows).findIndex((row) => row === event.target)
-  const next = index + step
-  event.preventDefault()
-  if (next < 0) search.value?.focus()
-  else if (next === limit.value && next < matches.value.length) void showOlder()
-  else rows[next]?.focus()
-}
-function clearSearch() {
-  query.value = ''
-  search.value?.focus()
-}
-async function showOlder() {
-  const first = limit.value
-  limit.value += 100
-  await nextTick()
-  search.value?.closest('.timeline')?.querySelectorAll<HTMLAnchorElement>('li a')[first]?.focus()
-}
-watch([query, day, site, unique], () => {
-  limit.value = 100
-  const timeline = search.value?.closest('.timeline')
-  if (timeline && timeline.getBoundingClientRect().top < 0)
-    timeline.scrollIntoView({ block: 'start' })
-})
-const filters = computed(() => day.value || site.value || unique.value)
+const filters = computed(() => !!(day.value || site.value || unique.value))
 function clear() {
   query.value = day.value = site.value = ''
   unique.value = false
@@ -108,10 +82,8 @@ const matches = computed(() => {
     return true
   })
 })
-const unit = computed(() => {
-  if (unique.value) return matches.value.length === 1 ? 'page' : 'pages'
-  return matches.value.length === 1 ? 'visit' : 'visits'
-})
+const { search, list, limit, resetPages, move, showMore, backToTop } = useResultPages(matches)
+watch([query, day, site, unique], () => resetPages())
 const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' })
 const groups = computed(() => {
@@ -136,33 +108,19 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <section class="timeline" aria-labelledby="history-title">
+  <section ref="list" class="timeline collection" aria-labelledby="history-title">
     <LocalSearchHeading heading-id="history-title" title="History" />
-    <div class="tools">
+    <CollectionTools>
       <div class="filters" role="search">
-        <div class="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" />
-            <path d="m15 15 6 6" />
-          </svg>
-          <input
-            ref="search"
-            v-model="query"
-            type="search"
-            placeholder="Search titles or URLs"
-            aria-label="Search history by title, site or URL"
-            aria-describedby="history-title-privacy"
-            autocomplete="off"
-            autocapitalize="off"
-            autocorrect="off"
-            spellcheck="false"
-            @keydown.down="move($event, 1)"
-            @keydown.esc="!$event.isComposing && clearSearch()"
-          />
-          <button v-if="query" class="erase" aria-label="Clear search" @click="clearSearch">
-            ×
-          </button>
-        </div>
+        <CollectionSearch
+          ref="search"
+          v-model="query"
+          placeholder="Search titles or URLs"
+          aria-label="Search history by title, site or URL"
+          aria-describedby="history-title-privacy"
+          @keydown.down="move($event, 1)"
+          @keydown.esc="!$event.isComposing && search?.clear()"
+        />
         <label class="control date" :class="{ active: day }">
           <input v-model="day" type="date" aria-label="Filter by date" autocomplete="off" />
         </label>
@@ -171,7 +129,7 @@ const groups = computed(() => {
           Hide repeats
         </label>
       </div>
-      <div class="summary">
+      <ResultSummary>
         <button
           v-if="site"
           class="chip"
@@ -180,14 +138,16 @@ const groups = computed(() => {
         >
           <bdi>{{ site }}</bdi> ×
         </button>
-        <span role="status">
-          {{ matches.length.toLocaleString() }} {{ unit }}
-          {{ query.trim() || day || site ? 'matched' : '' }}
-          {{ loading ? '· Loading…' : failure ? '· Partial results' : '' }}
-        </span>
+        <ResultCount
+          :count="matches.length"
+          :unit="unique ? 'page' : 'visit'"
+          :suffix="query.trim() || day || site ? 'matched' : ''"
+        >
+          {{ loading ? ' · Loading…' : failure ? ' · Partial results' : '' }}
+        </ResultCount>
         <button v-if="filters" @click="clear">Clear filters</button>
-      </div>
-    </div>
+      </ResultSummary>
+    </CollectionTools>
     <p v-if="failure" role="alert">
       <template v-if="failure === 'changed'">
         Sync changed while loading. <a href="/history">Reload history</a>
@@ -196,31 +156,31 @@ const groups = computed(() => {
         Couldn’t load the rest of your history. <button @click="more">Try again</button>
       </template>
     </p>
-    <p v-if="skipped" class="skipped">
+    <SkippedRecords v-if="skipped">
       {{ skipped.toLocaleString() }} history {{ skipped === 1 ? 'entry' : 'entries' }} couldn’t be
       displayed.
-    </p>
-    <div v-if="!matches.length && !loading && !failure" class="empty">
-      <h2>
-        {{
-          visits.length
-            ? 'No matching visits'
-            : skipped
-              ? 'No visits to show'
-              : 'No synced visits yet'
-        }}
-      </h2>
-      <p v-if="visits.length || !skipped">
-        {{
-          visits.length
-            ? 'Try another title, site or URL.'
+    </SkippedRecords>
+    <EmptyResults
+      class="underlined"
+      v-if="!matches.length && !loading && !failure"
+      :title="
+        visits.length
+          ? 'No matching visits'
+          : skipped
+            ? 'No visits to show'
+            : 'No synced visits yet'
+      "
+      :detail="
+        visits.length
+          ? 'Try another title, site or URL.'
+          : skipped
+            ? undefined
             : 'Enable History in Firefox Sync and sync your devices.'
-        }}
-      </p>
-      <button v-if="query || filters" @click="clear">
-        {{ filters ? 'Clear filters' : 'Clear search' }}
-      </button>
-    </div>
+      "
+      :clear="!!query"
+      :filters="filters"
+      @reset="clear"
+    />
     <section v-for="[key, group] in groups" :key="key">
       <h2>{{ group.heading }}</h2>
       <ul class="item-row-group item-row-divided">
@@ -258,21 +218,38 @@ const groups = computed(() => {
         </li>
       </ul>
     </section>
-    <div v-if="matches.length > 12" class="pagination">
-      <button v-if="matches.length > limit" class="more" @click="showOlder">
-        Show older {{ unique ? 'pages' : 'visits' }}
-      </button>
-      <button class="top" @click="backToTop">Back to top</button>
-    </div>
+    <ResultPagination
+      class="underlined"
+      :count="matches.length"
+      :limit="limit"
+      @more="showMore"
+      @top="backToTop"
+    >
+      Show older {{ unique ? 'pages' : 'visits' }}
+    </ResultPagination>
   </section>
 </template>
 
-<style scoped src="../collection-search.css"></style>
 <style scoped>
-.timeline {
+.collection {
   max-width: 64rem;
   margin: auto;
   padding: clamp(1rem, 2vw, 1.75rem) clamp(1rem, 4vw, 3rem);
+}
+.collection ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+:where(.item-row) bdi,
+:where(.item-row) small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tools label.control input:focus-visible {
+  outline: none;
 }
 p,
 time,
@@ -292,10 +269,12 @@ li {
     top: 0;
     z-index: 1;
   }
+  .pagination {
+    --result-scroll-margin: 13rem;
+  }
   li,
   li a,
   li button,
-  .pagination button,
   [role='alert'] > * {
     scroll-margin-top: 13rem;
   }
@@ -409,11 +388,6 @@ h2 {
   margin: 0.65rem 0 0.25rem;
   line-height: 1.35;
 }
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
 time {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -431,8 +405,7 @@ li a span {
   flex: 1;
   min-width: 0;
 }
-bdi,
-small,
+.summary bdi,
 .chip {
   display: block;
   overflow: hidden;
@@ -458,7 +431,7 @@ li .chip svg {
     gap: 0.75rem 0.5rem;
     justify-content: space-between;
   }
-  .search {
+  .filters .search {
     flex-basis: 100%;
     min-width: 0;
   }
@@ -521,7 +494,7 @@ li .chip svg {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .search {
+  .filters .search {
     grid-column: 1 / -1;
   }
   .tools label.control {
