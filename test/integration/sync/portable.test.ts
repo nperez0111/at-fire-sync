@@ -3,50 +3,29 @@ import assert from 'node:assert/strict'
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { test, vi } from 'vitest'
 import { derive } from '../../../src/client/keys.js'
-import { hash, random, sessionKeys } from '../../../src/core/crypto.ts'
-import { desktopClient } from '../../../src/firefox/identity.ts'
+import { hash, random } from '../../../src/core/crypto.ts'
 import { grantStore } from '../../../src/oauth/client.ts'
-import { pageHeaders, result } from '../../support/app.ts'
+import { browserPost, result } from '../../support/app.ts'
 import { did, installation } from '../../e2e/desktop/space.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
+import { storageToken } from './desktop.ts'
 
 type Server = Awaited<ReturnType<typeof installation>>
 const recovery = () => '1700000000000-' + randomBytes(64).toString('base64url')
 
 async function connect({ app, cookie, origin }: Server, key: string) {
   const { kid, proof } = await derive(/^(\d{13})-([\w-]{86})$/.exec(key))
-  const post = async (path: string, data: object, authorization = '') =>
-    result(
-      await app.request(path, {
-        method: 'POST',
-        headers: { ...pageHeaders(origin, did, cookie), authorization },
-        body: JSON.stringify(data),
-      }),
-    )
+  const post = browserPost(app, origin, did, cookie)
   const { transaction } = await post('/begin', {})
   const verifier = random()
-  const { code, sessionToken } = await post('/finish', {
+  const login = await post('/finish', {
     transaction,
     kid,
     proof,
     challenge: hash(verifier),
     jwe: 'opaque-to-server',
   })
-  const access = await post(
-    '/v1/oauth/token',
-    {
-      client_id: desktopClient,
-      grant_type: 'authorization_code',
-      code,
-      code_verifier: verifier,
-    },
-    'Bearer fxs_' + sessionKeys(sessionToken).id,
-  )
-  const token = await result(
-    await app.request('/1.0/sync/1.5', {
-      headers: { authorization: 'Bearer ' + access.access_token, 'x-keyid': kid },
-    }),
-  )
+  const token = await storageToken(app, post, kid, verifier, login)
   assert.equal(token.api_endpoint, `${origin}/1.5/${token.uid}`)
   return token
 }

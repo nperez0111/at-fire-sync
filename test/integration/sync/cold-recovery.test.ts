@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { hash, random, sessionKeys } from '../../../src/core/crypto.ts'
+import { hash, random } from '../../../src/core/crypto.ts'
 import { keys } from '../../../src/core/keys.ts'
 import { Store } from '../../../src/core/store.ts'
 import { now } from '../../../src/core/time.ts'
-import { desktopClient } from '../../../src/firefox/identity.ts'
 import type { Collection } from '../../../src/space/snapshot.ts'
-import { browserCookie, pageHeaders, result, testApp } from '../../support/app.ts'
+import { browserCookie, browserPost, result, testApp } from '../../support/app.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
 import { counters, space } from '../../support/space.ts'
+import { storageToken } from './desktop.ts'
+import { did, kid } from './fixtures.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const kid = '1700000000000-abcdefghijklmnopqrstuv'
 const origin = 'https://recovered.example'
 const rows = 6144
 const live = 4096
@@ -35,14 +34,7 @@ async function seededSpace(time: number) {
 
 async function login(db: Store, app: ReturnType<typeof testApp>) {
   const cookie = await browserCookie(db, did)
-  const post = async (path: string, data: object, authorization = '') =>
-    result(
-      await app.request(path, {
-        method: 'POST',
-        headers: { ...pageHeaders(origin, did, cookie), authorization },
-        body: JSON.stringify(data),
-      }),
-    )
+  const post = browserPost(app, origin, did, cookie)
   const verifier = random()
   async function finish(proof: string) {
     const { transaction } = await post('/begin', {})
@@ -50,22 +42,8 @@ async function login(db: Store, app: ReturnType<typeof testApp>) {
   }
   await assert.rejects(finish(hash('wrong')), { status: 409 })
   assert.equal(await db.get(keys.link(did)), undefined)
-  const { code, sessionToken } = await finish(hash('proof'))
-  const access = await post(
-    '/v1/oauth/token',
-    {
-      client_id: desktopClient,
-      grant_type: 'authorization_code',
-      code,
-      code_verifier: verifier,
-    },
-    'Bearer fxs_' + sessionKeys(sessionToken).id,
-  )
-  const token = await result(
-    await app.request('/1.0/sync/1.5', {
-      headers: { authorization: 'Bearer ' + access.access_token, 'x-keyid': kid },
-    }),
-  )
+  const credentials = await finish(hash('proof'))
+  const token = await storageToken(app, post, kid, verifier, credentials)
   return (suffix: string, data?: object) => {
     const method = data ? 'PUT' : 'GET'
     const path = `/1.5/${token.uid}/storage/history${suffix}`

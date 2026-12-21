@@ -7,39 +7,22 @@ import {
   browserCookie,
   pageHeaders,
   result as responseBody,
-  testApp,
   testDevice,
+  browserPost,
 } from '../../support/app.ts'
 import { createLink } from '../../../src/firefox/link.ts'
 import { credential, issueForDevice } from '../../../src/firefox/tokens.ts'
-import { Failure } from '../../../src/core/validation.ts'
 import { hash, random, sessionKeys } from '../../../src/core/crypto.ts'
 import { now } from '../../../src/core/time.ts'
-import { Store } from '../../../src/core/store.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
+import { testStore } from '../../support/store.ts'
+import { did, kid, origin, syncApp } from './fixtures.ts'
+import { provider } from '../space/fixtures.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const kid = '1700000000000-abcdefghijklmnopqrstuv'
-const origin = 'https://storage.example.org'
 function fixture() {
-  const db = new Store(':memory:')
-  const records = initialized(did, kid)
-  let outage = false
-  const call = async (op: string, args: any) => {
-    if (op === 'getSpace')
-      return { space: args.space, policy: { $type: 'com.atproto.personalspace.policy' } }
-    if (op === 'getRecord') return records.get(args.rkey) ?? null
-    if (op === 'listRecords') return { records: [...records.values()] }
-    assert.equal(op, 'applyWrites')
-    assert.ok(JSON.stringify(args).length < 1000000)
-    if (outage) throw new Failure(503)
-    for (const w of args.writes)
-      if (w.$type.endsWith('#create') === records.has(w.rkey)) throw new Failure(503)
-    for (const w of args.writes)
-      if (w.value) records.set(w.rkey, { value: w.value })
-      else records.delete(w.rkey)
-  }
-  const app = testApp(db, origin, { getRemote: async () => call })
+  const db = testStore()
+  const { records, call } = provider(did, initialized(did, kid))
+  const { app, fault } = syncApp(db, call)
   const signed = (auth: Awaited<ReturnType<typeof issueForDevice>>) =>
     function request(path: string, method = 'GET', body = '') {
       const full = '/1.5/' + auth.uid + path
@@ -55,13 +38,16 @@ function fixture() {
         },
       }
     }
-  return { db, call, app, signed, records, fail: () => (outage = true) }
+  async function device() {
+    const issue = await testDevice(db, origin, did, kid)
+    return signed(await issue())
+  }
+  return { db, app, signed, device, records, fault }
 }
 
 test('signed conditional and newline responses preserve wire metadata and bodies', async () => {
-  const { signed, db } = fixture()
-  const issue = await testDevice(db, origin, did, kid)
-  const request = signed(await issue())
+  const { device } = fixture()
+  const request = await device()
   const path = '/storage/tabs'
   const modified = await request(path + '/one', 'PUT', '{"payload":"ok"}').run()
   const list = request(path)
@@ -101,14 +87,7 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
   const { signed, app, db, records } = fixture()
   records.clear()
   const cookie = await browserCookie(db, did)
-  const post = async (path: string, data: object, authorization = '') =>
-    responseBody(
-      await app.request(path, {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { ...pageHeaders(origin, did, cookie), authorization },
-      }),
-    )
+  const post = browserPost(app, origin, did, cookie)
   const get = async (path: string, authorization: string, kid?: string) =>
     responseBody(
       await app.request(path, { headers: { authorization, ...(kid && { 'x-keyid': kid }) } }),
@@ -196,9 +175,8 @@ test('desktop PKCE, token exchange and session-bound storage credential revocati
 })
 
 test('batch stays invisible until commit; failed writes never replace a snapshot', async () => {
-  const { signed, db, fail } = fixture()
-  const issue = await testDevice(db, origin, did, kid)
-  const request = signed(await issue())
+  const { device, db, fault } = fixture()
+  const request = await device()
   const path = '/storage/tabs'
   const pending = request(path + '?batch=true', 'POST', '[{"id":"a","payload":"opaque"}]')
   const { batch } = (await pending.run()) as any
@@ -218,7 +196,7 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
   const stale = request(path + '/a', 'PUT', '{"payload":"new"}')
   stale.headers.set('x-if-unmodified-since', '0')
   await assert.rejects(stale.run(), { status: 412 })
-  fail()
+  fault.fail = true
   await assert.rejects(request(path + '/a', 'DELETE').run(), { status: 503 })
   const status = await db.get(keys.syncStatus(did))
   assert.equal(status.error, 'unavailable')
@@ -229,9 +207,8 @@ test('batch stays invisible until commit; failed writes never replace a snapshot
 })
 
 test('Sync rejects unverified links and missing or changed markers before writing', async () => {
-  const { signed, db, records } = fixture()
-  const issue = await testDevice(db, origin, did, kid)
-  const request = signed(await issue())
+  const { device, db, records } = fixture()
+  const request = await device()
   const write = () => request('/storage/tabs/a', 'PUT', '{"payload":"x"}').run()
   const link = await db.get(keys.link(did))
   await db.set(keys.link(did), { ...link, generation: undefined })

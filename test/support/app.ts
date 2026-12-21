@@ -78,6 +78,23 @@ export function pageHeaders(origin: string, did: string, cookie: string) {
   return { origin, cookie, 'x-account-binding': pageBinding({ origin, did, browser }) }
 }
 
+export function browserPost(
+  app: ReturnType<typeof testApp>,
+  origin: string,
+  did: string,
+  cookie: string,
+) {
+  const headers = pageHeaders(origin, did, cookie)
+  return async (path: string, data: object, authorization?: string) =>
+    result(
+      await app.request(path, {
+        method: 'POST',
+        headers: authorization ? { ...headers, authorization } : headers,
+        body: JSON.stringify(data),
+      }),
+    )
+}
+
 export async function testDevice(db: Store, origin: string, did: string, kid: string) {
   const link = await createLink(db, did, origin, kid, hash('proof'))
   const grant = 'session:' + hash(random())

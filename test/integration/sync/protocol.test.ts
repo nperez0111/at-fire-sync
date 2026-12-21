@@ -1,43 +1,18 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { credential } from '../../../src/firefox/tokens.ts'
-import { Failure } from '../../../src/core/validation.ts'
 import { hash, random } from '../../../src/core/crypto.ts'
-import { Store } from '../../../src/core/store.ts'
 import { type Context } from '../../../src/http/context.ts'
 import { remote } from '../../../src/space/remote.ts'
-import { space } from '../../support/space.ts'
-import { result, testApp, testDevice } from '../../support/app.ts'
-import { hawkAuthorization } from '../../support/hawk.ts'
+import { testDevice } from '../../support/app.ts'
+import { historyCollection } from '../space/fixtures.ts'
+import { testStore } from '../../support/store.ts'
+import { did, kid, origin, storage } from './fixtures.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const kid = '1700000000000-abcdefghijklmnopqrstuv'
-const origin = 'https://storage.example.org'
-async function fixture(db = new Store(':memory:'), owner = 'alice', namespace = owner) {
+function fixture(db = testStore(), owner = 'alice', namespace = owner) {
   const account = 'did:plc:' + owner
   const key = '1700000000000-' + hash(namespace).slice(0, 22)
-  const issue = await testDevice(db, origin, account, key)
-  const pds = space(account, key)
-  const fault = { fail: false }
-  const app = testApp(db, origin, {
-    getRemote: async () => async (op, args) => {
-      if (op === 'applyWrites' && fault.fail) throw new Failure(503)
-      return pds.call(op, args)
-    },
-  })
-  async function run(path: string, method = 'GET', data?: unknown, headers = {}) {
-    const token = await issue()
-    const full = '/1.5/' + token.uid + path
-    const authorization = hawkAuthorization(token, method, full)
-    return result(
-      await app.request(full, {
-        method,
-        headers: { authorization, ...headers },
-        body: JSON.stringify(data),
-      }),
-    )
-  }
-  return { ...pds, fault, run }
+  return storage(db, account, key)
 }
 
 test('record IDs decode once and encoded collection names fail closed', async () => {
@@ -45,9 +20,13 @@ test('record IDs decode once and encoded collection names fail closed', async ()
   const path = '/storage/tabs/a%2Fb%20%252F'
   await run(path, 'PUT', { payload: 'ok' })
   assert.equal((await run(path)).id, 'a/b %2F')
-  await assert.rejects(run('/storage/%74abs'), { status: 404 })
-  await assert.rejects(run('/storage/tabs/a%'), { status: 400 })
-  await assert.rejects(run('/storage/tabs/a/b'), { status: 404 })
+  for (const [invalid, status] of [
+    ['/storage/%74abs', 404],
+    ['/storage/tabs/a%', 400],
+    ['/storage/tabs/a/b', 404],
+  ] as const) {
+    await assert.rejects(run(invalid), { status })
+  }
   await assert.rejects(run('/storage/tabs', 'PUT', {}), { status: 404 })
 })
 
@@ -72,23 +51,24 @@ test('DELETE only accepts a single ids filter on a collection', async () => {
   assert.deepEqual(await run('/storage/tabs'), ['b'])
 })
 
-test('stale batches cannot append or commit after replacement or a wipe', async () => {
-  for (const wipe of [false, true]) {
+test.each(['replacement', 'wipe'])(
+  'stale batches cannot append or commit after a %s',
+  async (change) => {
     const { run, records, head } = await fixture()
     const path = '/storage/tabs?batch='
     await run('/storage', 'DELETE')
     const { batch } = (await run(path + 'true', 'POST', [{ id: 'a' }])) as { batch: string }
-    if (wipe) await run('/storage', 'DELETE')
+    if (change === 'wipe') await run('/storage', 'DELETE')
     else records.set(head, { ...records.get(head), prefix: random() })
     for (const suffix of ['', '&commit=true']) {
       await assert.rejects(run(path + batch + suffix, 'POST', []), { status: 412 })
     }
     assert.deepEqual(await run('/storage/tabs'), [])
-  }
-})
+  },
+)
 
 test('pending batch limits cover key rotations and all users; existing batches can finish', async () => {
-  const db = new Store(':memory:')
+  const db = testStore()
   const path = '/storage/tabs?batch='
   const start = async (user: string, key = user) =>
     (await fixture(db, user, key)).run(path + 'true', 'POST', [])
@@ -213,12 +193,10 @@ test('UTF-8 payload limits exclude metadata and count repeated batch uploads', a
   await assert.rejects(run(path + 'true', 'POST', [], { 'x-weave-total-records': '1001' }), {
     status: 413,
   })
-  await assert.rejects(run(path + 'true', 'POST', [{ id: 'x', payload: payload + 'x' }]), {
-    status: 413,
-  })
-  await assert.rejects(run(path + 'true', 'POST', [{ id: 'x', payload: payload + 'x', ttl: -1 }]), {
-    status: 413,
-  })
+  const oversized = { id: 'x', payload: payload + 'x' }
+  for (const row of [oversized, { ...oversized, ttl: -1 }]) {
+    await assert.rejects(run(path + 'true', 'POST', [row]), { status: 413 })
+  }
   const { batch } = (await run(path + 'true', 'POST', post)) as { batch: string }
   await run(path + batch, 'POST', post)
   await assert.rejects(run(path + batch, 'POST', [{ id: 'a', payload: 'x' }]), { status: 413 })
@@ -251,7 +229,7 @@ test('malformed paths, unsafe preconditions and expired batches fail closed', as
 })
 
 test('malformed claims, invalid link secrets and unbound credentials are rejected', async () => {
-  const db = new Store(':memory:')
+  const db = testStore()
   const token = await (await testDevice(db, origin, did, kid))()
   const verify = () => credential(db, origin, String(token.uid), token.id)
   assert.equal((await verify()).key, token.key)
@@ -302,16 +280,11 @@ test('invalid Space heads fail before fetching pages or writing', async () => {
 
 test('Sync info, recent history and a small write skip unrelated pages even with diagnostics enabled', async () => {
   const { run, seed, stats, verify } = await fixture()
-  const items = Object.fromEntries(
-    Array.from({ length: 300 }, (_, i) => {
-      const id = String(i)
-      return [':' + id, { id, modified: i + 1, payload: hash(id).repeat(100) }]
-    }),
-  )
+  const history = historyCollection(300)
   const { added } = await seed({
     modified: 300,
     collections: {
-      ':history': { modified: 300, items },
+      ':history': history,
       ':tabs': { modified: 1, items: { ':a': { id: 'a', payload: '旧', modified: 1 } } },
     },
   })
@@ -332,7 +305,7 @@ test('Sync info, recent history and a small write skip unrelated pages even with
   ])
   assert.ok(stats.chunks > 1 && stats.chunks < added.size / 2)
   assert.deepEqual(await run('/storage/history?newer=298'), ['299', '298'])
-  assert.deepEqual((await verify()).state.collections[':history'].items, items)
+  assert.deepEqual((await verify()).state.collections[':history'].items, history.items)
   assert.deepEqual(await run('/storage/history?ids=1,2&limit=1'), ['2'])
   await run('/storage/history/134', 'PUT', { payload: 'changed' })
   assert.ok(stats.chunks < added.size / 2)
