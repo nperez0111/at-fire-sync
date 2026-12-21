@@ -83,6 +83,13 @@ function share(name: keyof typeof destinations) {
         >Current: {{ item.title }}{{ item.link ? ` — ${item.url}` : '' }}</small
       >
     </p>
+    <LibraryDestination
+      v-if="move || !item"
+      :moving="move ? item : undefined"
+      :draft="draft"
+      :error="error?.name"
+      @clear="error = undefined"
+    />
     <template v-if="!move">
       <template v-for="field in creating ? ['url', 'title'] : ['title', 'url']" :key="field">
         <label v-if="field === 'url' && (link || sharing)"
@@ -121,13 +128,6 @@ function share(name: keyof typeof destinations) {
         /></label>
       </template>
     </template>
-    <LibraryDestination
-      v-if="move || !item"
-      :moving="move ? item : undefined"
-      :draft="draft"
-      :error="error?.name"
-      @clear="error = undefined"
-    />
     <p v-if="error" class="danger" id="action-error" role="alert">{{ error.message }}</p>
     <template v-if="sharing"
       ><small>Only this URL goes to the service you choose. Finish sharing there.</small>

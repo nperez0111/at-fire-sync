@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createCipheriv, createHmac, randomBytes } from 'node:crypto'
 import { test } from 'vitest'
+import { parseInspectorJson } from '../inspector-json.ts'
 import {
   createClient,
   deriveKeyId,
@@ -12,6 +13,32 @@ import {
 const root = randomBytes(64)
 const saved = '1700000000000-' + root.toString('base64url')
 
+function seal(key: Buffer, id: string, text: string, modified: number): StoredRecord {
+  const iv = randomBytes(16)
+  const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv)
+  const ciphertext = Buffer.concat([cipher.update(text), cipher.final()]).toString('base64')
+  const hmac = createHmac('sha256', key.subarray(32)).update(ciphertext).digest('hex')
+  return { id, modified, payload: JSON.stringify({ IV: iv.toString('base64'), ciphertext, hmac }) }
+}
+
+test('inspector can reject ambiguous plaintext before normal decoding loses duplicate keys', async () => {
+  const key = randomBytes(64)
+  const bundle = {
+    id: 'keys',
+    default: [key.subarray(0, 32).toString('base64'), key.subarray(32).toString('base64')],
+  }
+  const recovery = await importRecoveryKey(saved)
+  const keys = await recovery.openKeys(seal(root, 'keys', JSON.stringify(bundle), 1))
+  const row = seal(key, 'a', '{"id":"a","field":"private","field":2}', 1)
+  assert.deepEqual(await keys.decrypt('custom', row), { id: 'a', field: 2 })
+  await assert.rejects(keys.decrypt('custom', row, parseInspectorJson), {
+    message: 'Invalid encrypted Sync record',
+  })
+  const valid = seal(key, 'a', '{"id":"a","field":2}', 1)
+  assert.deepEqual(await keys.decrypt('custom', valid, parseInspectorJson), { id: 'a', field: 2 })
+  await assert.rejects(keys.decrypt('custom', { ...valid, id: 'b' }, parseInspectorJson))
+})
+
 async function fixture(page: Snapshot['page']) {
   const recoveryKey = await importRecoveryKey(saved)
   const keyId = await deriveKeyId(saved)
@@ -19,22 +46,11 @@ async function fixture(page: Snapshot['page']) {
   let revision = 0
   let keys: StoredRecord
   async function rotate() {
-    const iv = randomBytes(16)
-    const cipher = createCipheriv('aes-256-cbc', root.subarray(0, 32), iv)
     const bundle = {
       id: 'keys',
       default: [randomBytes(32).toString('base64'), randomBytes(32).toString('base64')],
     }
-    const ciphertext = Buffer.concat([
-      cipher.update(JSON.stringify(bundle)),
-      cipher.final(),
-    ]).toString('base64')
-    const hmac = createHmac('sha256', root.subarray(32)).update(ciphertext).digest('hex')
-    keys = {
-      id: 'keys',
-      modified: ++revision,
-      payload: JSON.stringify({ IV: iv.toString('base64'), ciphertext, hmac }),
-    }
+    keys = seal(root, 'keys', JSON.stringify(bundle), ++revision)
     const crypto = await recoveryKey.openKeys(keys)
     return async (id: string, type = 'separator') => ({
       modified: 1,

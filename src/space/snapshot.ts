@@ -35,9 +35,9 @@ export const item = v.strictObject({
   expires: v.optional(timestamp),
 })
 
-export function snapshotSchema<
-  T extends v.GenericSchema<{ modified: number }, { modified: number }>,
->(collection: T) {
+function snapshotSchema<T extends v.GenericSchema<{ modified: number }, { modified: number }>>(
+  collection: T,
+) {
   return v.pipe(
     v.strictObject({ modified: timestamp, collections: indexed(/^:[\w.-]{1,32}$/, collection) }),
     v.check(({ modified, collections }) =>

@@ -1,5 +1,4 @@
 import {
-  sealed,
   type BookmarkLocation,
   type BookmarkWrites,
   type LocalCrypto,
@@ -7,6 +6,7 @@ import {
   type StoredRecord,
   type WriteResult,
 } from './types.js'
+import { commitEncrypted } from './batch.js'
 import { SyncConflictError } from './storage.js'
 import { bookmark } from './views.js'
 import { object, text } from './validation.js'
@@ -62,8 +62,6 @@ function insert(children: Set<string>, id: string, position = children.size) {
 }
 
 export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): BookmarkWrites {
-  const { did, keyId, revision } = snapshot
-
   async function read(id: string, rows: ReadonlyMap<string, StoredRecord>) {
     const row = rows.get(id)
     if (!row || row.id !== id) throw new Error('Missing or mismatched bookmark')
@@ -106,18 +104,8 @@ export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): Bookmar
     }
   }
 
-  async function commit(target: RecordValue, ...others: RecordValue[]) {
-    const values = [target, ...others]
-    const records = await Promise.all(values.map((value) => crypto.encrypt(collection, value)))
-    return snapshot.commit({
-      [sealed]: true,
-      did,
-      keyId,
-      ifRevision: revision,
-      collection,
-      targetId: target.id,
-      records,
-    })
+  function commit(...values: RecordValue[]) {
+    return commitEncrypted(snapshot, crypto, collection, values)
   }
 
   async function create({ parentId, position }: BookmarkLocation, fields: Record<string, unknown>) {

@@ -1,0 +1,62 @@
+.sheet {
+  max-width: 42rem;
+  width: 92%;
+  margin: clamp(12px, 3vw, 32px) auto 4rem;
+  overflow-wrap: anywhere;
+  font: 16px/1.5 var(--sans);
+}
+.sheet h1 {
+  margin: 10px 0 16px;
+  font-size: clamp(28px, 4vw, 38px);
+  text-wrap: balance;
+}
+.sheet h1 + p:has(code) {
+  font-size: 14px;
+  margin-block: 0 20px;
+  padding: 12px 16px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.sheet code {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--ink);
+  user-select: all;
+}
+.sheet [role='alert'] {
+  color: var(--error);
+  font-weight: 600;
+}
+.sheet .warning {
+  padding: 1rem;
+  border-left: 4px solid var(--error);
+  border-radius: 0.5rem;
+  background: var(--panel);
+  color: var(--ink);
+}
+.sheet > form {
+  margin-top: 24px;
+}
+.sheet > form > p {
+  font-size: 15px;
+}
+.sheet :deep(.account-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.sheet :deep(.account-actions > .pill) {
+  min-height: 48px;
+  padding: 10px 18px;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+@media (max-width: 540px) {
+  .sheet :deep(.account-actions) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

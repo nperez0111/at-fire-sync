@@ -15,6 +15,7 @@ import {
   type Format,
 } from './records.js'
 import type {
+  Bookmark,
   Client,
   ClientOptions,
   Collection,
@@ -32,6 +33,29 @@ export * from './storage.js'
 export * from './space.js'
 export { createTokenStorage, type SyncToken } from './token.js'
 
+async function decodeRow<T>(
+  crypto: Pick<LocalCrypto, 'decrypt'>,
+  name: string,
+  record: StoredRecord,
+  decode: (value: unknown) => T,
+  signal?: AbortSignal,
+): Promise<Row<T>> {
+  signal?.throwIfAborted()
+  const value = decode(await crypto.decrypt(name, record))
+  signal?.throwIfAborted()
+  const { id, modified, sortindex } = record
+  return { id, modified, ...(sortindex !== undefined && { sortindex }), value }
+}
+
+/** Authenticate and project one local Sync record without opening writable storage. */
+export function decodeBookmark(
+  crypto: Pick<LocalCrypto, 'decrypt'>,
+  record: StoredRecord,
+  signal?: AbortSignal,
+): Promise<Row<Bookmark>> {
+  return decodeRow(crypto, 'bookmarks', record, bookmark, signal)
+}
+
 function collection<T>(
   snapshot: Snapshot,
   crypto: LocalCrypto,
@@ -41,13 +65,8 @@ function collection<T>(
   if (!/^[\w.-]{1,32}$/.test(name) || ['.', '..', 'crypto', 'meta'].includes(name))
     throw new Error('Expected an encrypted data collection')
 
-  async function read(record: StoredRecord, signal?: AbortSignal): Promise<Row<T>> {
-    signal?.throwIfAborted()
-    const value = decode(await crypto.decrypt(name, record))
-    signal?.throwIfAborted()
-    const { id, modified, sortindex } = record
-    return { id, modified, ...(sortindex !== undefined && { sortindex }), value }
-  }
+  const read = (record: StoredRecord, signal?: AbortSignal) =>
+    decodeRow(crypto, name, record, decode, signal)
 
   async function fetchPage(options: ScanOptions) {
     const { signal, limit, cursor } = options

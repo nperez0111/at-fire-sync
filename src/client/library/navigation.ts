@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import type { BookmarkItem, LibraryState, LibraryActions, Change, Location } from './controller.ts'
+import type { BookmarkItem, LibraryState, Change, Location } from './controller.ts'
 type Items = LibraryState['items']
 
 export function focusRow(status: 'revealed' | 'pending') {
@@ -32,6 +32,22 @@ export const roots = new Map([
   ['mobile', 'Mobile Bookmarks'],
 ])
 
+// These are views only. Never add them to the item map used by the editor.
+export const shortcuts = [
+  { id: undefined, text: 'All bookmarks', glyph: 'all' },
+  { id: 'recent', text: 'Recently added', glyph: 'recent' },
+]
+
+export function rootFolders(items: Items, hidden?: ReadonlySet<string>) {
+  const folders: BookmarkItem[] = []
+  for (const id of roots.keys()) {
+    if (hidden?.has(id)) continue
+    const item = items.get(id)
+    if (item?.kind === 'folder') folders.push(item)
+  }
+  return folders
+}
+
 export function path(items: Items, id?: string) {
   const result: BookmarkItem[] = []
   const seen = new Set()
@@ -48,6 +64,7 @@ export function visibleItems(
   current: BookmarkItem | undefined,
   folder: string | undefined,
   query: string,
+  hiddenRoots?: ReadonlySet<string>,
 ) {
   if (query) {
     const terms = query.split(/\s+/)
@@ -56,6 +73,7 @@ export function visibleItems(
       return terms.every((term) => text.includes(term))
     })
   }
+  if (folder === 'root') return rootFolders(items, hiddenRoots)
   if (current) return (current.children ?? []).flatMap((id) => items.get(id) ?? [])
   const links = [...items.values()].filter((x) => x.kind === 'bookmark')
   return folder === 'recent'
@@ -66,24 +84,39 @@ export function visibleItems(
     : links
 }
 
+export type ViewHistory = Map<string, Location & { y: number; zenId?: string }>
+
 export function navigation(
   state: LibraryState,
-  actions: Pick<LibraryActions, 'publish'> & Partial<Pick<LibraryActions, 'loadSpaces'>>,
+  actions: { publish(): void; loadSpaces(): Promise<void> },
   signal: AbortSignal,
+  sharedViews?: ViewHistory,
 ) {
+  const views = sharedViews ?? new Map()
+  // Shared history spans controllers. The hidden verification screen's
+  // scroll position must never replace that of the last visible rows.
+  let awaitingContent = !!sharedViews
+  const home = state.zenOnly ? 'live' : state.demo ? undefined : 'root'
+  state.folder ??= home
   // Only random handles enter session history. Search text and folder IDs stay in this session.
-  const views = new Map<string, Location & { y: number }>()
+  const pathname = state.zenOnly ? '/zen' : '/bookmarks'
+  function ownsEntry() {
+    return globalThis.location?.pathname.toLowerCase().replace(/\/+$/, '') === pathname
+  }
   const restoration = history.scrollRestoration
   history.scrollRestoration = 'manual'
   signal.addEventListener('abort', () => {
     history.scrollRestoration = restoration
-    views.clear()
   })
   function remember() {
-    const { folder, limit, query, reveal } = state
-    views.set(state.view, { folder, limit, query, reveal, y: scrollY })
+    if (awaitingContent || !ownsEntry()) return
+    const { folder, limit, query, reveal, zenId } = state
+    views.set(state.view, { folder, limit, query, reveal, zenId, y: scrollY })
   }
   function entry(push: boolean) {
+    // Back changes the URL before Overview finishes loading. A still-mounted
+    // library (or a late unlock) must never overwrite that entry or prune Forward.
+    if (signal.aborted || !ownsEntry()) return
     const view = crypto.getRandomValues(new Uint32Array(4)).join('-')
     if (push)
       history.pushState(
@@ -93,30 +126,62 @@ export function navigation(
     else history.replaceState({ ...history.state, view }, '')
     state.view = view
   }
-  entry(false)
+  function restore(handle?: string) {
+    const saved = handle && views.get(handle)
+    if (!handle || !saved) {
+      entry(false)
+      Object.assign(state, {
+        overlay: undefined,
+        folder: home,
+        reveal: undefined,
+        limit: 100,
+        query: '',
+      })
+      return
+    }
+    state.view = handle
+    const { y, ...location } = saved
+    Object.assign(state, location, { overlay: undefined })
+    return y
+  }
+  restore(history.state?.view)
+  function restoreScroll() {
+    if (!awaitingContent || signal.aborted) return
+    awaitingContent = false
+    scrollTo(0, views.get(state.view)?.y ?? 0)
+    remember()
+  }
   function syncView() {
-    const { items, folder, expanded, hiddenRoots } = state
-    if (
+    const { items, folder, hiddenRoots } = state
+    if (state.zenOnly) state.folder = 'live'
+    else if (
+      folder !== undefined &&
+      folder !== 'root' &&
       folder !== 'recent' &&
       !(folder === 'live' && state.hasZen) &&
-      items.get(folder!)?.kind !== 'folder'
+      items.get(folder)?.kind !== 'folder'
     )
-      state.folder = undefined
-    for (const id of hiddenRoots)
-      if (id === state.folder || items.get(id)?.children?.length) hiddenRoots.delete(id)
-    for (const f of path(items, state.folder)) expanded.add(f.id)
+      state.folder = home
+    for (const id of hiddenRoots) {
+      const item = items.get(id)
+      if (id === state.folder || item?.kind !== 'folder' || item.children?.length)
+        hiddenRoots.delete(id)
+    }
     if (state.reveal) {
       const index = items.get(state.folder!)?.children?.indexOf(state.reveal) ?? -1
       state.limit = Math.max(state.limit, index + 1)
     }
     remember()
     actions.publish()
-    if (state.folder === 'live' && !state.zen && !state.zenError) void actions.loadSpaces?.()
+    if (!state.preview && state.folder === 'live' && !state.zen && !state.zenError)
+      void actions.loadSpaces()
   }
   async function focusView(y?: number) {
     await nextTick()
     if (signal.aborted) return
-    const { row } = focusRow('revealed')
+    const field = y !== undefined && state.query && document.querySelector<HTMLInputElement>('#find')
+    if (field) field.focus({ preventScroll: true })
+    const row = field ? undefined : focusRow('revealed').row
     if (y !== undefined || !row) scrollTo(0, y ?? 0)
     else row.scrollIntoView({ block: 'center' })
     remember()
@@ -130,9 +195,18 @@ export function navigation(
     syncView()
     focusView()
   }
+  function selectSpace(id: string) {
+    if (state.zenId === id) return
+    remember()
+    entry(true)
+    state.zenId = id
+    state.query = ''
+    syncView()
+  }
   addEventListener(
     'scroll',
     () => {
+      if (awaitingContent) return
       const saved = views.get(state.view)
       if (saved) saved.y = scrollY
     },
@@ -141,25 +215,21 @@ export function navigation(
   addEventListener(
     'popstate',
     (event) => {
+      // The router owns cross-view traversal. Don't replace the destination
+      // handle while it is still mounting its controller.
+      if (!ownsEntry()) return
+      const y = restore((event as PopStateEvent).state?.view)
       if (!state.ready) return
-      const handle = (event as PopStateEvent).state?.view
-      const saved = views.get(handle)
-      if (saved) state.view = handle
-      else entry(false)
-      Object.assign(state, {
-        overlay: undefined,
-        folder: saved?.folder,
-        reveal: saved?.reveal,
-        limit: saved?.limit ?? 100,
-        query: saved?.query ?? '',
-      })
       syncView()
-      focusView(saved?.y ?? 0)
+      if (!awaitingContent) focusView(y ?? 0)
     },
     { signal },
   )
   function search(query: string) {
-    if (!state.query && query) entry(true)
+    if (!state.query && query) {
+      remember()
+      entry(true)
+    }
     Object.assign(state, { query, limit: 100, reveal: undefined })
     syncView()
     scrollTo(0, 0)
@@ -180,7 +250,8 @@ export function navigation(
         event.metaKey
       )
         return
-      const field = document.querySelector<HTMLInputElement>('#find')!
+      const field = document.querySelector<HTMLInputElement>('#find')
+      if (!field) return
       if (event.target === field) {
         if (event.key === 'Escape' && field.value) {
           event.preventDefault()
@@ -243,5 +314,15 @@ export function navigation(
           ?.focus()
     })
   }
-  return { go, search, clearSearch, more, syncView, replaceTemporaryId, showChange }
+  return {
+    go,
+    selectSpace,
+    search,
+    clearSearch,
+    more,
+    syncView,
+    restoreScroll,
+    replaceTemporaryId,
+    showChange,
+  }
 }

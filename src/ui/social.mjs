@@ -164,7 +164,31 @@ await page(
   'M0-37L31-25V-5Q31 22 0 38Q-31 22-31-5V-25ZM-14 0L-4 10L15-10',
 )
 await page(
+  'zen',
+  deviceScene,
+  'Zen',
+  'live tabs',
+  'Explore your synced spaces',
+  'M-34-27H34V27H-34ZM-34-10H34M-10-27V-10',
+)
+await page(
+  'collections',
+  flightScene,
+  'Collection',
+  'inspector',
+  'Explore your Sync data',
+  'M-32-24H32M-32 0H32M-32 24H32',
+)
+await page(
   'settings',
+  deviceScene,
+  'Sync',
+  'overview',
+  'Check your latest sync',
+  'M-30 27V-4M0 27V-30M30 27V10',
+)
+await page(
+  'account',
   flightScene,
   'Account',
   'settings',

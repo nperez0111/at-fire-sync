@@ -8,10 +8,16 @@
 @layer base {
   :root {
     --sans: Allo, 'Allo fallback', system-ui, sans-serif;
+    --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-fast: 140ms;
+    --motion-settle: 160ms;
     color-scheme: light dark;
     --ink: light-dark(#272741, #f6f7ff);
     --muted: light-dark(#515571, #c1c6d9);
     --accent: light-dark(#3459c9, #adbfff);
+    --action-primary: #ff985c;
+    --action-primary-hover: #ffb484;
+    --action-primary-text: #101733;
     --line: light-dark(#dce1f0, #323e64);
     --paper: light-dark(#fff, #101733);
     --panel: light-dark(#f8f9ff, #182345);
@@ -97,19 +103,20 @@
     line-height: 0.9;
   }
   .pill.primary {
-    background: #ff985c;
+    background: var(--action-primary);
     border: 0;
-    color: #101733;
+    color: var(--action-primary-text);
     font-size: 17px;
     padding: 15px 26px;
     gap: 17px;
   }
-  .pill:not(.primary):hover {
-    background: var(--soft);
-  }
-  .pill.primary:hover {
-    background: #ffb484;
-    color: #101733;
+  @media (hover: hover) {
+    .pill:not(.primary):hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--soft);
+    }
+    .pill.primary:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--action-primary-hover);
+    }
   }
   ::placeholder {
     color: var(--muted);
@@ -208,8 +215,10 @@
     font-weight: 650;
     text-underline-offset: 0.2em;
   }
-  .af-setup a:hover {
-    text-decoration: underline;
+  @media (hover: hover) {
+    .af-setup a:hover {
+      text-decoration: underline;
+    }
   }
   .af-setup .af-panel {
     padding: clamp(1.1rem, 4vw, 2.25rem);
@@ -237,7 +246,7 @@
     font-size: 0.95rem;
     padding: 0.75rem 1rem;
     background: var(--paper);
-    border-left: 3px solid #ff985c;
+    border-left: 3px solid var(--action-primary);
     margin: 1.4rem 0;
     color: var(--error);
   }
@@ -277,8 +286,8 @@
     padding: 0.85rem 1.25rem;
     text-decoration: none;
     text-align: center;
-    color: var(--inverse);
-    background: var(--af-accent);
+    color: var(--action-primary-text);
+    background: var(--action-primary);
     max-width: 100%;
   }
   .af-setup .af-small {
@@ -288,10 +297,19 @@
     padding: 0.55rem 0.85rem;
     font-size: 0.88rem;
   }
-  .af-setup :is(.af-action, .af-small):hover:not(:disabled) {
+  @media (hover: hover) {
+    .af-setup .af-action:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--action-primary-hover);
+      text-decoration: none;
+    }
+    .af-setup .af-small:hover:not(:disabled, [aria-disabled='true']) {
+      background: var(--soft);
+      text-decoration: none;
+    }
+  }
+  .af-setup .af-disconnect .af-action {
     color: var(--inverse);
-    background: var(--ink);
-    text-decoration: none;
+    background: var(--error);
   }
   .af-setup button:disabled {
     opacity: 0.65;
@@ -306,5 +324,99 @@
   }
   .af-setup details[open] summary {
     margin-bottom: 1rem;
+  }
+}
+
+/* List entries own their layout, padding and selection indicators. The group
+   can contain the interactive elements themselves or their list wrappers. */
+.item-row-group > :where(:not([hidden])) ~ :where(:not([hidden])),
+.item-row-divider:where(:not([hidden])) + .item-row-divider:where(:not([hidden])) {
+  margin-block-start: 4px;
+}
+:where(a, button).item-row {
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  text-decoration: none;
+}
+/* Paint above the following row, without reserving border space or using
+   pseudo-elements needed by selection markers and stretched links. */
+.item-row-group.item-row-divided > :where(:not([hidden])) ~ :where(:not([hidden])),
+.item-row-divider:where(:not([hidden])) + .item-row-divider:where(:not([hidden])) {
+  border-image-source: linear-gradient(
+    to right,
+    transparent 12px,
+    var(--line) 12px calc(100% - 12px),
+    transparent calc(100% - 12px)
+  );
+  border-image-slice: 1 0 0;
+  border-image-width: 1px 0 0;
+  border-image-outset: 2.5px 0 0;
+}
+:where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  :where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])):hover {
+    background-color: var(--soft);
+  }
+}
+:where(a[href], button:enabled).item-row:where(:not([aria-disabled='true'])):active {
+  background-color: var(--line);
+}
+:where(a, button).item-row:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  :where(a, button).item-row:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(a, button).item-row {
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  @keyframes af-art-arrival {
+    from {
+      translate: 0 6px;
+      rotate: -2deg;
+      scale: 0.97;
+    }
+  }
+  .art-arrival {
+    animation: af-art-arrival 400ms var(--motion-ease);
+  }
+  @keyframes af-confirm {
+    from {
+      scale: 0.75;
+    }
+    65% {
+      scale: 1.08;
+    }
+    to {
+      scale: 1;
+    }
+  }
+  .af-confirm {
+    animation: af-confirm 240ms var(--motion-ease);
+  }
+  :is(button:enabled, a[href]):is(.pill, .af-action, .af-small):not(
+      [aria-disabled='true'],
+      nav *,
+      [role='navigation'] *,
+      tr *,
+      [role='row'] *,
+      .jumps *
+    ) {
+    transition: scale var(--motion-settle) var(--motion-ease);
+
+    &:active {
+      scale: 0.975;
+      transition-duration: 80ms;
+    }
   }
 }

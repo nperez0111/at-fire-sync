@@ -43,7 +43,7 @@ def wait_for(m, expression, message, timeout=10):
     raise AssertionError(message)
 
 def ready(m, path=None):
-    condition="document.documentElement.dataset.desktopReady"
+    condition="document.documentElement?.dataset.desktopReady"
     if path:condition+=f" && location.pathname === '{path}'"
     wait_for(m, condition, f"Page did not become interactive: {path or 'current page'}")
 
@@ -84,10 +84,10 @@ def check_setup(m):
         m.find_element('link text',device).click()
         ready(m,path)
         guide_step(m,0)
-        for index,(action,title) in enumerate([('Continue to sign-in','Sign in from Firefox'),('Check Sync','Try a test bookmark')],1):
-            m.find_element('xpath',f"//a[starts-with(normalize-space(),'{action}')]").click()
+        for index,title in enumerate(['Sign in from Firefox','Check your sync'],1):
+            m.find_element('xpath',f"//a[starts-with(normalize-space(),'Next: {title}')]").click()
             guide_step(m,index)
-            wait_for(m, f"document.body.innerText.includes('{title}')", f"Missing {title} on {path}")
+            wait_for(m, f"document.querySelector('section:focus > h2')?.innerText.includes('{title}')", f"Missing focused {title} step on {path}")
     visit(m,origin+'/setup#profile-limit')
     wait_for(m,"document.body.innerText.includes('allow-danger-merge')",'Desktop merge instructions did not open')
     print("PASS: all three setup guides and the desktop profile warning link")
@@ -105,8 +105,8 @@ def check_bookmark_library(m):
     def click(selector):
         wait_for(m,f"document.querySelector('{selector}')",f'Control unavailable: {selector}')
         m.find_element('css selector',selector).click()
-    button(m,'Live tabs')
-    save_tab='[aria-label="Bookmark Google Fonts"]'
+    button(m,'Zen Spaces')
+    save_tab='[aria-label="Save to Firefox bookmarks… Google Fonts"]'
     click(save_tab)
     click('dialog[open] input[type=checkbox]')
     button(m,'Save')
@@ -197,9 +197,20 @@ def check_bookmark_sync(m):
             time.sleep(.5)
         raise AssertionError("Bookmark sync did not finish")
 
-    click('a[href="/bookmarks"]')
-    wait("document.querySelector('#passkey:not([hidden])')")
+    click('nav[aria-label="Workspace"] a[href="/bookmarks"]')
+    ready(m,'/bookmarks')
+    wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
+    click('[popovertarget="workspace-profile"]')
+    button(m,'Lock Sync data')
+    wait("document.querySelector('#passkey:enabled')")
     click("#passkey")
+    wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
+    folders=m.find_element('xpath',"//*[@id='folders']//button[normalize-space()='Firefox folders']")
+    assert folders.get_attribute('aria-expanded')=='false'
+    folders.click()
+    assert folders.get_attribute('aria-expanded')=='true'
+    assert m.find_element('css selector','#folders button[title="Bookmarks Toolbar"]').is_displayed()
+    button(m,'All bookmarks')
     wait("document.querySelector('#rows a[href=\"https://example.org/at-fire-sync-test\"]')")
     m.find_element("id","find").send_keys("at-fire-sync-test")
     assert m.execute_script("""return document.querySelectorAll('#rows a').length === 1 &&
@@ -214,7 +225,7 @@ def check_bookmark_sync(m):
     m.find_element("css selector",'dialog input[type="text"]').send_keys("Manager folder")
     save()
     click("#rows .revealed .bookmark-body button")
-    click("#rows .empty .primary")
+    m.find_element("xpath","//*[@id='rows']//button[normalize-space()='Add bookmark']").click()
     m.find_element("css selector",'dialog input[type="text"]').send_keys("Created in manager")
     url=m.find_element("css selector",'dialog input[type="url"]')
     url.send_keys("javascript:void(0)")
@@ -267,16 +278,27 @@ def check_bookmark_sync(m):
     command("Delete…")
     save("Delete")
     assert m.execute_script("""return document.querySelector('#trail h2').textContent === 'Bookmarks Toolbar' &&
-      !document.querySelector('#shelves').textContent.includes('Manager folder')""")
+      !document.querySelector('#shelves').textContent.includes('Manager folder') &&
+      !document.querySelector('#folders').textContent.includes('Manager folder')""")
     sync()
     assert chrome(m,"""return !(await PlacesUtils.bookmarks.fetch({
       url:"https://example.org/at-fire-sync-manager"}));""")
-    click("#lock")
-    assert m.execute_script("""return !document.querySelector('#entry').hidden &&
-      !document.querySelector('#backup').value && !document.querySelector('#find').value &&
-      !document.querySelector('#rows').children.length && !document.querySelector('#folders').children.length &&
-      !document.querySelector('#library').textContent.includes('Manager folder')""")
+    click('[popovertarget="workspace-profile"]')
+    button(m,'Lock Sync data')
+    wait("document.querySelector('#entry #backup:enabled')")
+    assert m.execute_script("""return !document.querySelector('#backup').value &&
+      !document.querySelector('#find, #rows, #folders, #library') &&
+      !document.body.textContent.includes('AT Firefox integration bookmark')""")
     print("PASS: manager refreshed Firefox rename, synced confirmed deletion and cleared on lock")
+
+def check_device_access(m, *, linked):
+    href='/setup#add' if linked else '/setup'
+    add=m.find_element('css selector',f'#overview header a.add[href="{href}"]')
+    assert add.is_displayed() and add.text=='Add a device', href
+    storage=m.find_element('css selector','#overview .storage h2')
+    devices=m.find_element('css selector','#overview #devices h2')
+    assert storage.is_displayed() and storage.text=='Storage'
+    assert devices.is_displayed() and devices.text.startswith('Synced devices on this server')
 
 def check_handle_picker(m):
     check_setup(m)
@@ -307,21 +329,26 @@ def check_handle_picker(m):
     field.clear()
     field.send_keys("unlisted.example.org\ue007")
     ready(m,'/settings/clients')
+    check_device_access(m,linked=False)
     assert m.execute_async_script("""
       const done=arguments[arguments.length-1]
       fetch('/settings/clients').then(r=>r.text()).then(html=>{
         const doc=new DOMParser().parseFromString(html,'text/html')
         doc.querySelectorAll('script,style').forEach(el=>el.remove())
-        done(doc.body.textContent.includes('iPhone'))
+        done(doc.querySelector('#devices')?.textContent.includes('iPhone') === true)
       }).catch(()=>done(false))
     """,script_timeout=5000), 'Device missing from the server-rendered account page before hydration'
     print("PASS: handle selection and manual submission returned to devices through AT sign-in")
+    # Keep the entire 360×740 frame inside Firefox's viewport for native pointer clicks.
+    m.set_window_rect(width=1366,height=1050)
     m.navigate(origin+"/narrow")
     m.switch_to_frame(m.find_element('css selector','iframe'))
     try:
         ready(m,'/settings/clients')
+        check_device_access(m,linked=False)
         def click(label):
             m.find_element('css selector',f'[aria-label^="{label}"]').click()
+        click('More options for ')
         click('Rename ')
         name=m.find_element('css selector','input[name=name]')
         name.clear()
@@ -356,10 +383,31 @@ def check_handle_picker(m):
         disconnect.click()
         assert m.execute_script('return document.documentElement.scrollWidth <= innerWidth')
         button(m,'Disconnect')
-        wait_for(m,"document.body.innerText.includes('My laptop disconnected') && document.body.innerText.includes('No devices registered')",'Disconnect was not confirmed')
+        wait_for(m,"document.body.innerText.includes('My laptop disconnected')",
+                 'Expected confirmation that My laptop disconnected')
+        ready(m,'/settings/clients')
+        check_device_access(m,linked=False)
+        assert m.execute_script("""return !document.querySelector('#devices .af-client, [aria-label="More options for My laptop"]') &&
+          !document.querySelector('#devices').textContent.includes('My laptop')"""), 'Disconnected device still listed'
+        wait_for(m,"document.querySelector('#devices').innerText.includes('to set up Firefox')",
+                 'Missing Firefox setup guidance after disconnect')
     finally:
         m.switch_to_frame()
     print("PASS: device menu, Escape, cancellation and confirmed disconnect at phone width")
+    # Check the rendered document before hydration as well as a hard navigation.
+    assert m.execute_async_script("""
+      const done=arguments[arguments.length-1]
+      fetch('/settings/recovery', {redirect: 'manual'}).then(async response => {
+        if (response.status !== 200) return done(false)
+        const doc = new DOMParser().parseFromString(await response.text(), 'text/html')
+        done(!!doc.querySelector('.unlinked a[href="/settings/account#data"]') &&
+          !doc.querySelector('#verification, #backup, #add-passkey'))
+      }).catch(() => done(false))
+    """), 'Unlinked recovery redirected or rendered verification controls'
+    visit(m,origin+"/settings/recovery")
+    ready(m,'/settings/recovery')
+    assert m.find_element('css selector','.unlinked a[href="/setup"]').is_displayed()
+    assert not m.find_elements('css selector','#verification, #backup, #add-passkey')
 
 def check_passkeys(m,original):
     visit(m,origin+"/settings/recovery")
@@ -396,10 +444,15 @@ def check_passkeys(m,original):
 
 def check_destructive_controls(m,target):
     # The offline provider reauthenticates the same DID. Stop before any erasure.
+    def account_action(path):
+        m.find_element('css selector','nav[aria-label="Workspace"] a[href="/settings/account"]').click()
+        ready(m,'/settings/account')
+        m.find_element('css selector',f'main a[href="{path}"]').click()
+        ready(m,path)
+
     visit(m,target+'/settings')
     for erase in (False,True):
-        m.find_element('link text','Delete AT Fire Sync account').click()
-        ready(m,'/settings/delete')
+        account_action('/settings/delete')
         choice=m.find_element('css selector','input[name=space]')
         assert not choice.is_selected()
         if erase:choice.click()
@@ -412,8 +465,7 @@ def check_destructive_controls(m,target):
         assert m.execute_script('return arguments[0].matches(":invalid")',script_args=[confirm])
         button(m,'Cancel')
         ready(m,'/settings')
-    m.find_element('link text','Forgot your recovery key?').click()
-    ready(m,'/reset')
+    account_action('/reset')
     button(m,'Sign in again to reset Sync')
     wait_for(m,"document.body.innerText.includes('Permanently delete Firefox Sync data?')",'Missing reset confirmation')
     button(m,'Delete Sync data and disconnect all devices')
@@ -493,6 +545,8 @@ def run_profile(recovery=None, space=None, *, readback=False):
                 assert m.execute_script("const draft=localStorage.getItem('at-fire-sync:draft');return !!draft && !draft.includes(arguments[0])",script_args=[original])
                 visit(m,url)
                 assert setup_key()==original
+                assert not m.find_element("id","key-file").is_displayed()
+                m.find_element("css selector","#key-form details > summary").click()
                 load_key_file(m,original,"file matches")
                 assert not m.find_element("id","key-saved").is_selected()
                 print("PASS: encrypted setup draft survives reload and matches a saved key file")
@@ -586,8 +640,9 @@ def run_profile(recovery=None, space=None, *, readback=False):
             deadline=time.monotonic()+120
             attempts=0
             written=None
+            retry_delay=0
             while time.monotonic()<deadline and attempts<5:
-                time.sleep(2)
+                if retry_delay:time.sleep(retry_delay)
                 result=chrome(m,"""
                   if (Service.locked) return {locked:true};
                   const {getFxAccountsSingleton}=ChromeUtils.importESModule("resource://gre/modules/FxAccounts.sys.mjs");
@@ -604,10 +659,12 @@ def run_profile(recovery=None, space=None, *, readback=False):
                           remoteTab:clients.some(c=>c.tabs.some(t=>t.urlHistory[0]==="https://127.0.0.1:8443/at-fire-sync-tab")),
                           sync:Service.status?.sync,login:Service.status?.login};
                 """)
+                retry_delay=.2
                 if result.get("locked"):continue
                 if result.get("verified") is False:
-                    print("Waiting for desktop account verification")
                     continue
+                # Only back off after Firefox actually attempted a sync.
+                retry_delay=2
                 attempts+=1
                 if (result["bookmark"] and result["history"] and result["loginSaved"]
                     and result.get("sync")=="success.sync"):
@@ -645,13 +702,26 @@ def run_profile(recovery=None, space=None, *, readback=False):
                     if recovery:
                         assert_local_bookmark(m, "after sync")
                         print("PASS: existing local bookmark preserved alongside incoming data")
-                        for _ in range(60):
-                            if m.execute_script("""return location.pathname === '/settings'
-                                && document.body.innerText.includes('Firefox is syncing')
-                                && !!document.querySelector('a[href="/setup#add"]')"""):break
-                            time.sleep(.2)
-                        else:raise RuntimeError("Account dashboard did not open after confirmed sync")
-                        print("PASS: first transfer opened the account dashboard")
+                        # The replacement installation has only this profile; the original has both.
+                        count=1 if space else 2
+                        wait_for(m,"""location.pathname === '/settings' &&
+                            document.querySelector('#overview [role=status] h2')?.innerText === 'Firefox connected!' &&
+                            document.body.innerText.includes('Your first sync has started.')""",
+                            'Overview did not confirm the first sync',timeout=12)
+                        bookmark='#overview [role=status] a[href="/setup#check"]'
+                        if count==1:
+                            assert not m.find_elements('css selector',bookmark)
+                        else:
+                            action=m.find_element('css selector',bookmark)
+                            assert action.is_displayed() and action.text=='Try a test bookmark'
+                        wait_for(m,"""document.querySelector('#overview a[href="/bookmarks"]')?.innerText.trim() === 'Bookmarks' &&
+                            Array.from(document.querySelectorAll('#overview dt')).some(term =>
+                              term.innerText === 'Data types' && Number(term.nextElementSibling.innerText) >= 4)""",
+                            'Overview did not show the synced Space collections')
+                        visit(m,origin+"/settings/clients")
+                        check_device_access(m,linked=True)
+                        assert m.find_element('css selector','#devices h2 small').text==str(count)
+                        print("PASS: first transfer opened Overview with correct actions for device count",count)
                     if space:
                         written=chrome(m,"""return (await PlacesUtils.bookmarks.insert({
                           parentGuid:PlacesUtils.bookmarks.toolbarGuid,

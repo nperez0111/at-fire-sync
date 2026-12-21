@@ -6,8 +6,6 @@
     </div>
     <nav aria-label="Footer">
       <a href="/setup">Setup</a>
-      <a href="/signin">Sign in</a>
-      <a href="/settings">Account &amp; devices</a>
       <a href="/privacy">Privacy</a>
       <a href="/#faq">FAQ</a>
       <a href="https://github.com/nperez0111/at-fire-sync" rel="noreferrer">GitHub</a>
@@ -54,6 +52,17 @@ nav a:hover {
     text-align: center;
   }
   nav {
+    justify-content: center;
+  }
+}
+@media (max-width: 32rem) {
+  .foot nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 0 0.5rem;
+  }
+  nav a {
     justify-content: center;
   }
 }

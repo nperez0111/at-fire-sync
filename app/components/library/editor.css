@@ -75,6 +75,13 @@
   justify-content: center;
   color: var(--muted);
 }
+#library :deep(.editor-destination label) {
+  min-width: 0;
+}
+#library :deep(#folder-path) {
+  margin-top: -6px;
+  overflow-wrap: anywhere;
+}
 
 #library :deep(.editor-actions) {
   position: sticky;
@@ -100,8 +107,10 @@
   border-color: transparent;
 }
 
-#library :deep(.editor-actions button.danger:enabled:hover) {
-  background: color-mix(in srgb, var(--error) 85%, var(--ink));
+@media (hover: hover) {
+  #library :deep(.editor-actions button.danger:enabled:hover) {
+    background: color-mix(in srgb, var(--error) 85%, var(--ink));
+  }
 }
 
 #library :deep(dialog label.zen-remove) {

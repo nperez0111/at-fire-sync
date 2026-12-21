@@ -2,7 +2,7 @@ import { decode, encode, text } from './keys.js'
 
 const random = (size) => crypto.getRandomValues(new Uint8Array(size))
 const unavailable = 'This browser or passkey can’t unlock Sync. Use your saved recovery key.'
-export class PasskeyEncryptionError extends Error {
+class PasskeyEncryptionError extends Error {
   constructor() {
     super(
       'Your provider saved a passkey but didn’t provide the encryption feature (PRF) that Sync needs. This passkey isn’t linked. Choose a different provider or use a recovery key.',
@@ -42,7 +42,8 @@ export async function register(did, entries = []) {
   return { id: encode(new Uint8Array(credential.rawId)), salt: encode(salt) }
 }
 
-async function keyFor(envelopes) {
+async function keyFor(envelopes, signal) {
+  signal?.throwIfAborted()
   const prf =
     envelopes.length === 1
       ? { eval: { first: decode(envelopes[0].salt) } }
@@ -52,6 +53,7 @@ async function keyFor(envelopes) {
           ),
         }
   const credential = await navigator.credentials.get({
+    signal,
     publicKey: {
       challenge: random(32),
       allowCredentials: envelopes.map(({ id }) => ({ type: 'public-key', id: decode(id) })),
@@ -60,6 +62,7 @@ async function keyFor(envelopes) {
       timeout: 60000,
     },
   })
+  signal?.throwIfAborted()
   const secret = credential?.getClientExtensionResults().prf?.results?.first
   const envelope = envelopes.find((entry) => entry.id === credential?.id)
   if (!envelope) throw Error(unavailable)
@@ -92,20 +95,29 @@ export async function wrap(did, registration, recovery) {
   return { ...envelope, ciphertext: encode(new Uint8Array(ciphertext)) }
 }
 
-export async function unlock({ did, entries, envelope: single }) {
+/** @param {AbortSignal} [signal] */
+export async function unlock(account, signal) {
+  const { did, entries, envelope: single } = account
   try {
     const { key, envelope } = await keyFor(
       single ? [single] : entries.map((entry) => entry.envelope),
+      signal,
     )
+    signal?.throwIfAborted()
     const bytes = await crypto.subtle.decrypt(
       params(did, envelope),
       key,
       decode(envelope.ciphertext),
     )
-    const value = new TextDecoder().decode(bytes)
-    new Uint8Array(bytes).fill(0)
-    if (/^\d{13}-[\w-]{86}$/.test(value)) return value
+    try {
+      signal?.throwIfAborted()
+      const value = new TextDecoder().decode(bytes)
+      if (/^\d{13}-[\w-]{86}$/.test(value)) return value
+    } finally {
+      new Uint8Array(bytes).fill(0)
+    }
   } catch (error) {
+    signal?.throwIfAborted()
     if (error.name === 'NotAllowedError')
       throw Error('Passkey cancelled or unavailable. Try again or paste your recovery key.')
   }

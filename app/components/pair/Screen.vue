@@ -10,7 +10,12 @@ import { recalled, remember } from '../../../src/client/session.js'
 import { comparisonNumber, drawQR, type Mobile } from './qr'
 import { takePairing } from './fragment'
 
-const props = defineProps<{ phone?: boolean; username?: string; binding?: string }>()
+const props = defineProps<{
+  phone?: boolean
+  username?: string
+  binding?: string
+  origin?: string
+}>()
 const recovery = ref<HTMLInputElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 const polling = pairingPolling(props.phone)
@@ -20,6 +25,7 @@ const backup = shallowRef<Parameters<typeof unlock>[0] | false | null>(null)
 const error = ref('')
 type Screen = {
   initial?: boolean
+  title?: string
   message?: string
   qr?: boolean
   synced?: boolean
@@ -36,7 +42,9 @@ const screen = shallowRef<Screen>({
 
 // Keep approval callbacks out of reactive and SSR state.
 let confirm: (() => Promise<void>) | undefined
-const restart = 'Start over to pair a device.'
+const restart = props.phone
+  ? 'Start over on your computer, then scan the new code with Firefox on this device.'
+  : 'Start over on this computer for a new QR code.'
 
 function clear() {
   polling.stop()
@@ -83,7 +91,7 @@ async function start() {
 
 async function scan() {
   const { id, key } = takePairing() ?? {}
-  if (!id || !key) throw Error('In Firefox Settings, tap “Ready to Scan” and scan a new QR code.')
+  if (!id || !key) throw Error('Firefox couldn’t find a pairing code.')
   const { ticket, name, account, mobile } = await post('/pair/join', {
     id,
     key,
@@ -94,16 +102,20 @@ async function scan() {
   if (!polling.active) return
   screen.value = {
     number,
-    message: 'Approve on your computer only if both devices show this number.',
+    title: 'Compare the numbers',
+    message:
+      'Approve on your computer only if both screens show this number. If they differ, cancel pairing.',
   }
   const result = await polling.poll('/pair/receive', { id, ticket }, 'code', undefined)
   if (!polling.active) return
   screen.value = {
     number,
-    message: `Sync approved for ${name}. Continue only if the numbers matched on your own devices.`,
+    title: 'Approved!',
+    message: `Finish signing in to ${name} on this device only if the numbers matched on your own devices.`,
     label: 'Finish signing in',
   }
   confirm = async () => {
+    screen.value = { message: 'Finishing sign-in on this device…' }
     const reply = (await firefox('can_link_account', account, mobile.platform)) as
       | { ok?: boolean }
       | undefined
@@ -152,8 +164,9 @@ async function show(usePasskey: boolean, cached?: string) {
     drawQR(canvas.value, id, key)
     screen.value = {
       qr: true,
+      title: 'On your phone or tablet',
       message:
-        'On your phone or tablet, open Firefox Settings, tap “Ready to Scan” and scan this QR code.',
+        'Open the QR scanner on the Firefox sign-in screen (Ready to Scan on iOS) and scan this code.',
     }
   }
   update(channel)
@@ -167,10 +180,13 @@ async function show(usePasskey: boolean, cached?: string) {
   if (canvas.value) canvas.value.width = 0
   screen.value = {
     number,
-    message: 'Approve only if this number matches the one on your phone or tablet.',
+    title: 'Compare the numbers',
+    message:
+      'Approve only if your phone or tablet shows this exact number. If they differ, cancel pairing.',
     label: 'Numbers match — approve',
   }
   confirm = async () => {
+    screen.value = { message: 'Approving this device…' }
     const jwe = await encrypt(mobile, kid, k)
     if (!polling.active) return
     const { receipt } = await post('/pair/approve', { id, challenge: mobile.code_challenge, jwe })
@@ -181,9 +197,10 @@ async function show(usePasskey: boolean, cached?: string) {
 async function waitForSync(receipt: string) {
   if (!polling.active) return
   screen.value = {
+    title: props.phone ? 'Waiting for Sync' : 'Approved!',
     message: props.phone
-      ? 'Waiting for Firefox to start syncing…'
-      : 'Finish signing in on your phone or tablet. This page will update when it syncs.',
+      ? 'Keep Firefox open on this device while we check for Sync activity.'
+      : 'Finish signing in on your phone. Leave this page open while we check for Sync activity.',
   }
   const synced = await polling.waitForSync(receipt)
   if (!polling.active) return
@@ -192,7 +209,7 @@ async function waitForSync(receipt: string) {
     screen.value = { synced: true }
   } else {
     finish(
-      'We couldn’t confirm the first sync. On your phone or tablet, open Firefox Settings → Sync and tap Sync Now.',
+      `We couldn’t confirm that Sync started. ${props.phone ? 'On this device' : 'On your phone or tablet'}, open Firefox Settings → Sync and tap Sync Now.`,
     )
   }
 }
@@ -217,32 +234,43 @@ async function run(usePasskey = false, cached?: string) {
 
 <template>
   <div class="af-setup">
-    <p class="af-kicker">AT Fire Sync / Pairing</p>
     <h1>{{ phone ? 'Connect this device' : 'Pair a phone or tablet' }}</h1>
     <div class="af-panel" id="qr-screen" :data-account-binding="binding">
       <div id="qr-controls">
-        <section v-if="screen.synced" class="pair-success orbit-arrival" role="status">
+        <section v-if="screen.synced" class="pair-success" role="status">
           <img src="/flight.svg" alt="" width="1000" height="454" />
-          <h2>You’re in orbit!</h2>
-          <p>Your first sync is complete. Pick up where you left off on either device.</p>
+          <h1>You’re in orbit!</h1>
+          <p>Your new device has started syncing.</p>
+          <p>
+            Want to check? Save a bookmark on your computer, then look for it in Firefox on your
+            phone.
+          </p>
           <p v-if="phone">You can close this tab.</p>
-          <a v-else class="af-action" href="/settings/clients">View your devices →</a>
+          <a v-else class="af-action" href="/settings#devices">View your devices →</a>
         </section>
         <template v-else>
-          <p id="qr-step" aria-live="polite">
-            {{
-              !phone && screen.initial && backup === null
-                ? 'Preparing your QR code…'
-                : screen.message
-            }}
+          <p v-if="!phone && (screen.initial || screen.qr)" class="pair-prerequisite">
+            <a href="/setup#add" target="_blank" rel="noopener noreferrer">
+              Set up your phone first <span aria-hidden="true">↗</span>
+              <span class="sr-only">(opens in a new tab)</span>
+            </a>
+            <br />
+            In Firefox on your phone, set the custom account server to
+            <code>{{ origin }}</code>
           </p>
-          <p v-if="screen.qr">
-            Valid for
-            <span role="timer"
-              >{{ Math.floor(seconds / 60) }}:{{ String(seconds % 60).padStart(2, '0') }}</span
-            >
-            · Refreshes automatically
-          </p>
+          <div id="qr-step" aria-live="polite" aria-atomic="true">
+            <h2 v-if="!phone && screen.initial">On your computer</h2>
+            <h2 v-if="screen.title">{{ screen.title }}</h2>
+            <p :class="{ safety: screen.number || (phone && screen.initial) }">
+              {{
+                !phone && screen.initial && backup === null
+                  ? 'Preparing your QR code…'
+                  : screen.message
+              }}
+            </p>
+            <strong v-if="screen.qr" class="safety">Keep this code private.</strong>
+            <strong id="qr-number">{{ screen.number }}</strong>
+          </div>
           <template v-if="!phone">
             <div v-if="screen.initial" :hidden="backup === null">
               <button
@@ -267,6 +295,7 @@ async function run(usePasskey = false, cached?: string) {
                     type="password"
                     autocomplete="current-password"
                     placeholder="Autofill or paste your saved key"
+                    :aria-describedby="error ? 'pair-error' : undefined"
                     :readonly="busy"
                   />
                   <KeyFile :field="recovery" :disabled="busy" />
@@ -284,48 +313,173 @@ async function run(usePasskey = false, cached?: string) {
               id="qr-image"
               aria-label="Scan with Firefox on your mobile device"
             />
+            <p v-if="screen.qr" class="countdown">
+              Leave this page open. The code refreshes automatically.<br />
+              Pairing expires in
+              <span role="timer"
+                >{{ Math.floor(seconds / 60) }}:{{ String(seconds % 60).padStart(2, '0') }}</span
+              >
+            </p>
           </template>
-          <strong id="qr-number">{{ screen.number }}</strong>
           <button
             v-if="screen.label"
             type="button"
             class="af-action"
             id="qr-action"
+            :aria-describedby="screen.number ? 'qr-step' : undefined"
             :disabled="busy"
             @click="run()"
           >
             {{ screen.label }}
           </button>
-          <output aria-live="polite">{{ error }}</output>
+          <output id="pair-error" aria-live="polite">{{ error }}</output>
         </template>
       </div>
       <noscript>Turn on JavaScript to pair your devices.</noscript>
-      <p><a :href="phone ? '/setup' : '/pair'">{{ phone ? 'Setup guide' : 'Start over' }}</a></p>
+      <template v-if="!screen.synced">
+        <p v-if="phone" class="restart">
+          <a href="/setup#add">{{ screen.number ? 'Cancel pairing' : 'Pairing guide' }}</a>
+        </p>
+        <p v-else class="restart">
+          <a href="/pair">{{ screen.number ? 'Cancel pairing and start over' : 'Start over' }}</a>
+        </p>
+        <p class="manual">
+          <strong>Sign in manually</strong>
+          <a href="/setup/ios#ios-signin">iPhone or iPad</a>
+          <a href="/setup/android#android-signin">Android</a>
+        </p>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
+.af-setup {
+  margin-top: clamp(1.25rem, 4vw, 3.5rem);
+}
+.af-setup > h1 {
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  text-wrap: balance;
+}
+.pair-prerequisite {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1rem;
+  margin-top: 0;
+  color: var(--muted);
+}
+.pair-prerequisite a {
+  display: inline-block;
+  min-height: 44px;
+  padding-block: 0.45rem;
+}
+#manual-key {
+  padding-top: 0.5rem;
+}
+#manual-key summary {
+  padding-block: 0.55rem;
+  min-height: 44px;
+  margin-bottom: 0.4rem;
+}
+#manual-key summary:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+#recovery {
+  font: inherit;
+}
+.pair-prerequisite code {
+  display: block;
+  width: fit-content;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  margin-top: 0.35rem;
+  background: var(--soft);
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.4rem;
+  font-size: 0.9rem;
+  user-select: all;
+}
+.safety {
+  display: block;
+  padding: 0.55rem 0.75rem;
+  border-inline-start: 3px solid var(--action-primary);
+  background: light-dark(#fff3e9, #382937);
+}
+#qr-number:empty {
+  display: none;
+}
+#qr-step h2 {
+  margin-bottom: 0.5rem;
+}
+#qr-step p {
+  margin-top: 0;
+}
+.countdown {
+  text-align: center;
+  color: var(--muted);
+}
+.restart a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+#qr-screen:has(#qr-number:not(:empty)) .restart a {
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 2rem;
+  text-decoration: none;
+}
+.manual {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+.manual a {
+  min-height: 44px;
+  padding-block: 0.55rem;
+}
+@media (max-width: 32rem) {
+  .restart {
+    text-align: center;
+  }
+  #qr-screen:has(#qr-number:not(:empty)) .restart a,
+  .manual strong,
+  #qr-controls button.af-action {
+    width: 100%;
+  }
+}
 #qr-image:not([hidden]),
 #qr-number {
   display: block;
   margin: 1rem auto;
   max-width: 100%;
   text-align: center;
-  font: bold 2rem monospace;
+  font: bold clamp(1.5rem, 8vw, 2rem) monospace;
   letter-spacing: 0.16em;
 }
 #qr-image {
   border-radius: 12px;
+  height: auto;
+}
+#qr-number:not(:empty) {
+  color: var(--af-accent);
+  background: var(--paper);
+  border-radius: 0.75rem;
+  padding: 0.6rem 0;
 }
 #qr-screen [role='timer'] {
   display: inline-block;
-  width: 4ch;
+  min-width: 5ch;
+  color: var(--ink);
+  font-weight: 700;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.af-setup:has(.pair-success) > :is(h1, .af-kicker),
-#qr-screen:has(.pair-success) > p {
+.af-setup:has(.pair-success) > h1 {
   display: none;
 }
 #qr-screen:has(.pair-success) {
@@ -344,7 +498,7 @@ async function run(usePasskey = false, cached?: string) {
   height: auto;
   margin-bottom: 1.5rem;
 }
-.pair-success h2 {
+.pair-success h1 {
   font-size: clamp(2rem, 6vw, 3.2rem);
 }
 .pair-success p {
@@ -354,59 +508,43 @@ async function run(usePasskey = false, cached?: string) {
   padding: 0 1.25rem;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .orbit-arrival {
+  .pair-success img {
+    animation: liftoff 420ms var(--motion-ease) both;
+  }
+  .pair-success h1 {
     position: relative;
-    overflow: hidden;
   }
-  .orbit-arrival img {
-    animation: liftoff 1.1s cubic-bezier(0.2, 0.85, 0.3, 1.1) both;
-  }
-  .orbit-arrival h2 {
-    animation: liftoff 0.7s 0.25s both;
-  }
-  .orbit-arrival::after {
+  .pair-success h1::before {
     content: '';
-    pointer-events: none;
     position: absolute;
-    top: 38%;
-    left: 50%;
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    box-shadow:
-      3em -6em #ff985c,
-      -5em -4em #ffdd88,
-      8em 2em #ff985c,
-      -8em 1em #9ceaff,
-      5em 5em #fff,
-      -4em 6em #ff985c,
-      10em -4em #9ceaff,
-      -10em -6em #fff,
-      -9em 5em #ffdd88;
-    animation: stardust 1.35s 0.35s ease-out both;
+    bottom: 100%;
+    left: calc(50% - 0.6rem);
+    width: 1.2rem;
+    height: 1.2rem;
+    background: var(--action-primary);
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+    animation: spark 480ms var(--motion-ease) both;
+  }
+}
+@keyframes spark {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes liftoff {
   from {
-    opacity: 0;
-    transform: translateY(3rem) scale(0.84);
+    opacity: 0.7;
+    transform: translateY(0.65rem);
   }
   to {
     opacity: 1;
     transform: none;
-  }
-}
-@keyframes stardust {
-  from {
-    opacity: 0;
-    transform: scale(0.1) rotate(-25deg);
-  }
-  25% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.7) rotate(15deg);
   }
 }
 </style>

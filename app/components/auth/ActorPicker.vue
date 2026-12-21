@@ -117,6 +117,7 @@ onBeforeUnmount(() => {
       <div
         ref="list"
         id="handle-options"
+        class="item-row-group"
         role="listbox"
         aria-label="Handle suggestions"
         :hidden="!actors.length"
@@ -127,6 +128,7 @@ onBeforeUnmount(() => {
           :key="actor.handle"
           :id="`handle-${index}`"
           type="button"
+          class="item-row"
           role="option"
           tabindex="-1"
           :aria-selected="active === index"
@@ -167,6 +169,10 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+[role='listbox']:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
 [role='option'] {
   display: flex;
   align-items: center;
@@ -174,19 +180,19 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 6px 8px;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
   color: inherit;
   font: 1rem system-ui;
   height: 2.75rem;
   gap: 12px;
   cursor: pointer;
 }
-[role='option']:hover,
-[aria-selected='true'] {
-  background: var(--soft);
+@layer base {
+  #handle-options > button {
+    background: transparent;
+  }
 }
 [aria-selected='true'] {
+  background: var(--soft);
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

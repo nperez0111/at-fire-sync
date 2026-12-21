@@ -5,6 +5,25 @@ import { pagePolicy, secureHeaders } from '../http/security.ts'
 export default definePlugin(({ hooks }) => {
   hooks.hook('render:html', (html, { event }) => {
     const nonce = randomBytes(24).toString('base64')
+    if (import.meta.dev) {
+      // Nuxt's dev manifest still points at source modules. Vite's bundled
+      // entry loads the styles itself, including updates during development.
+      html.head = html.head.map((chunk) =>
+        chunk
+          .replace(/<link rel="stylesheet" href="\/_nuxt\/[^"]*"[^>]*>/g, '')
+          .replace(
+            /\/_nuxt\/@fs\/[^"]*\/nuxt\/dist\/app\/entry\.async\.mjs/g,
+            '/_nuxt/assets/entry.js',
+          ),
+      )
+    }
+    if (import.meta.dev && process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS) {
+      // Nuxt emits the badge as a separate head chunk. Keep its diagnostics
+      // channel private and skip the badge on the public preview.
+      html.head = html.head.filter(
+        (chunk) => !chunk.startsWith('<script>window.__NUXT_DEV_ERROR__='),
+      )
+    }
     // Only authorize Nuxt's head and bootstrap tags. Never stamp page markup.
     const stamp = (chunk: string) =>
       chunk.replace(/<(script|style)(?=[\s>])/g, `<$1 nonce="${nonce}"`)

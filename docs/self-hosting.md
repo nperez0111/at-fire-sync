@@ -59,7 +59,6 @@ to `.env`, then run:
 
 ```sh
 docker build -t at-fire-sync:local .
-bash scripts/test-image.sh at-fire-sync:local
 docker compose up -d --pull never sync
 ```
 
@@ -135,9 +134,13 @@ the Space cannot recover that key.
   the namespace, [publish both lexicons](https://atproto.com/guides/publishing-lexicons)
   under your own authority before sign-in. Some providers check the Space
   declaration before showing the consent screen.
-- Browser sign-in renews for a year on visits. The separate local recovery
-  key unlock lasts 15 minutes or until sign-out. Firefox access and storage
-  tokens last up to an hour. Desktop authentication and mobile refresh renew
+- Browser sign-in renews for a year on visits. Pairing and recovery unlock
+  for up to 15 minutes. [Remembered access](guide.md#unlock-sync-data-in-your-browser)
+  requires a live website session check. Trusted browsers can then preview cached
+  Bookmarks and Zen Spaces read-only while Space verification runs. Remote
+  revocation may take effect after the preview appears. A failed check hides
+  the preview; edits require successful verification.
+  Firefox access and storage tokens last up to an hour. Desktop authentication and mobile refresh renew
   a 180-day inactivity window at most once per day.
 - Compose uses a confidential AT OAuth client with ES256 `private_key_jwt`.
   Your AT provider controls grant lifetime. If it requires reauthorization,

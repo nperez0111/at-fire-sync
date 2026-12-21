@@ -4,6 +4,15 @@ const utf8 = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const maxPayload = 262144
 
+// AES-CBC always adds padding, including a full block for aligned input.
+// The envelope contains a base64 IV, base64 ciphertext and hex HMAC.
+const envelopeBytes = JSON.stringify({ IV: '', ciphertext: '', hmac: '' }).length + 24 + 64
+export function fitsEncryptedPayload(value: unknown) {
+  const length = utf8.encode(JSON.stringify(value)).length
+  const padded = (Math.floor(length / 16) + 1) * 16
+  return envelopeBytes + 4 * Math.ceil(padded / 3) <= maxPayload
+}
+
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid Sync data')
 }
@@ -74,7 +83,12 @@ function collectionPair(value: unknown) {
   return importPair(decode(value[0]), decode(value[1]))
 }
 
-async function open(pair: Pair, { id, payload }: StoredRecord, wrapping = false) {
+async function open(
+  pair: Pair,
+  { id, payload }: StoredRecord,
+  wrapping = false,
+  parse: (text: string) => unknown = JSON.parse,
+) {
   try {
     recordId(id)
     check(typeof payload === 'string' && payload.length <= maxPayload)
@@ -90,7 +104,7 @@ async function open(pair: Pair, { id, payload }: StoredRecord, wrapping = false)
     const bytes = decode(ciphertext)
     check(bytes.length > 0 && bytes.length % 16 === 0)
     const clear = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, pair.aes, bytes)
-    const value: unknown = JSON.parse(decoder.decode(clear))
+    const value = parse(decoder.decode(clear))
     object(value)
     check(value.id === id)
     return value
@@ -142,8 +156,8 @@ async function openBundle(root: Pair, keys: StoredRecord): Promise<LocalCrypto> 
   }
 
   return {
-    async decrypt(collection, record) {
-      return open(select(collection), record)
+    async decrypt(collection, record, parse) {
+      return open(select(collection), record, false, parse)
     },
     async encrypt(collection, value) {
       const pair = select(collection)

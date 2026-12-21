@@ -18,6 +18,13 @@ const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 const ids = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
 
+export function isZenImage(icon: string) {
+  return (
+    icon.length <= 65536 &&
+    /^data:image\/(?:png|jpeg|webp|gif|x-icon|svg\+xml);base64,[a-z0-9+/]+={0,2}$/i.test(icon)
+  )
+}
+
 function item(id: string, value: unknown): Item | undefined {
   if (!value || typeof value !== 'object' || ('deleted' in value && value.deleted)) return
   if (!('kind' in value && 'data' in value) || !value.data || typeof value.data !== 'object') return
@@ -29,13 +36,7 @@ function item(id: string, value: unknown): Item | undefined {
     id,
     kind,
     label: text(data.staticLabel) || text(data.name) || text(data.title),
-    icon:
-      icon.length <= 65536 &&
-      /^data:image\/(?:png|jpeg|webp|gif|x-icon|svg\+xml);base64,[a-z0-9+/]+=*$/i.test(icon)
-        ? icon
-        : icon.length <= 16
-          ? icon
-          : '',
+    icon: icon.length <= 16 || isZenImage(icon) ? icon : '',
     url: text(data.url),
     workspace: text(data.workspaceUuid),
     container: text(data.containerGuid) || 'default',
@@ -58,13 +59,14 @@ export async function readZen(
   decrypt: (record: StoredRecord) => Promise<unknown>,
   signal: AbortSignal,
   progress: (count: number) => void,
+  after?: number,
 ) {
   const records = new Map<string, unknown>()
   let cursor,
     count = 0,
     unreadable = 0
   do {
-    const page = await snapshot.page('spaces', { cursor, limit: 100, signal })
+    const page = await snapshot.page('spaces', { cursor, limit: 100, signal, after })
     for (let i = 0; i < page.items.length; i += 8) {
       signal.throwIfAborted()
       const batch = page.items.slice(i, i + 8)
@@ -79,7 +81,14 @@ export async function readZen(
     progress((count += page.items.length))
     cursor = page.next
   } while (cursor)
-  return { spaces: zenTree(records), records, unreadable }
+  // Incremental callers build the tree only after merging the complete map.
+  return {
+    records,
+    unreadable,
+    get spaces() {
+      return zenTree(records)
+    },
+  }
 }
 
 export function zenTree(records: ReadonlyMap<string, unknown>) {

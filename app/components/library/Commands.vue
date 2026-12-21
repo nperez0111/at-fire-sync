@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { webLink } from '../../../src/client/bookmark-links'
 import type { BookmarkItem, Overlay } from '../../../src/client/library/controller'
 const { overlay } = defineProps<{ overlay: Overlay }>()
-const { state, actions, query } = useLibrary()
+const { state, actions, query, canSaveTab, saveTab } = useLibrary()
 type Option = { glyph: string; text: string; run: () => void }
 const groups = computed(() => {
   const { create, tab, parent: from, canEdit } = overlay
@@ -21,7 +21,15 @@ const groups = computed(() => {
     danger: Option[] = []
   if (tab) {
     const item = overlay.item!
-    if (webLink(item.url!)) primary.push({ glyph: 'copy', text: 'Copy URL', run: () => copy(item) })
+    if (webLink(item.url!)) {
+      if (canSaveTab.value)
+        primary.push({
+          glyph: 'all',
+          text: 'Save to Firefox bookmarks…',
+          run: () => saveTab(item, canEdit),
+        })
+      primary.push({ glyph: 'copy', text: 'Copy URL', run: () => copy(item) })
+    }
     if (canEdit && state.value.zen?.destinations.some((d) => d.id !== from))
       primary.push({
         glyph: 'move',
@@ -94,13 +102,16 @@ const groups = computed(() => {
 </script>
 <template>
   <div class="commands">
+    <small v-if="overlay.create && state.folder === 'root' && !query">
+      <LibraryDestinationHint />
+    </small>
     <template v-for="(group, i) in groups" :key="i"
       ><hr v-if="i" />
       <LibraryCommand
         v-for="option in group"
         :key="option.text"
         :glyph="option.glyph"
-        :class="{ danger: option.glyph === 'delete' }"
+        :class="{ danger: option.glyph === 'delete', 'zen-command': overlay.tab }"
         @click="option.run()"
         >{{ option.text }}</LibraryCommand
       ></template

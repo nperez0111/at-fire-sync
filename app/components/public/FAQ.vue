@@ -3,18 +3,32 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
 </script>
 
 <template>
-  <section class="questions wrap" id="faq" aria-labelledby="faq-title" tabindex="-1">
+  <section id="faq" class="questions wrap" aria-labelledby="faq-title" tabindex="-1">
     <div>
-      <div class="eyebrow" id="faq-title">FAQ</div>
-      <h2>Good to know.</h2>
+      <div class="eyebrow">FAQ</div>
+      <h2 id="faq-title">Common questions</h2>
     </div>
     <div>
       <details>
-        <summary>Do I need a Mozilla account?</summary>
+        <summary>Which accounts support personal Spaces?</summary>
         <p>
-          No. Sign in with your Bluesky or other Atmosphere account. Your personal data server (PDS)
-          must support <a href="https://atproto.com/guides/spaces">AT Protocol Spaces</a>. Support
-          is still rolling out.
+          The Atmosphere is a network of apps that use AT Protocol, including Bluesky. If you have a
+          Bluesky handle, you already have an Atmosphere account. You don’t need a Mozilla account.
+        </p>
+        <p>
+          Your account provider also needs to support
+          <a href="https://atproto.com/guides/spaces">personal Spaces</a>. A Space keeps your
+          encrypted Firefox data separate from public posts. Support is still rolling out, so check
+          with your provider if you’re unsure.
+        </p>
+      </details>
+      <details>
+        <summary>How do I add another device?</summary>
+        <p>
+          Already connected on a computer?
+          <a href="/setup#add">Pair a phone or tablet by QR code</a>. For another computer, follow
+          the <a href="/setup">desktop guide</a>. Use the same server and handle. If asked to save a
+          new key, stop and check both before continuing.
         </p>
       </details>
       <details>
@@ -29,9 +43,24 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
         <summary>What can the servers see?</summary>
         <p>
           Firefox encrypts record contents such as bookmarks before upload. Sync metadata, record
-          sizes and timing can still be visible. The account service delivers the sign-in code that
+          sizes and timing can still be visible. The account service delivers the browser code that
           handles your key, so choose a service you trust.
           <a href="/privacy">Read about privacy</a>.
+        </p>
+      </details>
+      <details>
+        <summary>Can I browse my synced data on the web?</summary>
+        <p>
+          Yes. Choose “Log in” to open your dashboard, or “Dashboard” if you’re already logged in.
+          Logging in here doesn’t connect Firefox. From Overview, open Bookmarks, History, Passwords
+          or Zen Spaces. For other collections, choose Inspect records under
+          <a href="/settings/account#data">Account → Data</a>
+          to see JSON.
+        </p>
+        <p>
+          Use a private device: your browser <a href="/privacy#unlocking">saves your key locally</a>
+          so you can return while signed in. Choose “Lock Sync data” in the account menu to remove
+          the saved key.
         </p>
       </details>
       <details>
@@ -46,8 +75,10 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
         <p>
           Yes. AT Fire Sync is open source under the Mozilla Public License 2.0. You can
           <a :href="repository">inspect the code on GitHub</a>, contribute a fix or
-          <a :href="`${repository}/blob/main/docs/self-hosting.md`">host it yourself</a>. If you
-          switch servers, you can keep your Space and recovery key.
+          <a :href="`${repository}/blob/main/docs/self-hosting.md`">host it yourself</a>. Before
+          <a :href="`${repository}/blob/main/docs/portability.md`">switching servers</a>, verify
+          your original recovery key and stop syncing to the old server. You’ll need that key:
+          passkeys from the old host won’t unlock Sync on the new one.
         </p>
       </details>
       <details>
@@ -61,9 +92,11 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
       <details>
         <summary>Does this work on mobile?</summary>
         <p>
-          Use the same Atmosphere account and unlock with a passkey or recovery key. See the
+          Yes. Your phone can be your first device. Follow the
           <a href="/setup/ios">iPhone and iPad guide</a> or the
-          <a href="/setup/android">Android guide</a>.
+          <a href="/setup/android">Android guide</a> and save the recovery key your browser
+          generates. Already syncing on a computer? You can also
+          <a href="/setup#add">pair an additional mobile device by QR code</a>.
         </p>
       </details>
     </div>
@@ -74,10 +107,21 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
 .questions {
   border-top: 1px solid var(--line);
   padding-block: clamp(60px, 8vw, 100px);
+  /* Keep the section padding and eyebrow above the heading when fonts settle. */
+  scroll-margin-top: 4rem;
 }
 h2 {
   margin: 16px 0 12px;
+  width: fit-content;
   font-size: clamp(38px, 4vw, 59px);
+}
+#faq:focus {
+  outline: none;
+}
+#faq:focus h2 {
+  outline: 2px solid var(--focus);
+  outline-offset: 5px;
+  border-radius: 0.25rem;
 }
 p {
   color: var(--muted);
@@ -91,27 +135,38 @@ p {
   border-bottom: 1px solid var(--line);
 }
 .questions summary {
-  padding: 20px 0;
+  position: relative;
+  padding: 20px 2em 20px 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 1em;
-  font: 700 21px/1.4 var(--sans);
+  font: 700 clamp(1.05rem, 3vw, 1.24rem)/1.4 var(--sans);
   letter-spacing: -0.03em;
   cursor: pointer;
+}
+.questions details[open] summary,
+.questions summary:hover {
+  color: var(--accent);
 }
 .questions summary::-webkit-details-marker {
   display: none;
 }
-.questions summary:after {
-  content: '+';
-  content: '+' / '';
-  color: var(--accent);
-  font-size: 26px;
+.questions summary::before,
+.questions summary::after {
+  content: '';
+  position: absolute;
+  right: 0.1em;
+  width: 0.8em;
+  border-top: 2px solid var(--accent);
 }
-.questions [open] summary:after {
-  content: '−';
-  content: '−' / '';
+.questions details:not([open]) summary::after {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .questions summary::after {
+    transition: transform 150ms var(--motion-ease);
+  }
 }
 .questions p {
   padding: 0 24px 20px 0;
@@ -119,6 +174,10 @@ p {
 @media (max-width: 740px) {
   .questions {
     display: block;
+    padding-block: 2rem;
+  }
+  .questions p {
+    padding-right: 0;
   }
 }
 </style>

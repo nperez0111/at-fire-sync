@@ -12,6 +12,8 @@ test('setup compares against the current key without changing the field or firin
   const file = new File([other + '\n'], 'key.txt')
   await reader.choose(file, input, () => generated)
   expect(report).toHaveBeenLastCalledWith(expect.stringContaining('doesn’t match'))
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining('Keep the file'))
+  expect(report).toHaveBeenLastCalledWith(expect.stringContaining('Save any new key separately'))
   const pending = reader.choose(file, input, () => generated)
   generated = other
   await pending

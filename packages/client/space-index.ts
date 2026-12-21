@@ -13,10 +13,10 @@ export function json(raw: Uint8Array): unknown {
   }
 }
 
-export const ref = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
+const ref = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
 export const name = v.pipe(v.string(), v.regex(/^[\w.-]{1,32}$/))
 export const id = v.pipe(v.string(), v.regex(/^[ -~]{1,64}$/))
-export const time = v.pipe(v.number(), v.minValue(0), v.maxValue(Number.MAX_SAFE_INTEGER / 100))
+const time = v.pipe(v.number(), v.minValue(0), v.maxValue(Number.MAX_SAFE_INTEGER / 100))
 export const position = v.strictTuple([time, id])
 export type Key = v.InferOutput<typeof position>
 export type Load = (ref: string) => Promise<Uint8Array>

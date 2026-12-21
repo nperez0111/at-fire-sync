@@ -1,5 +1,4 @@
 import {
-  sealed,
   type LocalCrypto,
   type Snapshot,
   type WriteResult,
@@ -10,6 +9,7 @@ import {
   type Preferences,
   type CustomRecord,
 } from './types.js'
+import { commitEncrypted } from './batch.js'
 import * as v from 'valibot'
 import { history, password, tabs } from './views.js'
 import { integer, nonempty, object, parse, required, text } from './validation.js'
@@ -114,16 +114,7 @@ export function recordWrites<T>(snapshot: Snapshot, crypto: LocalCrypto, format:
         const view = object(format.decode(value))
         if (fields) check(view.kind !== 'unsupported' && view.kind !== 'deleted')
       }
-      const encrypted = await crypto.encrypt(name, value)
-      return await snapshot.commit({
-        [sealed]: true,
-        did: snapshot.did,
-        keyId: snapshot.keyId,
-        ifRevision: snapshot.revision,
-        collection: name,
-        targetId: id,
-        records: [ttl ? { ...encrypted, ttl } : encrypted],
-      })
+      return await commitEncrypted(snapshot, crypto, name, [value], { ttl })
     } catch (error) {
       if (error instanceof SyncConflictError) return { status: 'conflict' }
       throw error

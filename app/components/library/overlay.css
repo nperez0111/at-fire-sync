@@ -85,6 +85,11 @@
   border: 0;
   border-top: 1px solid var(--line);
 }
-#library :deep(.commands button.danger:is(:hover, :focus-visible)) {
+#library :deep(.commands button.danger:focus-visible) {
   background: color-mix(in srgb, var(--error) 10%, transparent);
+}
+@media (hover: hover) {
+  #library :deep(.commands button.danger:hover) {
+    background: color-mix(in srgb, var(--error) 10%, transparent);
+  }
 }

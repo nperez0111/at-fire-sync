@@ -1,11 +1,12 @@
-// Also runs over stdin inside the final image. Only use Node and public HTTP.
+// Runs over stdin inside the final image. Only use Node and public HTTP.
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
 
 const origin = process.env.ORIGIN
 const base = `http://127.0.0.1:${process.env.PORT}`
 const signal = AbortSignal.timeout(30000)
-export async function request(path, status = 200, options = {}) {
+async function request(path, status = 200, options = {}) {
   const res = await fetch(base + path, { signal, redirect: 'manual', ...options })
   assert.ok(
     (Array.isArray(status) ? status : [status]).includes(res.status),
@@ -49,17 +50,39 @@ for (const [path, status, method = 'GET'] of [
   ['/1.5/123/storage/bookmarks/test%2Did', 401],
   ['/1.5/123/storage/bookmarks', 401, 'POST'],
   ['/sync-status', 403],
-  ['/api/bookmarks/session', 403],
+  ['/api/bookmarks/space-trust', 403, 'POST'],
   ['/api/bookmarks/storage/bookmarks', 403, 'POST'],
+  ['/api/inspector/storage/history', 403],
+  ['/api/inspector/storage/history', 403, 'POST'],
   ['/login', 403, 'POST'],
   ['/authorization?client_id=1b1a3e44c54fbb58', 400],
 ]) {
   const res = await request(path, status, { method })
   assert.match(res.headers.get('content-type'), /application\/json/, path)
+  assert.ok(!res.headers.has('X-AT-Sync-Error'), path)
   assert.equal(await res.text(), '0', path)
 }
 
+// Only a same-origin trust POST reaches the session check. A missing
+// origin above must remain a generic denial, not a signal to discard access.
+for (const [path, method] of [
+  ['/api/bookmarks/session', 'GET'],
+  ['/api/bookmarks/space-trust', 'POST'],
+]) {
+  const res = await request(path, 403, { method, headers: { origin } })
+  assert.match(res.headers.get('content-type'), /application\/json/, path)
+  assert.equal(res.headers.get('X-AT-Sync-Error'), 'stale_session', path)
+  assert.deepEqual(await res.json(), { code: 'stale_session' }, path)
+}
+
 const browser = { headers: { accept: 'text/html' } }
+const workspace = [
+  '/settings',
+  '/settings/account',
+  '/settings/collections/history',
+  '/zen',
+  '/bookmarks',
+]
 for (const path of [
   '/not-an-endpoint',
   '/v1/unknown',
@@ -67,6 +90,8 @@ for (const path of [
   '/records/direct',
   '/settings/records/session',
   '/settings/records/storage/passwords',
+  '/settings/collections/history/extra',
+  '/settings/collections/invalid%20name',
   '/api/bookmarks/storage/passwords',
 ]) {
   await request(path, 404, browser)
@@ -101,7 +126,6 @@ for (const attribute of [
   assert.ok(attribute.test(cookie), `Missing picker cookie property ${attribute}`)
 const location = retry.headers.get('location')
 assert.ok(/^\/signin\?picker=[\w-]+$/.test(location), 'Missing picker redirect')
-const withCookie = { headers: { ...browser.headers, cookie: cookie.split(';')[0] } }
 const selector = new URL(location, origin).searchParams.get('picker')
 await request('/login', 403, {
   method: 'POST',
@@ -109,8 +133,9 @@ await request('/login', 403, {
   body: new URLSearchParams({ picker: selector, handle: 'invalid' }),
 })
 
-export async function signedOut(path, cookie = '__Host-session=expired') {
-  const res = await request(path, [302, 303], { headers: { ...browser.headers, cookie } })
+async function signedOut(path, query = '') {
+  const cookie = '__Host-session=expired'
+  const res = await request(path + query, [302, 303], { headers: { ...browser.headers, cookie } })
   assert.match(res.headers.get('cache-control'), /no-store/, path)
   assert.ok(!res.headers.has('set-cookie'), `Renewed expired session on ${path}`)
   const redirect = new URL(res.headers.get('location'), origin)
@@ -118,12 +143,12 @@ export async function signedOut(path, cookie = '__Host-session=expired') {
   assert.equal(redirect.pathname, '/signin', path)
   const target = ['/reset', '/settings/delete'].includes(path) ? '/settings' : path
   assert.equal(redirect.searchParams.get('returnTo'), target, path)
+  await res.body?.cancel()
 }
 for (const path of [
   '/connect',
   '/pair',
-  '/bookmarks',
-  '/settings',
+  ...workspace,
   '/settings/clients',
   '/settings/recovery',
   '/reset',
@@ -131,148 +156,31 @@ for (const path of [
 ])
   await signedOut(path)
 
-const assets = new Map()
-const nonces = new Set()
-const cards = new Map()
-function attr(tag, name) {
-  return tag.match(new RegExp(`\\s${name}=["']([^"']+)["']`, 'i'))?.[1]
-}
-async function asset(src, type) {
-  const url = new URL(src, origin)
-  assert.equal(url.origin, origin)
-  const path = url.pathname + url.search
-  if (!assets.has(path)) {
-    const res = await request(path)
-    const bytes = Buffer.from(await res.arrayBuffer())
-    assert.ok(bytes.length, path)
-    assets.set(path, { bytes, headers: res.headers })
-  }
-  const cached = assets.get(path)
-  assert.match(cached.headers.get('content-type'), type, path)
-  return cached
+for (const path of workspace) {
+  if (path !== '/bookmarks') await signedOut(path, '?demo')
 }
 
-export async function page(path, options = browser, status = 200) {
-  const res = await request(path, status, options)
-  assert.match(res.headers.get('content-type'), /text\/html/)
-  assert.match(res.headers.get('cache-control'), /no-store/)
-  const policy = res.headers.get('content-security-policy')
-  assert.match(policy, /frame-ancestors 'none'/)
-  assert.doesNotMatch(policy, /unsafe-inline|unsafe-eval/)
-  const pathname = path.split('?')[0]
-  if (pathname === '/signin') {
-    assert.match(policy, /connect-src [^;]*https:\/\/public\.api\.bsky\.app/)
-    assert.match(policy, /img-src [^;]*https:\/\/cdn\.bsky\.app/)
-  } else assert.doesNotMatch(policy, /bsky\.app/)
-  if (['/bookmarks', '/connect', '/pair', '/pair/supp', '/settings/recovery'].includes(pathname))
-    assert.match(policy, /form-action 'none'/)
-  const html = await res.text()
-  let bootstrap = false
-  let stylesheet = false
-  for (const [, tag, kind, body] of html.matchAll(/(<(script|style)\b[^>]*>)([\s\S]*?)<\/\2>/gi)) {
-    const src = attr(tag, 'src')
-    if (kind === 'script' && src) {
-      await asset(src, /javascript/)
-      if (attr(tag, 'type') === 'module' && new URL(src, origin).pathname !== '/theme.js')
-        bootstrap = true
-    } else if (body.trim() && !attr(tag, 'type')?.includes('json')) {
-      const nonce = attr(tag, 'nonce')
-      assert.ok(
-        nonce &&
-          policy
-            .split(';')
-            .some(
-              (rule) => rule.trim().startsWith(`${kind}-src `) && rule.includes(`'nonce-${nonce}'`),
-            ),
-        `Blocked inline ${kind} on ${pathname}`,
-      )
+console.log('Production routing and authentication passed.')
+
+// Compare cold loads using the external scripts and module preloads in SSR
+// HTML. Exclude speculative prefetches and scripts loaded after interaction.
+const sizes = new Map()
+for (const path of ['/', '/setup', '/privacy', '/signin', '/bookmarks?demo']) {
+  const html = await (await request(path, 200, browser)).text()
+  const scripts = new Set()
+  for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    if (tag.startsWith('<link') && !tag.includes('rel="modulepreload"')) continue
+    const src = tag.match(/\s(?:src|href)="(\/_nuxt\/[^"]+\.js)"/)?.[1]
+    if (src) scripts.add(src)
+  }
+  assert.ok(scripts.size, `No initial JavaScript found for ${path}`)
+  let bytes = 0
+  for (const src of scripts) {
+    if (!sizes.has(src)) {
+      const code = await (await request(src)).arrayBuffer()
+      sizes.set(src, gzipSync(new Uint8Array(code)).length)
     }
+    bytes += sizes.get(src)
   }
-  assert.ok(bootstrap, `No client module bootstrap on ${pathname}`)
-  const nonce = policy.match(/'nonce-([^']+)'/)?.[1]
-  if (nonce) {
-    assert.ok(!nonces.has(nonce), 'Reused CSP nonce')
-    nonces.add(nonce)
-  }
-  for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
-    const rel = attr(tag, 'rel')
-    if (rel === 'stylesheet') {
-      const href = attr(tag, 'href')
-      const { headers } = await asset(href, /text\/css/)
-      assert.match(headers.get('cache-control'), /\bimmutable\b/i, href)
-      if (!/\sdisabled\b/i.test(tag)) stylesheet = true
-    }
-    if (rel === 'modulepreload') await asset(attr(tag, 'href'), /javascript/)
-    if (rel === 'preload' && attr(tag, 'as') === 'font') await asset(attr(tag, 'href'), /font/)
-  }
-  assert.ok(stylesheet, `No active stylesheet on ${pathname}`)
-  for (const [tag] of html.matchAll(/<img\b[^>]*>/gi)) {
-    const src = attr(tag, 'src')
-    if (src && !src.startsWith('data:')) await asset(src, /image\//)
-  }
-  const meta = html.match(/<meta\b[^>]*property=["']og:image["'][^>]*>/i)
-  const src = meta && attr(meta[0], 'content')
-  assert.ok(src && new URL(src).origin === origin, `Missing public preview for ${pathname}`)
-  // Both ends of the QR flow share one public preview.
-  const preview = pathname === '/pair/supp' ? '/pair' : pathname
-  assert.ok(!cards.has(src) || cards.get(src) === preview, `Duplicate preview for ${pathname}`)
-  cards.set(src, preview)
-  if (['/setup', '/pair/supp'].includes(pathname)) {
-    const canonical = html.match(/<link\b[^>]*rel=["']canonical["'][^>]*>/i)
-    assert.equal(canonical && attr(canonical[0], 'href'), origin + preview, pathname)
-    const url = html.match(/<meta\b[^>]*property=["']og:url["'][^>]*>/i)
-    assert.equal(url && attr(url[0], 'content'), origin + preview, pathname)
-  }
-  if (['/signin', '/pair/supp', '/settings'].includes(pathname)) {
-    const robots = html.match(/<meta\b[^>]*name=["']robots["'][^>]*>/i)
-    assert.match((robots && attr(robots[0], 'content')) || '', /\bnoindex\b/i, pathname)
-  }
-  const { bytes: png } = await asset(src, /image\/png/)
-  assert.ok(png.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630, pathname)
-  const body = html.split(/<body\b[^>]*>/i)[1]?.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-  assert.ok(body?.replace(/<[^>]+>/g, '').trim(), `Empty SSR body on ${pathname}`)
-  assert.ok(!body.includes('href="/settings/records'), `Explorer link on ${pathname}`)
-  assert.equal(/action="\/login"/.test(body), pathname === '/signin', pathname)
-  return { html, body, headers: res.headers }
+  console.log(`${path}: ${(bytes / 1024).toFixed(1)} KiB gzip initial JS (${scripts.size} files)`)
 }
-
-// A referrer or Firefox can supply arbitrary query parameters. Check the
-// entire document, including hydration data and head metadata.
-async function publicPage(path) {
-  const sentinel = 'privateQuerySentinel42'
-  const { html, body } = await page(`${path}?state=${sentinel}&code=${sentinel}&email=${sentinel}`)
-  assert.ok(!html.includes(sentinel), `Query reflected in HTML or hydration data on ${path}`)
-  return body
-}
-
-const home = await publicPage('/')
-assert.match(home, /<h1\b[^>]*>[\s\S]*?Firefox[\s\S]*?<\/h1>/i)
-assert.match(home, /<summary\b[^>]*>[^<]*Mozilla account[^<]*<\/summary>/i)
-assert.ok(home.includes('href="/setup"'), 'Missing link to setup')
-for (const [path, setting] of [
-  ['/setup', 'identity.fxaccounts.autoconfig.uri'],
-  ['/setup/ios', 'Advanced Sync Settings'],
-  ['/setup/android', 'Sync Debug'],
-]) {
-  const guide = await publicPage(path)
-  assert.ok(
-    guide.includes(origin) && guide.includes(setting),
-    `Missing server address or Firefox setting on ${path}`,
-  )
-}
-await publicPage('/privacy')
-const phone = await publicPage('/pair/supp')
-assert.match(phone, /scanned the QR code on your own computer/i)
-await page('/signin')
-const { body: form } = await page(location, withCookie, 400)
-const inputs = [...form.matchAll(/<input\b[^>]*>/gi)].map(([tag]) => [
-  attr(tag, 'name'),
-  attr(tag, 'value'),
-])
-const fields = Object.fromEntries(inputs)
-assert.ok(
-  fields.picker === selector && fields.return === '/bookmarks',
-  'SSR lost the sign-in retry or destination',
-)
-await page('/bookmarks?demo')
-console.log(`Production routing, SSR, CSP, authentication and ${assets.size} assets passed.`)

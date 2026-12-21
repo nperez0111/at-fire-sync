@@ -3,6 +3,9 @@ import { post } from './form.js'
 
 // One encrypted slot shared by tabs. Never persist the session wrapping key.
 const slot = 'at-fire-sync:recovery'
+export function clearRecoverySession() {
+  localStorage.removeItem(slot)
+}
 const importKey = (raw, usage) =>
   crypto.subtle.importKey('raw', decode(raw), 'AES-GCM', false, [usage])
 
@@ -10,7 +13,9 @@ async function store(name, value, wrappingKey) {
   const key = await importKey(wrappingKey, 'encrypt')
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, text.encode(value))
-  localStorage.setItem(name, JSON.stringify([encode(iv), encode(new Uint8Array(sealed))]))
+  const saved = JSON.stringify([encode(iv), encode(new Uint8Array(sealed))])
+  localStorage.setItem(name, saved)
+  return saved
 }
 
 async function open(saved, wrappingKey) {
@@ -28,7 +33,7 @@ export async function setupKey(wrappingKey, generate) {
       try {
         return {
           value: await open(saved, wrappingKey),
-          note: 'Your previous setup key is still valid. Check your saved copy below.',
+          note: 'You’re resuming an unfinished setup. This is the same key. Check your saved copy before connecting.',
         }
       } catch {
         // Different session, expired key or invalid ciphertext. Warn before continuing.
@@ -39,7 +44,7 @@ export async function setupKey(wrappingKey, generate) {
     return {
       value,
       note: saved
-        ? 'The previous setup key is unavailable. Save this new key before connecting.'
+        ? 'This browser couldn’t reopen an unfinished setup. Keep any saved keys. If this is your first connection, save this new key separately.'
         : '',
     }
   }
@@ -48,7 +53,7 @@ export async function setupKey(wrappingKey, generate) {
   } catch {
     return {
       value: generate(),
-      note: 'This browser can’t keep your setup key through a reload. Save this key and finish in this tab.',
+      note: 'This browser can’t keep your setup key through a reload. Save it separately and finish in this tab.',
     }
   }
 }
@@ -56,7 +61,10 @@ export async function setupKey(wrappingKey, generate) {
 export async function remember(value, wrappingKey) {
   try {
     localStorage.removeItem(draft)
-    await store(slot, value, wrappingKey)
+    const saved = await store(slot, value, wrappingKey)
+    return () => {
+      if (localStorage.getItem(slot) === saved) clearRecoverySession()
+    }
   } catch {
     // Private browsing or a full store must not interrupt Firefox sign-in.
   }

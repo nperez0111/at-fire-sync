@@ -6,12 +6,20 @@ import SetupValue from '~/components/setup/Value.vue'
 
 <template>
   <SetupGuide platform="configure">
+    <template #profile>
+      <details>
+        <summary>Want a separate profile?</summary>
+        Use your current profile to bring bookmarks and passwords with you. To keep them separate,
+        open <code>about:profiles</code> in a new tab, create a new profile and launch it. Continue
+        setup in that profile.
+      </details>
+    </template>
     <template #default="{ origin }">
       <ol>
         <li>
-          In your current Firefox profile, open a new tab. Paste this into the address bar, press
-          <strong>Enter</strong> and accept the warning if asked.
+          In a new Firefox tab, paste
           <SetupValue id="config" text="about:config" />
+          in the address bar. Press <strong>Enter</strong> and accept the warning if asked.
         </li>
         <li>
           Search for this preference:
@@ -27,9 +35,9 @@ import SetupValue from '~/components/setup/Value.vue'
           </details>
         </li>
         <li>
-          Paste this address exactly as shown, without a slash at the end. Press
+          Copy this address, paste it without a slash at the end and press
           <strong>Enter</strong> to save.
-          <SetupValue id="account" :text="origin" />
+          <SetupValue id="desktop-server" :text="origin" address />
         </li>
       </ol>
     </template>

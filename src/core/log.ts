@@ -5,8 +5,43 @@ import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 
+export type SummaryStage =
+  | 'session'
+  | 'restore'
+  | 'lock'
+  | 'policy'
+  | 'generation'
+  | 'list'
+  | 'owner'
+  | 'head'
+  | 'index'
+  | 'guard'
+  | 'sentinel'
+export type SummaryReason =
+  | 'missing'
+  | 'authorization'
+  | 'rate'
+  | 'quota'
+  | 'provider'
+  | 'format'
+  | 'invalid'
+  | 'timeout'
+  | 'reset'
+  | 'changed'
+  | 'incomplete'
+  | 'ambiguous'
+  | 'unavailable'
+export type SummaryDiagnostic = {
+  event: 'summary_failed'
+  stage: SummaryStage
+  reason: SummaryReason
+  status: number
+  calls: number
+}
+
 // Keep the event vocabulary closed. Never accept free-form URLs, errors or identifiers.
 type Event =
+  | SummaryDiagnostic
   | {
       event: 'dashboard'
       session_ms: number
@@ -21,6 +56,7 @@ type Event =
       status: number
       duration_ms: number
       reason?:
+        | 'stale_session'
         | 'recovery_key_mismatch'
         | 'reset_in_progress'
         | 'missing_generation'

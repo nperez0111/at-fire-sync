@@ -137,47 +137,51 @@ test('sign-in explains client rejection and denial without reflecting provider d
   }
 })
 
-test.each(['/settings/clients', '/bookmarks'])(
-  'OAuth redirects bind the callback to its browser and preserve %s',
-  async (target) => {
-    const db = new Store(':memory:')
-    const origin = 'https://sync.example.org'
-    let callbacks = 0
-    try {
-      const oauth = {
-        async authorize(_handle: string, { state }: { state: string }) {
-          await db.set('state:fixture', { appState: state })
-          return new URL('https://provider.example.org/authorize')
-        },
-        callback() {
-          callbacks++
-          return { session: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } }
-        },
-      } as unknown as Service['oauth']
-      const app = testApp(db, origin, { oauth })
-      const login = await app.request('/login', {
-        method: 'POST',
-        headers: { origin },
-        body: `handle=user.example.org&return=${target}`,
-      })
-      expect(login.status).toBe(303)
-      const cookie = login.headers.get('set-cookie')!.split(';')[0]
-      expect(cookie).toMatch(/^__Host-flow=/)
-      const path = '/callback?state=fixture'
-      const unmatched = await app.request(path, { headers: { accept: 'text/html' } })
-      expect(unmatched.status).toBe(403)
-      expect(await unmatched.text()).toContain('sign-in expired')
-      const callback = await app.request(path, { headers: { cookie } })
-      expect(callback.status).toBe(303)
-      expect(callback.headers.get('location')).toBe(target)
-      expect(callback.headers.get('set-cookie')).toMatch(/^__Host-session=/)
-      expect((await app.request(path, { headers: { cookie } })).status).toBe(403)
-      expect(callbacks).toBe(1)
-    } finally {
-      await db.close()
-    }
-  },
-)
+test.each([
+  '/settings',
+  '/settings/account',
+  '/settings/clients',
+  '/bookmarks',
+  '/zen',
+  '/settings/collections/Custom.1',
+])('OAuth redirects bind the callback to its browser and preserve %s', async (target) => {
+  const db = new Store(':memory:')
+  const origin = 'https://sync.example.org'
+  let callbacks = 0
+  try {
+    const oauth = {
+      async authorize(_handle: string, { state }: { state: string }) {
+        await db.set('state:fixture', { appState: state })
+        return new URL('https://provider.example.org/authorize')
+      },
+      callback() {
+        callbacks++
+        return { session: { did: 'did:plc:abcdefghijklmnopqrstuvwx' } }
+      },
+    } as unknown as Service['oauth']
+    const app = testApp(db, origin, { oauth })
+    const login = await app.request('/login', {
+      method: 'POST',
+      headers: { origin },
+      body: `handle=user.example.org&return=${target}`,
+    })
+    expect(login.status).toBe(303)
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]
+    expect(cookie).toMatch(/^__Host-flow=/)
+    const path = '/callback?state=fixture'
+    const unmatched = await app.request(path, { headers: { accept: 'text/html' } })
+    expect(unmatched.status).toBe(403)
+    expect(await unmatched.text()).toContain('sign-in expired')
+    const callback = await app.request(path, { headers: { cookie } })
+    expect(callback.status).toBe(303)
+    expect(callback.headers.get('location')).toBe(target)
+    expect(callback.headers.get('set-cookie')).toMatch(/^__Host-session=/)
+    expect((await app.request(path, { headers: { cookie } })).status).toBe(403)
+    expect(callbacks).toBe(1)
+  } finally {
+    await db.close()
+  }
+})
 
 test('confidential AT client exposes only its public signing key and keeps Firefox discovery separate', async () => {
   const dir = mkdtempSync(tmpdir() + '/at-fire-')

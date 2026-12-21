@@ -7,7 +7,12 @@ import type { RequestContext } from '../http/context.ts'
 import { resetCallback } from './reset.ts'
 import { authorization, currentLogin, type LoginFlow } from '../oauth/client.ts'
 import { preflight } from '../oauth/preflight.ts'
-import { destination, handleWithoutRecoveryKey, type SigninPage } from '../../shared/auth.ts'
+import {
+  destination,
+  handleWithoutRecoveryKey,
+  signinTarget,
+  type SigninPage,
+} from '../../shared/auth.ts'
 import { ResetFailure } from '../http/errors.ts'
 import { check, Failure } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
@@ -56,7 +61,7 @@ async function loadPicker(
 export async function signinPage(ctx: RequestContext, event: H3Event): Promise<SigninPage> {
   const params = ctx.url.searchParams
   const picker = params.get('picker')
-  if (!picker) return { target: destination(params.get('returnTo')) }
+  if (!picker) return { target: signinTarget(params) }
   const page = await loadPicker(ctx, event, picker)
   if (!page) return { target: '/connect', error: 'expired' }
   return { picker, target: page.target, handle: page.handle, error: page.error }
@@ -170,7 +175,7 @@ export async function callback(ctx: RequestContext, event: H3Event) {
         loginFlow.issued === result.session.did && (await db.get(keys.at(loginFlow.issued))),
         403,
       )
-    return (await session(ctx, event, result.session.did, mobile, target)).response
+    return (await session(ctx, event, result.session.did, mobile, target, true)).response
   })
 }
 

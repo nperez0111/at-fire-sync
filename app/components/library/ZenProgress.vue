@@ -20,9 +20,7 @@ const { state } = useLibrary()
   display: grid;
   gap: 12px;
   padding: 12px 9px 18px;
-  font:
-    500 14px/1.5 system-ui,
-    sans-serif;
+  font: 500 14px/1.5 var(--sans);
 }
 .zen-progress progress {
   width: 100%;

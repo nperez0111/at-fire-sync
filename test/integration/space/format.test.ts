@@ -82,7 +82,7 @@ test('settings identifies a blocked Space separately from transient failures', a
     const status = { error: 'format', lastFailure: 123 }
     await db.set(keys.syncStatus(did), status)
     const response = await app.request('/api/settings', { headers })
-    expect((await response.json()).status).toEqual(status)
+    expect((await response.json()).status).toEqual({ ...status, spaceIssue: 'unavailable' })
   } finally {
     await db.close()
   }

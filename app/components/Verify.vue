@@ -24,9 +24,11 @@ const local = ref(false)
 const status = ref('')
 const phase = ref(props.linked ? 'ready' : 'loading')
 const saved = ref(false)
+const accessNote =
+  'Connecting saves your encrypted key in this browser. Anyone using it while you’re signed in can view Sync data. Choose Lock Sync data in your account menu to remove the key.'
 const profileHelp = ref(false)
 const visible = ref(false)
-const copyLabel = ref('Copy key')
+const copyFeedback = ref('')
 const busy = computed(() => phase.value === 'busy')
 const pending = computed(() => phase.value === 'pending')
 const mismatch = computed(() => phase.value === 'mismatch')
@@ -97,17 +99,17 @@ async function copy() {
   try {
     await navigator.clipboard.writeText(field.value.trim())
     if (signal.aborted) return
-    copyLabel.value = 'Copied ✓'
+    copyFeedback.value = 'Key copied. Paste it into your password manager.'
   } catch {
     if (signal.aborted) return
     field.focus()
     field.select()
-    copyLabel.value = 'Copy selected text'
+    copyFeedback.value = 'Copy the selected key manually.'
   }
   clearTimeout(copying)
   copying = setTimeout(() => {
-    copyLabel.value = 'Copy key'
-  }, 2500)
+    copyFeedback.value = ''
+  }, 6000)
 }
 async function submit(method?: 'local' | 'passkey') {
   if (
@@ -149,8 +151,8 @@ async function submit(method?: 'local' | 'passkey') {
     clear()
     phase.value = 'pending'
     status.value = mobile
-      ? 'Your account will open when Firefox starts syncing.'
-      : 'Firefox accepted your sign-in. Your account will open when syncing starts.'
+      ? 'Keep Firefox open and check its Sync settings.'
+      : 'Firefox accepted your sign-in. Keep Firefox open. Overview will open when syncing starts.'
     void watchSync(signal, (text) => {
       status.value = text
     })
@@ -169,16 +171,29 @@ async function submit(method?: 'local' | 'passkey') {
 }
 </script>
 <template>
-  <div class="af-setup">
-    <p class="af-kicker">AT Fire Sync / Account</p>
+  <div class="af-setup" :class="{ 'new-key': !linked && !pending && !mismatch }">
+    <p class="af-kicker"><img src="/mark.svg" width="36" height="36" alt="" /> Firefox setup</p>
     <div id="connect-controls" :data-account-binding="binding">
       <h1>
-        {{ linked ? 'Connect Firefox' : pending ? 'Connecting Firefox' : 'Save your recovery key' }}
+        {{
+          pending
+            ? 'Connecting Firefox…'
+            : linked || mismatch
+              ? 'Welcome back'
+              : 'Save your recovery key'
+        }}
       </h1>
+      <p v-if="linked || pending || mismatch" class="identity">
+        Signed in as <strong>{{ username }}</strong>
+      </p>
       <div class="af-panel">
-        <p v-if="reset">Sync has been reset. Replace your old key with this one.</p>
         <template v-if="!pending && !mismatch">
+          <p v-if="linked" class="af-note">{{ accessNote }}</p>
+          <p v-if="reset">
+            Sync was reset. Your old key won’t unlock the new Sync data. Save this key separately.
+          </p>
           <template v-if="linked">
+            <p>Unlock this device to connect Firefox to your synced data.</p>
             <button
               type="button"
               class="af-action"
@@ -214,11 +229,18 @@ async function submit(method?: 'local' | 'passkey') {
               :hidden="phase === 'loading'"
               @submit.prevent="submit()"
             >
-              <p v-if="!linked">
-                This key unlocks your synced data on other devices. Save it as the password for AT
-                Fire Sync in your password manager, or download a copy.
-              </p>
-              <label for="username">Atmosphere account</label>
+              <template v-if="!linked">
+                <p v-if="!reset" class="af-note">
+                  <strong>Already connected Firefox?</strong> Stop and check the server address and
+                  Atmosphere account. Keep your original key.
+                </p>
+                <p>
+                  To unlock Sync on other devices, save your handle as the
+                  <strong>username</strong> and this key as the <strong>password</strong> in your
+                  password manager.
+                </p>
+              </template>
+              <label for="username">{{ linked ? 'Atmosphere account' : 'Signed in as' }}</label>
               <input
                 id="username"
                 name="username"
@@ -237,23 +259,30 @@ async function submit(method?: 'local' | 'passkey') {
                 :readonly="busy"
                 @input="checkGenerated"
               />
+              <button v-if="!linked" type="button" class="af-action copy-key" @click="copy">
+                Copy key
+              </button>
+              <p v-if="!linked" role="status">{{ copyFeedback }}</p>
               <div class="af-row">
+                <button v-if="linked" type="button" class="af-small" @click="copy">Copy key</button>
                 <button type="button" class="af-small" @click="visible = !visible">
                   {{ visible ? 'Hide key' : 'Show key' }}
-                </button>
-                <button type="button" class="af-small" aria-live="polite" @click="copy">
-                  {{ copyLabel }}
                 </button>
                 <button
                   v-if="!linked"
                   type="button"
                   class="af-small"
                   id="download-backup"
+                  aria-describedby="download-warning"
                   @click="download"
                 >
                   Download key
                 </button>
               </div>
+              <p v-if="linked" role="status">{{ copyFeedback }}</p>
+              <p v-if="!linked" id="download-warning">
+                The downloaded file is unencrypted. Keep it private.
+              </p>
               <KeyFile
                 :field="recovery"
                 :disabled="busy"
@@ -261,13 +290,14 @@ async function submit(method?: 'local' | 'passkey') {
                 @input="fileInput"
               />
               <div v-if="!linked" id="af-generated">
-                <p class="af-note">
-                  Keep your key private. The downloaded file isn’t encrypted. We can’t recover a
-                  lost key for you.
+                <p class="af-note">{{ accessNote }}</p>
+                <p class="af-note" id="lost-key">
+                  If you lose this key, neither we nor your Atmosphere provider can recover it.
                 </p>
                 <label
                   ><input
                     id="key-saved"
+                    aria-describedby="lost-key"
                     type="checkbox"
                     required
                     autocomplete="off"
@@ -293,10 +323,25 @@ async function submit(method?: 'local' | 'passkey') {
                   }}
                 </button>
               </p>
-              <p v-if="linked"><a href="/reset">Forgot your recovery key?</a></p>
             </form>
           </component>
         </template>
+        <details v-if="!pending && (linked || mismatch)">
+          <summary>Forgot your recovery key?</summary>
+          <p>
+            Keep working devices signed in. Check that the server address and Atmosphere account
+            match the ones you used to set up Sync.
+          </p>
+          <p>
+            Look for AT Fire Sync in your password manager or search your downloads for an
+            <strong>at-fire-sync-recovery-key</strong> .txt file.
+          </p>
+          <p>
+            If you changed servers, a passkey from the previous host won’t unlock Sync here. On the
+            original server, try <strong>Account → Security → Passkeys &amp; recovery</strong>
+            with a passkey or a recent unlock to view your key.
+          </p>
+        </details>
         <output aria-live="polite" :data-pending="pending ? 'true' : undefined">{{
           status
         }}</output>
@@ -308,7 +353,7 @@ async function submit(method?: 'local' | 'passkey') {
             >Seeing “Account limit reached for this profile”? ↗</a
           >
         </p>
-        <p v-if="pending" id="view-account"><a href="/settings">View account &amp; devices →</a></p>
+        <p v-if="pending" id="view-account"><a href="/settings">Open Overview →</a></p>
       </div>
     </div>
     <noscript>Turn on JavaScript to connect Firefox.</noscript>
@@ -316,11 +361,81 @@ async function submit(method?: 'local' | 'passkey') {
   </div>
 </template>
 <style scoped>
+.af-setup {
+  max-width: 39rem;
+}
+.af-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.af-setup h1 {
+  font-size: clamp(2.15rem, 5vw, 3rem);
+  margin-bottom: 0.5rem;
+}
+.identity,
+#download-warning {
+  color: var(--muted);
+}
+.identity strong {
+  color: var(--ink);
+}
+#download-warning {
+  font-size: 0.9rem;
+  margin-bottom: 0;
+}
+.af-row {
+  justify-content: flex-start;
+}
+.copy-key {
+  width: 100%;
+}
+.new-key .af-note {
+  margin-block: 1rem;
+}
+.new-key #af-generated {
+  border-top: 1px solid var(--line);
+  margin-top: 1.25rem;
+}
+@media (max-width: 32rem) {
+  .new-key {
+    margin-top: 1rem;
+    line-height: 1.4;
+  }
+  .new-key .af-kicker {
+    margin-block: 0 0.5rem;
+  }
+  .new-key .af-kicker img {
+    display: none;
+  }
+  .new-key h1 {
+    font-size: clamp(1.6rem, 7.6vw, 2.15rem);
+  }
+  .new-key .af-panel {
+    padding: 1rem;
+  }
+  .new-key .af-note {
+    padding: 0.6rem 0.75rem;
+  }
+  .new-key input:not([type='checkbox']) {
+    padding: 0.6rem;
+    margin-block: 0.3rem 0.65rem;
+  }
+  .new-key .af-row {
+    margin-top: 0.75rem;
+  }
+}
+#key-form > p:first-child {
+  margin-top: 0;
+}
+#use-local-key {
+  margin: 0 0.5rem 0.5rem 0;
+}
 .af-note {
   font-size: 0.95rem;
   padding: 0.75rem 1rem;
   background: var(--paper);
-  border-left: 3px solid #ff985c;
+  border-left: 3px solid var(--action-primary);
   margin: 1.4rem 0;
 }
 output[data-pending] {

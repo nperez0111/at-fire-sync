@@ -1,6 +1,7 @@
 import { OAuthCallbackError, OAuthResponseError } from '@atproto/oauth-client-node'
 import type { H3Event } from 'nitro'
 import { Failure, RecoveryKeyMismatch } from '../core/validation.ts'
+import { StaleSession } from '../account/page-binding.ts'
 import { UnsupportedFormat } from '../space/format.ts'
 import { SpaceFailure } from '../space/personal.ts'
 
@@ -93,7 +94,9 @@ function signInDetails(error: unknown, status: number, path: string) {
 }
 
 export function recordsReason(error: unknown, path: string) {
-  if (!path.startsWith('/api/bookmarks/')) return
+  if (error instanceof StaleSession && /^\/api\/bookmarks\/(session|space-trust)\/?$/.test(path))
+    return 'stale_session'
+  if (!/^\/api\/(bookmarks|inspector|passwords|devices)\//.test(path)) return
   if (error instanceof RecoveryKeyMismatch) return 'recovery_key_mismatch'
   if (error instanceof UnsupportedFormat) return 'unsupported_format'
   if (error instanceof SpaceFailure) return error.reason
@@ -146,7 +149,8 @@ export function failureResponse(
   const status = statusOf(error)
   const path = event.url.pathname
   if (code) {
-    const response = Response.json({ code }, { status })
+    // Let an active browser view revoke access before the body arrives.
+    const response = Response.json({ code }, { status, headers: { 'X-AT-Sync-Error': code } })
     if (status === 503) response.headers.set('retry-after', '10')
     return response
   }

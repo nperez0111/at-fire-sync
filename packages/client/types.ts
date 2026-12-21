@@ -57,8 +57,12 @@ export interface Snapshot {
 }
 
 export interface LocalCrypto {
-  /** Verify ciphertext HMAC before decryption and check inner/outer IDs. */
-  decrypt(collection: string, record: StoredRecord): Promise<unknown>
+  /** Verify ciphertext HMAC, parse plaintext (default JSON.parse), then check inner/outer IDs. */
+  decrypt(
+    collection: string,
+    record: StoredRecord,
+    parse?: (text: string) => unknown,
+  ): Promise<unknown>
   /** Encrypt a complete JSON object with a fresh IV. Does not authorize a write. */
   encrypt(
     collection: string,

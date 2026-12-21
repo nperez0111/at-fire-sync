@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { createCipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
+import { CollectionConflictError } from '../../../src/client/collections/errors.ts'
+import { openInspector, validateInspectorDraft } from '../../../src/client/inspector.ts'
+import { prepareUnlock } from '../../../src/client/library-unlock.ts'
+import { openHistory } from '../../../src/client/history-source.ts'
+import { openPasswords } from '../../../src/client/passwords.ts'
+import { openDevices } from '../../../src/client/devices.ts'
+import { marker } from '../../support/generation.ts'
 import {
   createClient,
   createSyncStorage,
@@ -12,6 +19,7 @@ import {
 import { handoff } from '../../../src/client/bookmark-links.ts'
 import { addBookmark } from '../../../src/client/bookmark-add.ts'
 import { bookmarkSource, openBookmarkSnapshot } from '../../../src/client/bookmark-source.ts'
+import { previewLibrary } from '../../../src/client/library/preview.ts'
 import { zenSource, zenChanges } from '../../../src/client/zen-source.ts'
 import { hash } from '../../../src/core/crypto.ts'
 import { Store } from '../../../src/core/store.ts'
@@ -64,6 +72,514 @@ const keys = record(root, {
   collections: { bookmarks: pair(bookmarks) },
 })
 const url = 'https://example.org/'
+
+test('inspector review matches actual encrypted size at the final AES block', async () => {
+  const crypto = await (await importRecoveryKey(recoveryKey)).openKeys(keys)
+  const note = { id: 'a', title: '星' }
+  note.title += 'x'.repeat(196511 - Buffer.byteLength(JSON.stringify(note)))
+  const review = () => validateInspectorDraft('notes', 'a', JSON.stringify(note, null, 2))
+  assert.deepEqual(review(), note)
+  await crypto.encrypt('notes', note)
+  note.title += 'x'
+  assert.throws(review, /256 KiB/)
+  await assert.rejects(crypto.encrypt('notes', note))
+  note.title = 'x'.repeat(200 * 1024)
+  assert.throws(review, /256 KiB/)
+})
+
+test('inspector review validates raw tab timestamps and history fields before encryption', () => {
+  for (const lastUsed of [' ', '1', 1.5, -1, null]) {
+    const tabs = [{ title: 'Example', urlHistory: [url], lastUsed }]
+    assert.throws(() =>
+      validateInspectorDraft('tabs', 'a', JSON.stringify({ id: 'a', clientName: 'Phone', tabs })),
+    )
+  }
+  const entry = { id: 'a', histUri: url, visits: [{ date: 1, type: 1 }] }
+  for (const change of [
+    { title: null },
+    { visits: [{ date: '1', type: 1 }] },
+    { visits: [{ date: 1, type: 10 }] },
+  ])
+    assert.throws(() =>
+      validateInspectorDraft('history', 'a', JSON.stringify({ ...entry, ...change })),
+    )
+})
+
+test('inspector validates drafts without disclosing invalid plaintext or dropping custom fields', () => {
+  const note = { id: 'a', title: 'private', other: { nested: [1, null, false] } }
+  assert.deepEqual(validateInspectorDraft('notes', 'a', JSON.stringify(note)), note)
+  for (const [collection, text] of [
+    ['notes', '{"id":"a","title":"private","title":2}'],
+    ['notes', '{"id":"a","private":9007199254740993}'],
+    ['notes', '{"id":"a","private":'],
+    ['notes', '{"id":"a","deleted":true}'],
+    ['notes', '{"id":"private"}'],
+    ['history', '{"id":"a","histUri":"javascript:private","visits":[{"date":1,"type":1}]}'],
+    ['tabs', '{"id":"a","clientName":"private","tabs":[{"urlHistory":[]}]}'],
+    ['clients', '{"id":"a","commands":[]}'],
+  ]) {
+    assert.throws(
+      () => validateInspectorDraft(collection, 'a', text),
+      (error: unknown) => {
+        assert.ok(error instanceof Error)
+        assert.doesNotMatch(error.message, /private/)
+        return true
+      },
+    )
+  }
+})
+
+test('inspector locks on unauthorized reads and writes, ignoring replies after lock', async () => {
+  const account = { did, keyId, binding: 'fixture' }
+  const note = { id: 'note', title: 'private' }
+  try {
+    for (const status of [401, 403, 409]) {
+      for (const method of ['GET', 'POST']) {
+        const owner = new AbortController()
+        let denied = false
+        vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+          if (denied && init.method === method)
+            return status === 409
+              ? Response.json({ code: 'recovery_key_mismatch' }, { status })
+              : new Response(null, { status })
+          if (path.endsWith('/info/collections'))
+            return Response.json({ notes: 1 }, { headers: { 'X-AT-Sync-Revision': 'fixture' } })
+          return Response.json([path.includes('/storage/crypto?') ? keys : record(fallback, note)])
+        })
+        const lock = vi.fn(() => owner.abort())
+        const prepared = await prepareUnlock(account, recoveryKey, owner.signal)
+        const session = await openInspector(prepared, 'notes', owner.signal, lock)
+        assert.deepEqual((await session.page()).records[0].value, note)
+        denied = true
+        await assert.rejects(
+          method === 'GET' ? session.page() : session.save(note.id, { ...note, title: 'edit' }),
+          { name: 'AbortError' },
+        )
+        assert.equal(lock.mock.calls.length, 1)
+      }
+    }
+    const old = new AbortController()
+    const lock = vi.fn()
+    vi.stubGlobal('fetch', async () => {
+      old.abort()
+      return new Response(null, { status: 403 })
+    })
+    const prepared = await prepareUnlock(account, recoveryKey, old.signal)
+    await assert.rejects(openInspector(prepared, 'notes', old.signal, lock), {
+      name: 'AbortError',
+    })
+    assert.equal(lock.mock.calls.length, 0)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('inspector pages and edits encrypted records, preserving expiry and reopening after save', () =>
+  exerciseCollections('inspector'))
+test('devices join tabs by ID, preserve them on rename and delete them with the client', () =>
+  exerciseCollections('devices'))
+
+async function exerciseCollections(view: 'inspector' | 'devices') {
+  const db = new Store(':memory:')
+  try {
+    const origin = 'https://storage.example.org'
+    const pds = space(did, keyId)
+    const proof = createHash('sha256')
+      .update('AT Firefox binding v1:' + recoveryKey.slice(14))
+      .digest('base64url')
+    const app = testApp(db, origin, {
+      getRemote: async () => async (op, args, missing) =>
+        op === 'getRecord' && args.rkey === 'generation'
+          ? marker(did, keyId, proof)
+          : pds.call(op, args, missing),
+    })
+    const cookie = await browserCookie(db, did)
+    const binding = pageHeaders(origin, did, cookie)['x-account-binding']
+    const expires = Math.floor(Date.now() / 1000) + 3600
+    const history = {
+      id: 'a',
+      histUri: url,
+      visits: [{ date: 1700000000000000, type: 1 }],
+      extra: true,
+    }
+    const tabs = { id: 'phone', clientName: 'Phone', tabs: [{ title: 'Tab', urlHistory: [url] }] }
+    const rows = Array.from({ length: 100 }, (_, i) =>
+      record(fallback, { ...history, id: `b${i}` }),
+    )
+    const login = {
+      id: 'login',
+      hostname: 'https://example.org',
+      username: 'test',
+      password: 'fixture',
+      timePasswordChanged: 10,
+      extra: true,
+    }
+    await pds.seed({
+      modified: 1,
+      collections: {
+        ':crypto': { modified: 1, items: { ':keys': keys } },
+        ':meta': {
+          modified: 1,
+          items: {
+            ':global': { id: 'global', modified: 1, payload: '{"storageVersion":5}' },
+            ':bad': { id: 'bad', modified: 1, payload: '{"private":1,"private":2}' },
+          },
+        },
+        ':clients': {
+          modified: 1,
+          items: {
+            ...(view === 'devices'
+              ? { ':invalid': record(fallback, { id: 'invalid', name: '\u200b ' }) }
+              : {}),
+            ':phone': record(fallback, {
+              id: 'phone',
+              name: 'Fennec on Tablet',
+              type: 'mobile',
+              commands: [{ command: 'fixture' }],
+            }),
+          },
+        },
+        ':history': {
+          modified: 1,
+          items: {
+            ...Object.fromEntries(rows.map((row) => [':' + row.id, row])),
+            ':a': { ...record(fallback, history), expires, sortindex: 7 },
+          },
+        },
+        ':tabs': {
+          modified: 1,
+          items: {
+            ':phone': record(fallback, tabs),
+            ...(view === 'devices' ? { ':other': record(fallback, { ...tabs, id: 'other' }) } : {}),
+          },
+        },
+        ':passwords': { modified: 1, items: { ':login': record(fallback, login) } },
+        ':bookmarks': { modified: 1, items: { ':example_link': record(bookmarks, link) } },
+        ':spaces': {
+          modified: 1,
+          items: { ':work': record(fallback, { id: 'work', kind: 'space' }) },
+        },
+        ':notes': {
+          modified: 1,
+          items: {
+            ':bad': record(bookmarks, { id: 'bad' }),
+            ':dead': record(fallback, { id: 'dead', deleted: true }),
+            ':lossy': record(fallback, { id: 'lossy', count: 2 ** 60 }),
+            ':note': record(fallback, { id: 'note', title: 'old' }),
+          },
+        },
+      },
+    })
+    let offline = false
+    let posts = 0
+    const historyReads: URLSearchParams[] = []
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      if (init.method === 'GET' && path.includes('/storage/history?'))
+        historyReads.push(new URL(path, origin).searchParams)
+      if (init.method === 'POST') posts++
+      if (offline) throw new Error('private')
+      return app.request(path, { ...init, headers: { ...init.headers, origin, cookie } })
+    })
+    const controller = new AbortController()
+    const prepared = await prepareUnlock({ did, binding, keyId }, recoveryKey, controller.signal)
+    const open = (name: string) => openInspector(prepared, name, controller.signal)
+    if (view === 'devices') {
+      const browseDevices = () => openDevices(prepared, controller.signal, () => assert.fail())
+      const currentDevices = await browseDevices()
+      const staleDevices = await browseDevices()
+      assert.equal(currentDevices.skipped, 1)
+      assert.equal(currentDevices.devices.length, 1)
+      assert.equal(currentDevices.devices[0].browser, 'Fennec')
+      assert.equal(currentDevices.devices[0].session?.tabs[0].title, 'Tab')
+      assert.ok(!('commands' in currentDevices.devices[0]))
+      await assert.rejects(currentDevices.rename('phone', '  '))
+      await assert.rejects(currentDevices.rename('missing', 'Other'))
+      await currentDevices.rename('phone', 'Reading tablet')
+      await assert.rejects(staleDevices.rename('phone', 'Stale'), /stale/)
+      const refreshedClients = await open('clients')
+      assert.deepEqual(
+        (await refreshedClients.page()).records.find((row) => row.id === 'phone')?.value,
+        {
+          id: 'phone',
+          type: 'mobile',
+          commands: [{ command: 'fixture' }],
+          name: 'Reading tablet',
+        },
+      )
+      const updatedDevices = await browseDevices()
+      assert.equal(updatedDevices.devices.length, 1)
+      assert.equal(updatedDevices.devices[0].session?.tabs.length, 1)
+      await assert.rejects(updatedDevices.remove('missing'))
+      await assert.rejects(staleDevices.remove('phone'), /stale/)
+      await updatedDevices.remove('phone')
+      const clients = await (await open('clients')).page()
+      assert.deepEqual(clients.records.find((row) => row.id === 'phone')?.value, {
+        id: 'phone',
+        deleted: true,
+      })
+      const remaining = await browseDevices()
+      assert.equal(remaining.devices.length, 0)
+      assert.equal(remaining.skipped, 1)
+      const sessions = (await (await open('tabs')).page()).records
+      assert.deepEqual(sessions.find((row) => row.id === 'phone')?.value, {
+        id: 'phone',
+        deleted: true,
+      })
+      assert.deepEqual(sessions.find((row) => row.id === 'other')?.value, { ...tabs, id: 'other' })
+      await assert.rejects(remaining.remove('phone'))
+      controller.abort()
+      await assert.rejects(staleDevices.rename('phone', 'Cancelled'), { name: 'AbortError' })
+      return
+    }
+    const bookmarkSession = await open('bookmarks')
+    const bookmark = (await bookmarkSession.page()).records[0]
+    assert.equal(bookmark.id, 'example_link')
+    assert.ok(bookmark.value)
+    await assert.rejects(bookmarkSession.save(bookmark.id, bookmark.value), /read-only/)
+
+    const zen = await open('spaces')
+    const staleZen = await open('spaces')
+    const work = (await zen.page()).records[0]
+    assert.deepEqual(work.value, { id: 'work', kind: 'space' })
+    await staleZen.page()
+    const raw = { id: 'work', kind: 'space', data: { children: ['absent'], extra: true } }
+    await assert.rejects(zen.save('work', { ...raw, id: 'other' }))
+    await assert.rejects(zen.save('work', { ...raw, deleted: true }))
+    assert.equal(posts, 0)
+    await zen.save('work', raw)
+    await assert.rejects(staleZen.save('work', work.value), CollectionConflictError)
+    const reopened = await open('spaces')
+    assert.deepEqual((await reopened.page()).records[0].value, raw)
+    const crypto = await open('crypto')
+    assert.equal((await crypto.page()).records[0].value, null)
+    const meta = await open('meta')
+    const metadata = await meta.page()
+    assert.deepEqual(metadata.records[0].value, { storageVersion: 5 })
+    assert.ok(metadata.records[1].error)
+    const clients = await open('clients')
+    const phone = {
+      id: 'phone',
+      name: 'Fennec on Tablet',
+      type: 'mobile',
+      commands: [{ command: 'fixture' }],
+    }
+    assert.deepEqual((await clients.page()).records[0].value, phone)
+    await assert.rejects(clients.save('phone', { id: 'phone', commands: [] }))
+    const inspector = await open('history')
+    let cached: unknown
+    const trusted = {
+      ...prepared,
+      cache: {
+        async read() {
+          return cached
+        },
+        async write(name: string, data: unknown) {
+          assert.equal(name, 'history')
+          cached = data
+        },
+      },
+    }
+    const timeline = async () => (await openHistory(trusted, controller.signal)).first.records
+    const cold = await openHistory(trusted, controller.signal)
+    assert.equal(cold.first.records.length, 100)
+    assert.ok(cold.first.next)
+    assert.equal(cached, undefined)
+    offline = true
+    await assert.rejects(cold.page(cold.first.next))
+    assert.equal(cached, undefined)
+    offline = false
+    assert.equal((await cold.page(cold.first.next)).records.length, 1)
+    assert.ok(cached)
+    assert.doesNotMatch(JSON.stringify(cached), /histUri/)
+    historyReads.length = 0
+    assert.equal((await timeline()).length, 101)
+    assert.equal(historyReads.length, 0)
+    const first = await inspector.page()
+    assert.equal(first.records.length, 25)
+    assert.ok(first.next)
+    let last = first
+    while (last.next) last = await inspector.page(last.next)
+    assert.deepEqual(last.records, [{ id: 'a', modified: 1, value: history }])
+    await assert.rejects(inspector.save('a', { ...history, id: 'b' }))
+    await assert.rejects(inspector.save('a', { ...history, deleted: true }))
+    await assert.rejects(inspector.save('a', { ...history, histUri: 'javascript:alert(1)' }))
+    const edit = { ...history, title: 'private title' }
+    await inspector.save('a', edit)
+    historyReads.length = 0
+    const refreshed = await timeline()
+    assert.equal(refreshed.length, 101)
+    assert.deepEqual(refreshed.find((row) => row.id === 'a')?.value, edit)
+    assert.equal(historyReads[0]?.get('newer'), '1')
+    assert.equal(historyReads[1]?.get('limit'), '1')
+    assert.equal(historyReads.length, 2)
+    historyReads.length = 0
+    assert.deepEqual((await timeline()).find((row) => row.id === 'a')?.value, edit)
+    assert.equal(historyReads.length, 0)
+    cached = { ...Object(cached), records: [] }
+    const repaired = await openHistory(trusted, controller.signal)
+    assert.ok(repaired.first.next)
+    await repaired.page(repaired.first.next)
+    assert.equal(historyReads.length, 2)
+    assert.ok(historyReads.every((query) => !query.has('newer')))
+    historyReads.length = 0
+    assert.equal((await timeline()).length, 101)
+    assert.equal(historyReads.length, 0)
+    const stored = (await pds.verify()).state.collections[':history'].items[':a']
+    assert.equal(stored.expires, expires)
+    assert.equal(stored.sortindex, 7)
+    assert.doesNotMatch(stored.payload, /private title/)
+    offline = true
+    await assert.rejects(inspector.page(), /Record saved/)
+    offline = false
+    assert.deepEqual((await inspector.page()).records[0].value, edit)
+    const devices = await open('tabs')
+    await devices.page()
+    await assert.rejects(devices.save('phone', { ...tabs, tabs: [{ urlHistory: [] }] }))
+    await devices.save('phone', { ...tabs, clientName: 'Updated' })
+    assert.deepEqual((await devices.page()).records[0].value, { ...tabs, clientName: 'Updated' })
+    const notes = await open('notes')
+    const page = await notes.page()
+    assert.ok(page.records.find((row) => row.id === 'bad')?.error)
+    assert.ok(page.records.find((row) => row.id === 'lossy')?.error)
+    for (const id of ['bad', 'dead', 'missing', 'lossy'])
+      await assert.rejects(notes.save(id, { id }))
+    await assert.rejects(notes.save('note', { id: 'note', count: Infinity }))
+    const stale = await open('notes')
+    await stale.page()
+    await notes.save('note', { id: 'note', title: 'new' })
+    await assert.rejects(stale.save('note', { id: 'note', title: 'old' }), CollectionConflictError)
+    await assert.rejects(stale.page(), CollectionConflictError)
+    assert.deepEqual((await notes.page()).records[0].value, { id: 'note', title: 'new' })
+    const passwords = () => openPasswords(prepared, controller.signal, () => assert.fail())
+    const firstLogin = await passwords()
+    const staleLogin = await passwords()
+    assert.equal(firstLogin.logins[0].username, 'test')
+    await firstLogin.save('login', 'updated', 'fixture')
+    await assert.rejects(staleLogin.save('login', 'stale', 'fixture'), /stale/)
+    const updated = await passwords()
+    assert.equal(updated.logins[0].changed, 10)
+    await updated.save('login', 'updated', 'replacement')
+    const inspect = await open('passwords')
+    const saved = (await inspect.page()).records[0].value
+    assert.ok(saved && typeof saved === 'object' && 'extra' in saved && saved.extra === true)
+    assert.ok('password' in saved && saved.password === '••••••••')
+    await assert.rejects(inspect.save('login', login))
+    const latest = (await passwords()).logins[0]
+    assert.equal(latest.password, 'replacement')
+    assert.ok(latest.changed > 10)
+    offline = true
+    await assert.rejects(notes.save('note', { id: 'note' }), /Save unconfirmed/)
+    offline = false
+    const beforeLock = posts
+    const pending = notes.save('note', { id: 'note', title: 'cancelled' })
+    controller.abort()
+    await assert.rejects(pending, { name: 'AbortError' })
+    assert.equal(posts, beforeLock)
+    await assert.rejects(notes.page(), { name: 'AbortError' })
+  } finally {
+    vi.unstubAllGlobals()
+    await db.close()
+  }
+}
+
+test('inspector requires scoped, authenticated, single-record updates and rejects stale revisions', async () => {
+  const db = new Store(':memory:')
+  try {
+    const origin = 'https://storage.example.org'
+    const pds = space(did, keyId)
+    const row = record(fallback, { id: 'a', title: 'before' })
+    await pds.seed({
+      modified: 1,
+      collections: { ':notes': { modified: 1, items: { ':a': row } } },
+    })
+    const app = testApp(db, origin, { getRemote: async () => pds.call })
+    const headers = {
+      ...pageHeaders(origin, did, await browserCookie(db, did)),
+      'x-sync-key-id': keyId,
+      'x-sync-proof': hash('proof'),
+      'x-inspector-collection': 'notes',
+      'content-type': 'application/json',
+    }
+    const info = async (extra = {}) =>
+      app.request('/api/inspector/info/collections', { headers: { ...headers, ...extra } })
+    for (const field of [
+      'cookie',
+      'x-account-binding',
+      'x-sync-proof',
+      'x-sync-key-id',
+      'x-inspector-collection',
+    ])
+      assert.equal((await info({ [field]: '' })).ok, false)
+    const revision = async () => '?revision=' + (await info()).headers.get('x-at-sync-revision')
+    const token = await revision()
+    const edit = { id: 'a', payload: record(fallback, { id: 'a', title: 'after' }).payload }
+    const passwordPost = (body: unknown, extra = {}) =>
+      app.request('/api/passwords/storage/passwords' + token, {
+        method: 'POST',
+        headers: { ...headers, 'x-inspector-collection': 'passwords', ...extra },
+        body: JSON.stringify(body),
+      })
+    assert.equal((await passwordPost([edit], { 'x-inspector-collection': 'notes' })).status, 403)
+    assert.equal((await passwordPost([edit], { origin: 'https://elsewhere.example' })).status, 403)
+    const post = async (body: unknown, query = token, name = 'notes', extra = {}) =>
+      app.request('/api/inspector/storage/' + name + query, {
+        method: 'POST',
+        headers: { ...headers, 'x-inspector-collection': name, ...extra },
+        body: JSON.stringify(body),
+      })
+    for (const name of [
+      'bookmarks',
+      'Spaces',
+      'clients',
+      'crypto',
+      'meta',
+      'keyring',
+      'passwords',
+      'creditcards',
+      'prefs',
+      'addons',
+      'addresses',
+      'extension-storage',
+    ])
+      assert.equal((await post([edit], token, name)).status, 403)
+    assert.equal(
+      (await post([edit], token, 'notes', { origin: 'https://elsewhere.example' })).status,
+      403,
+    )
+    assert.equal(
+      (await post([edit], token, 'notes', { 'x-inspector-collection': 'history' })).status,
+      403,
+    )
+    for (const body of [
+      [{ ...edit, ttl: null }],
+      [{ ...edit, sortindex: 1 }],
+      [{ ...edit, payload: 'cleartext' }],
+      [edit, { ...edit, id: 'b' }],
+      [edit, {}],
+    ]) {
+      assert.equal((await post(body)).status, 400)
+      assert.equal((await passwordPost(body)).status, 400)
+    }
+    assert.equal((await post([edit], '')).status, 400)
+    assert.equal((await post([{ ...edit, id: 'missing' }])).status, 412)
+    assert.equal(pds.stats.writes, 0)
+    for (const name of ['crypto', 'meta', 'notes']) {
+      const pinned = await revision()
+      const store = await pds.load({ collection: name, ids: ['a'] })
+      const modified = store.state.modified + 1
+      await store.commit(modified, new Map([['a', { ...row, modified }]]))
+      assert.equal((await post([edit], pinned)).status, 412)
+      assert.equal(
+        (await app.request('/api/inspector/storage/notes' + pinned + '&limit=25', { headers }))
+          .status,
+        412,
+      )
+    }
+    assert.equal((await pds.verify()).state.collections[':notes'].items[':a'].payload, row.payload)
+  } finally {
+    await db.close()
+  }
+})
 const folder = {
   id: 'toolbar',
   type: 'folder',
@@ -112,6 +628,648 @@ test('bookmark handoffs preserve a single URL and reject executable or credentia
   }
 })
 
+test('new library readers observe the cache before live metadata and replace incomplete baselines', async () => {
+  const db = new Store(':memory:')
+  try {
+    const pds = space(did, keyId)
+    const work = { id: 'work', kind: 'space', data: { name: 'Private space', children: [] } }
+    const spaceRow = record(fallback, work)
+    const bookmarkRow = record(bookmarks, link)
+    await pds.seed({
+      modified: 1,
+      collections: {
+        ':crypto': { modified: 1, items: { ':keys': keys } },
+        ':spaces': {
+          modified: 1,
+          items: { ':work': spaceRow, ':old': record(fallback, { id: 'old', deleted: true }) },
+        },
+        ':bookmarks': { modified: 1, items: { ':example_link': bookmarkRow } },
+      },
+    })
+    const options = await library(db, 'https://storage.example.org', pds)
+    const recovery = await importRecoveryKey(recoveryKey)
+    const stored = new Map<string, string>()
+    const requests: string[] = []
+    const cache = {
+      async read(name: string) {
+        requests.push(`read:${name}`)
+        const saved = stored.get(name)
+        return saved && JSON.parse(saved)
+      },
+      async write(name: string, value: unknown) {
+        requests.push(`write:${name}`)
+        stored.set(name, JSON.stringify(value))
+      },
+    }
+    const signal = new AbortController().signal
+    function source(scope: '1' | 'zen') {
+      const transport = options(scope)
+      return {
+        ...transport,
+        request(path: string, init: RequestInit) {
+          const parsed = new URL(path, url)
+          requests.push(
+            parsed.pathname +
+              (parsed.searchParams.has('newer') ? ':' + parsed.searchParams.get('newer') : ''),
+          )
+          return transport.request(path, init)
+        },
+      }
+    }
+    const zen = () => zenSource(source('zen'), recovery, signal, cache)()
+    const links = () =>
+      bookmarkSource(
+        () => openBookmarkSnapshot(source('1'), recovery, signal),
+        signal,
+        () => {},
+        cache,
+      )()
+    const auth = ['/info/collections', '/storage/crypto']
+    await links()
+    await zen()
+    assert.doesNotMatch([...stored.values()].join(''), /Private space|星|example\.org|deleted/)
+    assert.deepEqual(JSON.parse(stored.get('bookmarks')!).records, [bookmarkRow])
+    assert.deepEqual(JSON.parse(stored.get('spaces')!).records[0], spaceRow)
+    for (const snapshot of stored.values()) {
+      assert.deepEqual(JSON.parse(snapshot).keys, keys)
+      assert.ok(!snapshot.includes(recoveryKey))
+      assert.ok(!snapshot.includes(pair(fallback)[0]))
+    }
+    requests.length = 0
+    assert.equal([...(await links()).rows][0].value.kind, 'bookmark')
+    assert.equal((await zen()).spaces[0].label, 'Private space')
+    assert.deepEqual(requests.splice(0), ['read:bookmarks', ...auth, 'read:spaces', ...auth])
+    // The preview has no transport or write capability. The panel reimports
+    // the same recovery key and passes the original cache only on live open.
+    const preview = { root: await importRecoveryKey(recoveryKey), cache: { read: cache.read } }
+    const cachedBookmarks = await previewLibrary(preview, signal, false)
+    assert.ok(cachedBookmarks && !cachedBookmarks.zenOnly && cachedBookmarks.hasZen)
+    assert.equal('api' in cachedBookmarks, false)
+    assert.equal(cachedBookmarks.rows[0].value.kind, 'bookmark')
+    assert.deepEqual(requests.splice(0), ['read:bookmarks'])
+    Object.assign(cachedBookmarks.rows[0].value, { title: 'Preview-only mutation' })
+    const liveBookmark = [...(await links()).rows][0].value
+    assert.ok(liveBookmark.kind === 'bookmark' && liveBookmark.title === link.title)
+    assert.deepEqual(requests.splice(0), auth)
+    const local = await previewLibrary(preview, signal, true)
+    assert.ok(local?.zenOnly)
+    assert.equal('save' in local.zen, false)
+    assert.equal(local.zen.spaces[0].label, 'Private space')
+    assert.deepEqual(requests.splice(0), ['read:spaces'])
+    Object.assign(local.zen.records.get('old')!, { deleted: false })
+    const edit = await pds.load({ collection: 'spaces', ids: ['work'] })
+    await edit.commit(
+      2,
+      new Map([['work', record(fallback, { ...work, data: { name: 'New' } }, 2)]]),
+    )
+    const refreshed = await zen()
+    assert.equal(refreshed.spaces[0].label, 'New')
+    assert.deepEqual(refreshed.records.get('old'), { id: 'old', deleted: true })
+    assert.deepEqual(requests.splice(0), [
+      ...auth,
+      '/storage/spaces:1',
+      '/storage/spaces',
+      'write:spaces',
+    ])
+    assert.deepEqual((await zen()).records.get('old'), { id: 'old', deleted: true })
+    assert.deepEqual(requests.splice(0), ['read:spaces', ...auth])
+    const saved = JSON.parse(stored.get('spaces')!)
+    const [first, second] = saved.records
+    for (const corrupt of [
+      { version: 1 },
+      { version: 2 },
+      { keys: undefined },
+      { keys: { ...keys, payload: '{}' } },
+      { collection: 'bookmarks' },
+      { crypto: 0 },
+      { meta: 3 },
+      { records: [first] },
+      { records: [first, first] },
+      { records: [first, { ...second, payload: '{}' }] },
+    ]) {
+      stored.set('spaces', JSON.stringify({ ...saved, ...corrupt }))
+      assert.equal((await zen()).records.size, 2)
+      assert.deepEqual(requests.splice(0), [
+        'read:spaces',
+        ...auth,
+        '/storage/spaces',
+        'write:spaces',
+      ])
+    }
+    const broken = await pds.load({ collection: 'spaces', ids: ['work'] })
+    await broken.commit(3, new Map([['work', record(bookmarks, work, 3)]]))
+    const partial = await zen()
+    assert.equal(partial.unreadable, 1)
+    assert.equal(partial.records.has('work'), false)
+    await assert.rejects(partial.save([]), /Incomplete Zen data/)
+    assert.deepEqual(requests, ['read:spaces', ...auth, '/storage/spaces:2', '/storage/spaces'])
+  } finally {
+    await db.close()
+  }
+})
+
+test('local library preview rejects partial, unreadable, wrong-key and cancelled snapshots', async () => {
+  const recovery = await importRecoveryKey(recoveryKey)
+  const item = record(bookmarks, link)
+  const snapshot = {
+    version: 3,
+    collection: 'bookmarks',
+    modified: 1,
+    crypto: 1,
+    meta: null,
+    keys,
+    hasZen: false,
+    count: 1,
+    records: [item],
+  }
+  const controller = new AbortController()
+  const { signal } = controller
+  for (const corrupt of [
+    { version: 2 },
+    { keys: undefined },
+    { keys: { ...keys, payload: '{}' } },
+    { count: 2 },
+    { records: [record(fallback, link)] },
+    { records: [item, item], count: 2 },
+    { records: [{ ...item, modified: 2 }] },
+    { collection: 'spaces' },
+  ]) {
+    const cache = { read: async () => ({ ...snapshot, ...corrupt }) }
+    assert.equal(await previewLibrary({ root: recovery, cache }, signal, false), undefined)
+  }
+  const other = await importRecoveryKey('1700000000000-' + randomBytes(64).toString('base64url'))
+  assert.equal(
+    await previewLibrary({ root: other, cache: { read: async () => snapshot } }, signal, false),
+    undefined,
+  )
+  const pending = Promise.withResolvers<unknown>()
+  const late = previewLibrary(
+    { root: recovery, cache: { read: () => pending.promise } },
+    signal,
+    false,
+  )
+  controller.abort()
+  pending.resolve(snapshot)
+  await assert.rejects(late, { name: 'AbortError' })
+})
+
+for (const collection of ['bookmarks', 'spaces'] as const) {
+  const zen = collection === 'spaces'
+  const item = zen
+    ? record(fallback, { id: 'work', kind: 'space', data: { name: 'Work' } })
+    : record(bookmarks, link)
+  const saved = {
+    version: 3,
+    collection,
+    modified: 1,
+    crypto: 1,
+    meta: null,
+    keys,
+    hasZen: zen,
+    count: 1,
+    records: [item],
+  }
+  function transport(
+    modified: number | undefined,
+    count: number,
+    rows: StoredRecord[],
+  ): SyncStorageOptions {
+    return {
+      did,
+      keyId,
+      async request(path) {
+        if (path === '/info/collections')
+          return Response.json(
+            { crypto: 1, [collection]: modified },
+            {
+              headers: {
+                'X-AT-Sync-Revision': 'current',
+                [zen ? 'X-Zen-Count' : 'X-Bookmark-Count']: String(count),
+              },
+            },
+          )
+        if (path.startsWith('/storage/crypto?')) return Response.json([keys])
+        assert.ok(path.startsWith(`/storage/${collection}?`))
+        return Response.json(rows)
+      },
+    }
+  }
+  test(`${collection} a live revision cannot publish across a later deletion marker`, async () => {
+    const root = await importRecoveryKey(recoveryKey)
+    for (const mode of ['cold', 'shared reader', 'preview timeout', 'failed read'] as const) {
+      const signal = new AbortController().signal
+      let head = 0
+      let observed: number | undefined
+      let disk: unknown
+      const release = Promise.withResolvers<void>()
+      const adopted = Promise.withResolvers<void>()
+      const cache = {
+        async read() {
+          if (mode === 'failed read' && !head) throw Error('Unavailable')
+          if (mode === 'preview timeout') await release.promise
+          observed = head
+          adopted.resolve()
+          return disk
+        },
+        async write(_: string, value: unknown) {
+          if (observed === head || mode === 'failed read') disk = value
+        },
+      }
+      if (mode === 'preview timeout') {
+        const timer = new AbortController()
+        const preview = previewLibrary({ root, cache, previewSignal: timer.signal }, signal, zen)
+        timer.abort()
+        assert.equal(await preview, undefined)
+      }
+      const old = transport(1, 1, [item])
+      const options: SyncStorageOptions = {
+        ...old,
+        async request(path, init) {
+          const response = await old.request(path, init)
+          if (path === '/info/collections') {
+            // Another tab invalidates after the server pins this revision.
+            head++
+            if (mode === 'shared reader')
+              await previewLibrary({ root, cache }, new AbortController().signal, zen)
+            if (mode === 'preview timeout') {
+              release.resolve()
+              await adopted.promise
+            }
+          }
+          return response
+        },
+      }
+      const open = (source: SyncStorageOptions, owner: AbortSignal) =>
+        zen
+          ? zenSource(source, root, owner, cache)()
+          : bookmarkSource(
+              () => openBookmarkSnapshot(source, root, owner),
+              owner,
+              () => {},
+              cache,
+            )()
+      assert.equal((await open(options, signal)).unreadable, 0)
+      assert.equal(disk, undefined, mode)
+      // A fresh mount can adopt the marker before opening a new revision.
+      await open(transport(2, 1, [{ ...item, modified: 2 }]), new AbortController().signal)
+      assert.ok(await previewLibrary({ root, cache }, new AbortController().signal, zen), mode)
+    }
+  })
+
+  test(`${collection} cannot reopen a missing, empty, unreadable or incomplete live collection from cache`, async () => {
+    const root = await importRecoveryKey(recoveryKey)
+    for (const result of ['missing', 'empty', 'unreadable', 'partial'] as const) {
+      let disk: unknown = saved
+      const cache = {
+        read: async () => disk,
+        write: async (_: string, value: unknown) => {
+          disk = value
+        },
+        invalidate: async (name: string) => {
+          assert.equal(name, collection)
+          disk = undefined
+        },
+      }
+      const signal = new AbortController().signal
+      assert.ok(await previewLibrary({ root, cache }, signal, zen))
+      const rows = result === 'unreadable' ? [{ ...item, modified: 2, payload: '{}' }] : []
+      const options = transport(
+        result === 'missing' ? undefined : 2,
+        result === 'partial' || result === 'unreadable' ? 1 : 0,
+        rows,
+      )
+      const load = zen
+        ? zenSource(options, root, signal, cache)
+        : bookmarkSource(
+            () => openBookmarkSnapshot(options, root, signal),
+            signal,
+            () => {},
+            cache,
+          )
+      if (result === 'partial') await assert.rejects(load(), /Incomplete Zen|Only part/)
+      else assert.equal((await load()).unreadable, rows.length)
+      assert.equal(
+        await previewLibrary({ root, cache }, new AbortController().signal, zen),
+        undefined,
+      )
+      // Reusing the mount must not recover a one-shot handoff, even if the
+      // next server response has the old timestamp and count.
+      const fresh = transport(1, 1, [{ ...item, payload: '{}' }])
+      const reopen = zen
+        ? zenSource(fresh, root, signal, cache)
+        : bookmarkSource(
+            () => openBookmarkSnapshot(fresh, root, signal),
+            signal,
+            () => {},
+            cache,
+          )
+      assert.equal((await reopen()).unreadable, 1)
+    }
+  })
+
+  test(`${collection} disappearance fences a pending cache write before reopening`, async () => {
+    const root = await importRecoveryKey(recoveryKey)
+    const signal = new AbortController().signal
+    const release = Promise.withResolvers<void>()
+    const deleting = Promise.withResolvers<void>()
+    let disk: unknown
+    let pending = Promise.resolve()
+    const cache = {
+      read: async () => disk,
+      write(_: string, value: unknown) {
+        return (pending = release.promise.then(() => {
+          disk = value
+        }))
+      },
+      async invalidate() {
+        deleting.resolve()
+        await pending
+        disk = undefined
+      },
+    }
+    let live = transport(1, 1, [item])
+    const options: SyncStorageOptions = {
+      ...live,
+      request: (path, init) => live.request(path, init),
+    }
+    const load = zen
+      ? zenSource(options, root, signal, cache)
+      : bookmarkSource(
+          () => openBookmarkSnapshot(options, root, signal),
+          signal,
+          () => {},
+          cache,
+        )
+    await load()
+    live = transport(undefined, 0, [])
+    const removed = load()
+    await deleting.promise
+    release.resolve()
+    await removed
+    await pending
+    assert.equal(
+      await previewLibrary({ root, cache }, new AbortController().signal, zen),
+      undefined,
+    )
+  })
+
+  test(`${collection} preview timeout during Firefox decoding leaves live reads independent`, async () => {
+    const root = await importRecoveryKey(recoveryKey)
+    const local = await root.openKeys(keys)
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const slow = {
+      ...root,
+      openKeys: async () => ({
+        ...local,
+        async decrypt(name: string, row: StoredRecord) {
+          started.resolve()
+          await release.promise
+          return local.decrypt(name, row)
+        },
+      }),
+    }
+    const cache = { read: vi.fn(async () => saved), write: async () => {} }
+    const timeout = new AbortController()
+    const signal = new AbortController().signal
+    const pending = previewLibrary(
+      { root: slow, cache, previewSignal: timeout.signal },
+      signal,
+      zen,
+    )
+    await started.promise
+    timeout.abort()
+    try {
+      assert.equal(await pending, undefined)
+      const options = transport(1, 1, [{ ...item, payload: '{}' }])
+      const load = zen
+        ? zenSource(options, root, signal, cache)
+        : bookmarkSource(
+            () => openBookmarkSnapshot(options, root, signal),
+            signal,
+            () => {},
+            cache,
+          )
+      assert.equal((await load()).unreadable, 1)
+      assert.equal(cache.read.mock.calls.length, 1)
+    } finally {
+      release.resolve()
+    }
+  })
+}
+
+test('live Zen returns before optional cache persistence settles', async () => {
+  const db = new Store(':memory:')
+  const pending = Promise.withResolvers<void>()
+  try {
+    const pds = space(did, keyId)
+    await pds.seed({
+      modified: 1,
+      collections: {
+        ':crypto': { modified: 1, items: { ':keys': keys } },
+        ':spaces': {
+          modified: 1,
+          items: {
+            ':work': record(fallback, { id: 'work', kind: 'space', data: { name: 'Work' } }),
+          },
+        },
+      },
+    })
+    const transport = (await library(db, 'https://storage.example.org', pds))('zen')
+    const write = vi.fn(() => pending.promise)
+    const load = zenSource(
+      transport,
+      await importRecoveryKey(recoveryKey),
+      new AbortController().signal,
+      {
+        read: async () => undefined,
+        write,
+      },
+    )
+    assert.equal((await load()).spaces[0].label, 'Work')
+    assert.equal(write.mock.calls.length, 1)
+  } finally {
+    pending.resolve()
+    await db.close()
+  }
+})
+
+test('a Zen tombstone delivered without its changed parent cannot poison a later edit', async () => {
+  const db = new Store(':memory:')
+  try {
+    const pds = space(did, keyId)
+    const parent = { id: 'work', kind: 'space', data: { name: 'Work', children: ['tab'] } }
+    const tab = { id: 'tab', kind: 'tab', data: { tabId: 'tab', workspaceUuid: 'work', url } }
+    await pds.seed({
+      modified: 1,
+      collections: {
+        ':crypto': { modified: 1, items: { ':keys': keys } },
+        ':spaces': {
+          modified: 1,
+          items: {
+            ':work': record(fallback, parent),
+            ':tab': record(fallback, tab),
+          },
+        },
+      },
+    })
+    const transport = (await library(db, 'https://storage.example.org', pds))('zen')
+    const recovery = await importRecoveryKey(recoveryKey)
+    let saved: unknown
+    const cache = {
+      async read() {
+        return saved
+      },
+      async write(_name: string, value: unknown) {
+        saved = structuredClone(value)
+      },
+    }
+    let scans = 0
+    let dropped = 0
+    const mount = () =>
+      zenSource(
+        {
+          ...transport,
+          async request(path, init) {
+            const response = await transport.request(path, init)
+            if (init.method !== 'GET' || !path.startsWith('/storage/spaces?')) return response
+            const query = new URL(path, url).searchParams
+            if (!query.has('newer')) {
+              if (!query.has('offset')) scans++
+              return response
+            }
+            // Simulate a clean end of pagination, including a consistent page
+            // count. Both existing IDs changed at the exact same timestamp.
+            const rows: StoredRecord[] = await response.json()
+            assert.equal(rows.length, 2)
+            dropped++
+            return Response.json(
+              rows.filter((row) => row.id === 'tab'),
+              { headers: { 'X-Weave-Records': '1' } },
+            )
+          },
+        },
+        recovery,
+        new AbortController().signal,
+        cache,
+      )
+    const load = mount()
+    const first = await load()
+    assert.equal(
+      (await first.save(zenChanges(first.records, { type: 'close', id: 'tab' }))).status,
+      'committed',
+    )
+    const closed = await load()
+    assert.equal(dropped, 1)
+    assert.equal(scans, 2)
+    assert.deepEqual(closed.records.get('tab'), { id: 'tab', deleted: true })
+    assert.deepEqual(closed.records.get('work'), {
+      ...parent,
+      data: { name: 'Work', children: [] },
+    })
+    const reopened = await mount()()
+    assert.equal(scans, 2)
+    const pin = zenChanges(reopened.records, { type: 'add', parent: 'work', title: 'New', url })
+    assert.equal((await reopened.save(pin)).status, 'committed')
+    const live = await zenSource(transport, recovery, new AbortController().signal)()
+    assert.deepEqual(live.records.get('work'), {
+      ...parent,
+      data: { name: 'Work', children: [pin[0].id] },
+    })
+  } finally {
+    await db.close()
+  }
+})
+
+test('large Zen refreshes read only changed records and reconcile physical removals', async () => {
+  const db = new Store(':memory:')
+  try {
+    const pds = space(did, keyId)
+    const tab = (id: string, modified: number) =>
+      record(
+        fallback,
+        { id, kind: 'tab', data: { tabId: id, url, title: `Tab ${modified}` } },
+        modified,
+      )
+    const size = 2000
+    const rows = Array.from({ length: size }, (_, i) => tab(String(i), 1))
+    await pds.seed({
+      modified: 1,
+      collections: {
+        ':crypto': { modified: 1, items: { ':keys': keys } },
+        ':spaces': {
+          modified: 1,
+          items: Object.fromEntries(rows.map((row) => [':' + row.id, row])),
+        },
+      },
+    })
+    const transport = (await library(db, 'https://storage.example.org', pds))('zen')
+    const controller = new AbortController()
+    let requests = 0
+    let bytes = 0
+    const pages: (string | null)[] = []
+    const load = zenSource(
+      {
+        ...transport,
+        async request(path, init) {
+          requests++
+          if (path.startsWith('/storage/spaces?'))
+            pages.push(new URL(path, url).searchParams.get('newer'))
+          const response = await transport.request(path, init)
+          bytes += (await response.clone().arrayBuffer()).byteLength
+          return response
+        },
+      },
+      await importRecoveryKey(recoveryKey),
+      controller.signal,
+    )
+    async function measure() {
+      requests = bytes = 0
+      const { calls, readBytes } = pds.stats
+      const result = await load()
+      const traffic = {
+        requests,
+        bytes,
+        calls: pds.stats.calls - calls,
+        readBytes: pds.stats.readBytes - readBytes,
+      }
+      if (process.env.ZEN_TRAFFIC) console.log(traffic)
+      return { ...traffic, result, pages: pages.splice(0) }
+    }
+    const cold = await measure()
+    assert.equal(cold.requests, 2 + size / 100)
+    assert.equal(cold.result.records.size, size)
+    const warm = await measure()
+    assert.equal(warm.requests, 2)
+    assert.ok(warm.bytes < cold.bytes / 100)
+    const changes = ['0', '1', '2']
+    const edit = await pds.load({ collection: 'spaces', ids: changes })
+    await edit.commit(2, new Map(changes.map((id) => [id, tab(id, 2)])))
+    const delta = await measure()
+    assert.equal(delta.requests, 4)
+    assert.deepEqual(delta.pages, ['1', null])
+    assert.ok(delta.bytes < cold.bytes / 100)
+    assert.equal(delta.result.records.size, size)
+    assert.equal(delta.result.spaces[0].entries.find((row) => row.id === '0')?.label, 'Tab 2')
+    const replace = await pds.load({ collection: 'spaces', ids: ['0', 'new'] })
+    await replace.commit(
+      3,
+      new Map<string, StoredRecord | null>([
+        ['0', null],
+        ['new', tab('new', 3)],
+      ]),
+    )
+    const replaced = await measure()
+    assert.deepEqual(replaced.pages, ['2', ...Array(size / 100).fill(null)])
+    assert.equal(replaced.result.records.has('0'), false)
+    assert.equal(replaced.result.records.has('new'), true)
+    controller.abort()
+    await assert.rejects(load(), { name: 'AbortError' })
+  } finally {
+    await db.close()
+  }
+})
+
 test('Zen pin, move and close preserve encrypted parent order and reject stale edits', async () => {
   const db = new Store(':memory:')
   try {
@@ -145,14 +1303,31 @@ test('Zen pin, move and close preserve encrypted parent order and reject stale e
     })
     const options = await library(db, origin, pds)
     const recovery = await importRecoveryKey(recoveryKey)
-    const signal = new AbortController().signal
+    const controller = new AbortController()
+    const { signal } = controller
     const load = bookmarkSource(
       () => openBookmarkSnapshot(options('1'), recovery, signal),
       signal,
       () => {},
     )
     assert.equal((await load()).hasZen, true)
-    const open = zenSource(options('zen'), recovery, signal)
+    const zen = options('zen')
+    const posts: string[][] = []
+    const pages: (string | null)[] = []
+    const open = zenSource(
+      {
+        ...zen,
+        request(path, init) {
+          if (init.method === 'POST')
+            posts.push(JSON.parse(String(init.body)).map((row: { id: string }) => row.id))
+          else if (path.startsWith('/storage/spaces?') && !path.includes('offset='))
+            pages.push(new URL(path, url).searchParams.get('newer'))
+          return zen.request(path, init)
+        },
+      },
+      recovery,
+      signal,
+    )
     const progress: number[][] = []
     const first = await open((loaded, total) => progress.push([loaded, total ?? -1]))
     assert.deepEqual(progress.at(-1), [2, 2])
@@ -163,7 +1338,10 @@ test('Zen pin, move and close preserve encrypted parent order and reject stale e
       url,
     })
     const id = batch[0].id
-    assert.equal((await first.save(batch)).status, 'committed')
+    await assert.rejects(first.save([...batch, batch[0]]))
+    assert.equal(posts.length, 0)
+    assert.deepEqual(await first.save(batch), { status: 'committed', id })
+    assert.deepEqual(posts, [batch.map((row) => row.id)])
     assert.equal((await first.save(batch)).status, 'conflict')
     assert.doesNotMatch(JSON.stringify((await pds.verify()).state), /Private link/)
     const pinned = await open()
@@ -202,8 +1380,17 @@ test('Zen pin, move and close preserve encrypted parent order and reject stale e
       'committed',
     )
     const closed = await open()
+    assert.equal(pages.length, 4)
+    assert.equal(pages[0], null)
+    assert.equal(pages[1], '1')
+    assert.ok(Number(pages[3]) > Number(pages[2]) && Number(pages[2]) > 1)
     assert.deepEqual(closed.records.get(id), { id, deleted: true })
     assert.deepEqual(closed.records.get('folder'), dir)
+    const beforeLock = posts.length
+    const pending = closed.save(batch)
+    controller.abort()
+    await assert.rejects(pending, { name: 'AbortError' })
+    assert.equal(posts.length, beforeLock)
   } finally {
     await db.close()
   }
@@ -794,10 +1981,12 @@ test('typed collections create, patch and tombstone encrypted records without sc
     const before = (await fresh[key].get(id))!.value
     assert.notEqual(before.kind, 'unsupported')
     assert.deepEqual(await patch(fresh, id), { status: 'committed', id })
+    assert.equal(batches.at(-1)?.records[0].ttl, ttl)
     const edited = await open()
     assert.notDeepEqual((await edited[key].get(id))?.value, before)
     verify((await edited.collection(name).get(id))?.value as Record<string, unknown>)
     assert.deepEqual(await edited[key].delete(id), { status: 'committed', id })
+    assert.equal(batches.at(-1)?.records[0].ttl, ttl)
     const deleted = await open()
     assert.deepEqual((await deleted[key].get(id))?.value, { kind: 'deleted' })
     assert.deepEqual((await deleted.collection(name).get(id))?.value, { id, deleted: true })

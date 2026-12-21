@@ -67,9 +67,9 @@ defineProps<{ platform: 'configure' | 'android' | 'ios'; signIn: string }>()
       </p>
       <p>
         Keep any device that still works signed in and back up its data. A new key can’t unlock your
-        old data. If you need to start over, <a href="/signin">sign in</a> and choose “Forgot your
-        recovery key?”. Reset permanently deletes synced data and disconnects all devices on this
-        server.
+        old data. If you need to start over, <a href="/signin?returnTo=/connect">sign in</a> and
+        choose “Forgot your recovery key?”. Reset permanently deletes synced data and disconnects
+        all devices on this server.
       </p>
     </details>
     <details v-if="platform === 'configure'" id="profile-limit">

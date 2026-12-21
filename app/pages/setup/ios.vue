@@ -6,17 +6,15 @@ import SetupValue from '~/components/setup/Value.vue'
 
 <template>
   <SetupGuide platform="ios">
+    <template #address="{ origin }">
+      <SetupValue class="first-address" id="ios-server" :text="origin" address />
+    </template>
     <template #default="{ origin }">
       <ol>
         <li>
-          On your iPhone or iPad, tap <strong>Copy</strong>. You’ll paste this address into Firefox
-          in a moment.
-          <SetupValue id="ios-account" :text="origin" />
-        </li>
-        <li>
-          In Firefox, open <strong>Menu → Settings</strong>. Scroll down to <strong>About</strong>.
-          Tap the row with the Firefox version number <strong>five times</strong>. Your numbers may
-          look different.
+          Keep this guide open. In Firefox, open <strong>Menu → Settings</strong>. Scroll down to
+          <strong>About</strong>. Tap the row with the Firefox version number
+          <strong>five times</strong>. Your numbers may look different.
           <SetupImage file="ios-version.svg" :width="360" :height="164" />
         </li>
         <li>
@@ -30,8 +28,12 @@ import SetupValue from '~/components/setup/Value.vue'
           <SetupImage file="ios-servers.svg" :width="360" :height="286" />
         </li>
         <li>
-          Touch and hold the box under <strong>Custom Account Content Server URI</strong>, then tap
-          <strong>Paste</strong>.
+          Touch and hold the box under
+          <strong>Custom Account Content Server URI</strong>, then tap <strong>Paste</strong>.
+          <details>
+            <summary>Copy the address again</summary>
+            <SetupValue id="ios-account" :text="origin" address again />
+          </details>
         </li>
         <li>Go back to the main Firefox Settings screen.</li>
       </ol>
@@ -42,8 +44,8 @@ import SetupValue from '~/components/setup/Value.vue'
         <SetupImage file="ios-signin.svg" :width="360" :height="90" />
       </li>
       <li>
-        Below “Ready to Scan,” tap <strong>Use Email Instead</strong>. You’ll use your Atmosphere
-        handle, even though the button says “Email.”
+        Tap <strong>Use Email Instead</strong> to sign in with your Atmosphere handle.
+        <strong>Ready to Scan</strong> is only for pairing with a QR code from your computer.
         <SetupImage file="ios-email.svg" :width="360" :height="122" />
       </li>
     </template>

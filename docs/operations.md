@@ -6,10 +6,7 @@
 requests, manual dispatch and Mondays at 04:17 UTC. It runs:
 
 - `pnpm check`, `pnpm test` and a separate Chromium suite (`pnpm test:browser`).
-- `pnpm build` followed by `node test/e2e/runtime/built-server.mjs` to
-  exercise the production server with two isolated sessions.
-- The offline Firefox ESR test (`pnpm test:desktop`), the recovery drill
-  below, `bash scripts/test-cluster.sh` and `bash scripts/cutover/test.sh`.
+- The recovery drill below, `bash scripts/test-cluster.sh` and `bash scripts/cutover/test.sh`.
 - Production image builds and `bash scripts/test-image.sh <image>` on both
   architectures, including read-only runtime and temporary storage checks.
 

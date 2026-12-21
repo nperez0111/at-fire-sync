@@ -119,7 +119,12 @@ test('bookmark reads are scoped, revision-pinned and bound to the unlocked brows
     const page = await app.request(path, { headers: { cookie } })
     expect(page.headers.get('cache-control')).toBe('no-store')
     const binding = pageHeaders(origin, did, cookie)['x-account-binding']
-    expect(await page.json()).toEqual({ did, binding })
+    expect(await page.json()).toEqual({
+      did,
+      binding,
+      continuityBinding: binding,
+      name: 'Your Firefox Sync',
+    })
     const headers = {
       cookie,
       'x-account-binding': binding,
@@ -166,8 +171,11 @@ test('bookmark reads are scoped, revision-pinned and bound to the unlocked brows
     await createLink(db, did, origin, keyId, proof)
     expect(await (await app.request(path, { headers: { cookie } })).json()).toEqual({
       did,
+      name: 'Your Firefox Sync',
       binding,
+      continuityBinding: binding,
       keyId,
+      trustBinding: expect.stringMatching(/^[\w-]{43}$/),
     })
     expect((await snapshot.getMany('crypto', ['keys'])).get('keys')).toEqual(row('keys'))
     await expect(snapshot.page('crypto', { limit: 1 })).rejects.toThrow()
@@ -190,7 +198,7 @@ test('bookmark reads are scoped, revision-pinned and bound to the unlocked brows
   }
 })
 
-test('bookmark failures expose only validated, account-bound reasons', async () => {
+test('bookmark and inspector failures expose only validated, account-bound reasons', async () => {
   const db = new Store(':memory:')
   const logs = vi.spyOn(logging, 'log')
   try {
@@ -209,14 +217,17 @@ test('bookmark failures expose only validated, account-bound reasons', async () 
     const headers = {
       ...pageHeaders(origin, did, await browserCookie(db, did)),
       'x-sync-key-id': kid,
-      'x-bookmark-library': '1',
       'x-sync-proof': proof,
     }
     const metadata = path + '/info/collections'
     const request = async (status: number, code?: string, extra = {}, path = metadata) => {
       logs.mockClear()
-      const response = await app.request(path, { headers: { ...headers, ...extra } })
+      const scope: Record<string, string> = path.startsWith('/api/inspector/')
+        ? { 'x-inspector-collection': 'history' }
+        : { 'x-bookmark-library': '1' }
+      const response = await app.request(path, { headers: { ...headers, ...scope, ...extra } })
       expect(response.status).toBe(status)
+      expect(response.headers.get('X-AT-Sync-Error')).toBe(code ?? null)
       expect(await response.json()).toEqual(code ? { code } : 0)
       expect(response.headers.get('cache-control')).toBe('no-store')
       if (status === 503) expect(response.headers.get('retry-after')).toBe('10')
@@ -225,8 +236,12 @@ test('bookmark failures expose only validated, account-bound reasons', async () 
         code ? [expect.objectContaining({ event: 'request', reason: code })] : [],
       )
     }
+    const inspector = (status: number, code?: string, extra = {}) =>
+      request(status, code, extra, '/api/inspector/info/collections')
     await createLink(db, did, origin, kid, proof)
     await db.set(keys.resetPending(did), true)
+    await inspector(403, undefined, { 'x-account-binding': '' })
+    await inspector(403, 'reset_in_progress')
     await request(403, undefined, { cookie: '' })
     await request(403, undefined, { 'x-account-binding': '' })
     await request(400, undefined, { 'x-sync-proof': 'invalid' })
@@ -244,8 +259,10 @@ test('bookmark failures expose only validated, account-bound reasons', async () 
     await request(503)
     overrides.set('generation', { value: { ...marker(did, kid).value, prefix: '0'.repeat(64) } })
     await request(409, 'reset_in_progress')
+    await inspector(409, 'reset_in_progress')
     overrides.set('generation', marker(did, kid, hash('different')))
     await request(409, 'recovery_key_mismatch')
+    await inspector(409, 'recovery_key_mismatch')
     overrides.set('getSpace', { policy: {} })
     await request(403)
     overrides.set('generation', null)
@@ -253,6 +270,7 @@ test('bookmark failures expose only validated, account-bound reasons', async () 
     await request(403, 'space_not_found')
     overrides.delete('getSpace')
     await request(409, 'missing_generation')
+    await inspector(409, 'missing_generation')
     expect(pds.stats.writes).toBe(0)
   } finally {
     logs.mockRestore()

@@ -153,7 +153,44 @@ async function save(action: Change['action'], data: object) {
 </script>
 <template>
   <section>
+    <details id="recovery-options" :hidden="!remembered && (!available || !count)">
+      <summary>
+        {{ remembered ? 'Recover your key in this browser' : 'Recover your key with a passkey' }}
+      </summary>
+      <div id="key-access">
+        <p id="key-help">
+          {{
+            remembered
+              ? 'You still have temporary access. Save a private copy before access ends.'
+              : 'Use a passkey to view or download your recovery key. Keep it private.'
+          }}
+        </p>
+        <button
+          type="button"
+          id="reveal-key"
+          :hidden="visible"
+          :disabled="busy"
+          @click="checkPasskey()"
+        >
+          Show recovery key
+        </button>
+        <div id="key-preview" :hidden="!visible">
+          <code ref="preview" id="revealed-key"></code>
+          <p>Hidden automatically after 60 seconds. The downloaded file is not encrypted.</p>
+          <button type="button" id="download-key" @click="download">Download key</button>
+          <button type="button" id="hide-key" @click="hideKey">Hide key</button>
+        </div>
+        <p id="key-result" role="status">{{ keyResult }}</p>
+      </div>
+    </details>
+    <slot />
+  </section>
+  <section>
     <h2>Passkeys</h2>
+    <p>
+      Add a passkey to unlock Sync without typing your recovery key. Your browser saves an encrypted
+      copy of the key in your Space. Keep the original as a backup.
+    </p>
     <p id="passkey-info" role="status">{{ info }}</p>
     <fieldset id="passkey-controls" :disabled="busy">
       <ul id="passkey-list">
@@ -200,35 +237,6 @@ async function save(action: Change['action'], data: object) {
     </fieldset>
     <p id="passkey-result" role="status">{{ result }}</p>
   </section>
-  <details id="recovery-options">
-    <summary>Recovery key options</summary>
-    <div id="key-access" :hidden="!remembered && (!available || !count)">
-      <p id="key-help">
-        {{
-          remembered
-            ? 'Your key stays unlocked for 15 minutes. Keep a separate copy somewhere private.'
-            : 'Use a passkey to view or download your recovery key. Keep it private.'
-        }}
-      </p>
-      <button
-        type="button"
-        id="reveal-key"
-        :hidden="visible"
-        :disabled="busy"
-        @click="checkPasskey()"
-      >
-        Show recovery key
-      </button>
-      <div id="key-preview" :hidden="!visible">
-        <code ref="preview" id="revealed-key"></code>
-        <p>Hidden automatically after 60 seconds. The downloaded file is not encrypted.</p>
-        <button type="button" id="download-key" @click="download">Download key</button>
-        <button type="button" id="hide-key" @click="hideKey">Hide key</button>
-      </div>
-      <p id="key-result" role="status">{{ keyResult }}</p>
-    </div>
-    <slot />
-  </details>
   <PasskeyEditor
     v-if="change && account"
     :change="change"
@@ -242,6 +250,17 @@ async function save(action: Change['action'], data: object) {
 <style scoped>
 section {
   margin-top: 1rem;
+}
+details {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+}
+summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 650;
+  padding-block: 0.6rem;
 }
 li {
   display: flex;
@@ -263,10 +282,6 @@ bdi {
 }
 [id^='remove-passkey-']:not([hidden]) {
   color: var(--error);
-}
-#add-passkey {
-  background: #ff985c;
-  color: #101733;
 }
 #reveal-key {
   color: var(--inverse);

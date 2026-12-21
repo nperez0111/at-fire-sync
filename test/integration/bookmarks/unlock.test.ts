@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { test, vi } from 'vitest'
 import { spaceError } from '../../../src/client/space-error.ts'
 import { createSession } from '../../../src/client/library/session.js'
+import { prepareUnlock } from '../../../src/client/library-unlock.ts'
 
 async function unlock(...responses: (Response | Error)[]) {
   const paths: string[] = []
@@ -18,13 +19,23 @@ async function unlock(...responses: (Response | Error)[]) {
   vi.stubGlobal('matchMedia', () => new EventTarget())
   let status = ''
   const session = createSession(
-    { did: 'did:plc:abcdefghijklmnopqrstuvwx', accountBinding: 'test', keyId: undefined },
-    ({ state }: { state: { status: string } }) => {
-      status = state.status
+    {},
+    () => {},
+    (message: string) => {
+      status = message
     },
   )
   try {
-    await session.open('1700000000000-' + randomBytes(64).toString('base64url'))
+    const account = { did: 'did:plc:abcdefghijklmnopqrstuvwx', binding: 'test' }
+    const { signal } = new AbortController()
+    const raw = '1700000000000-' + randomBytes(64).toString('base64url')
+    await assert.rejects(
+      session.open(await prepareUnlock(account, raw, signal), signal),
+      (error: Error) => {
+        status ||= error.message
+        return true
+      },
+    )
     assert.equal(responses.length, 0)
     assert.doesNotMatch(status, /private/)
     return { status, paths }
@@ -48,7 +59,15 @@ test('bookmark unlock explains Space errors before generic sign-out and never re
     ['private', 409, /409.*account and server/],
     ['private', 403, /sign-in changed/],
   ] as const) {
-    const result = await unlock(Response.json({ code, message: 'private' }, { status }))
+    const result = await unlock(
+      Response.json(
+        { code, message: 'private' },
+        {
+          status,
+          headers: { 'X-AT-Sync-Error': code },
+        },
+      ),
+    )
     assert.deepEqual(result.paths, [info])
     assert.match(result.status, guidance)
   }

@@ -1,7 +1,7 @@
 <template>
-  <a class="brand" href="/">
+  <a class="brand" href="/" aria-label="AT Fire Sync">
     <img width="44" height="44" alt="" src="/mark.svg" />
-    AT Fire Sync
+    <span>AT Fire Sync</span>
   </a>
 </template>
 

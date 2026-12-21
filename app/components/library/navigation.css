@@ -31,34 +31,33 @@
 }
 #library :deep(#tools button),
 #library :deep(.library-account-link) {
-  color: var(--muted);
-  background: none;
+  color: var(--ink);
+  background: var(--field);
   padding: 8px 10px;
   min-height: 38px;
-  border: none;
+  border: 1px solid var(--line);
   border-radius: 8px;
   font: 540 14px/1.4 var(--sans);
 }
 #library :deep(.library-account-link) {
   display: grid;
   place-items: center;
-  border: 1px solid var(--line);
   border-radius: 50%;
   margin-left: 6px;
   padding: 0;
   width: 38px;
   flex: none;
 }
-#library :deep(#tools button:hover),
-#library :deep(.library-account-link:hover) {
-  color: var(--ink);
-  background: var(--soft);
+@media (hover: hover) {
+  #library :deep(#tools button:enabled:hover),
+  #library :deep(.library-account-link:hover) {
+    background: var(--soft);
+  }
 }
 #library :deep(.library-search) {
   position: relative;
   flex: 1;
   min-width: 0;
-  max-width: 550px;
   margin: 0 auto 0 calc(var(--gutter) - 8px);
 }
 #library :deep(.library-search kbd) {
@@ -78,13 +77,30 @@
 #library :deep(#find:not(:placeholder-shown) + kbd) {
   display: none;
 }
-#library :deep(.library-search svg) {
+#library :deep(.library-search > svg) {
   position: absolute;
   left: 14px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--muted);
   pointer-events: none;
+}
+#library :deep(.library-search:has(.clear-search) #find) {
+  padding-right: 44px;
+}
+#library :deep(.library-search:has(.clear-search) #find::-webkit-search-cancel-button) {
+  display: none;
+}
+#library :deep(#tools .library-search .clear-search) {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+#library :deep(#tools .library-search .clear-search:hover) {
+  background: var(--soft);
+  color: var(--ink);
 }
 #library :deep(#find) {
   background: var(--panel);
@@ -106,9 +122,6 @@
   background: var(--soft);
   border-radius: 12px;
 }
-#library :deep(#tools[hidden] + #notice) {
-  max-width: 490px;
-}
 #library :deep(#notice:is(.saved, .saving, .copied):not(:empty)) {
   position: fixed;
   inset: auto 0 max(24px, env(safe-area-inset-bottom));
@@ -124,7 +137,7 @@
   border-radius: 32px;
   padding: 11px 20px;
 }
-#library :deep(#notice.saved::before) {
+#library :deep(#notice:is(.saved, .copied)::before) {
   content: '✓';
   margin-right: 8px;
 }
@@ -138,18 +151,33 @@
   margin-right: 9px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  #library.workspace-library :deep(#tools) {
+    animation: toolbar-arrival 160ms var(--motion-ease);
+  }
+  #library :deep(.branch .icon-button svg) {
+    transition: transform 150ms var(--motion-ease);
+  }
+  #library :deep(#notice:is(.saved, .copied)::before) {
+    animation: af-confirm 240ms var(--motion-ease);
+  }
   #library :deep(#notice.saving::before) {
     animation: library-spin 800ms linear infinite;
-  }
-  #library :deep(.bookmark-row),
-  #library :deep(button) {
-    transition:
-      background-color 120ms,
-      color 120ms;
   }
   #library :deep(dialog[open]),
   #library :deep(#library-menu:popover-open) {
     animation: library-enter 135ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  #library :deep(button:where(:not(.item-row))) {
+    transition:
+      background-color 120ms var(--motion-ease),
+      color 120ms var(--motion-ease);
+  }
+}
+@keyframes toolbar-arrival {
+  from {
+    transform: translateY(4px);
   }
 }
 @keyframes library-spin {
@@ -176,6 +204,7 @@
   --line: #323e64;
   --panel: #182345;
   --selection: #26365f;
+  --soft: var(--selection);
   --accent: #adbfff;
   --focus: #ff985c;
   color: var(--ink);
@@ -221,8 +250,6 @@
 }
 #library :deep(:is(.folder-tree, .commands) button),
 #library :deep(.icon-button) {
-  background: transparent;
-  border: none;
   text-align: left;
   width: 100%;
   padding: 8px 12px;
@@ -230,15 +257,18 @@
   font-size: 15px;
   font-weight: 500;
 }
+#library :deep(:is(.folder-tree, .commands) button:where(:not(.item-row))),
+#library :deep(.icon-button) {
+  background: transparent;
+  border: none;
+}
 #library :deep(.branch) {
   gap: 0;
-  margin-block: 2px;
 }
 #library :deep(.folder-tree button) {
   font-size: 14px;
   min-height: 40px;
   font-weight: 500;
-  border-radius: 8px;
 }
 #library :deep(.folder-size) {
   margin-left: auto;
@@ -263,16 +293,20 @@
   color: var(--muted);
   padding: 0;
 }
-#library :deep(.branch .icon-button[aria-expanded='true'] svg) {
+#library :deep(.folder-tree button[aria-expanded='true'] svg) {
   transform: rotate(90deg);
 }
 #library :deep(.folder-tree button svg),
 #library :deep(.commands button:not(.danger) svg) {
   color: var(--muted);
 }
-#library :deep(:is(.folder-tree, .commands) button:enabled:hover),
-#library :deep(.commands button:focus-visible),
-#library :deep(.icon-button:hover) {
+@media (hover: hover) {
+  #library :deep(.commands button:enabled:hover),
+  #library :deep(.icon-button:hover) {
+    background: var(--selection);
+  }
+}
+#library :deep(.commands button:focus-visible) {
   background: var(--selection);
 }
 #library :deep(.folder-tree button[aria-current]),
@@ -287,4 +321,19 @@
 }
 #library :deep(.folder-tree > button:first-child[aria-current] svg) {
   fill: currentColor;
+}
+#library :deep(.branch button > span.built-in) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#library.workspace-library :deep(#shelves) {
+  display: block;
+  min-height: 0;
+}
+#library.workspace-library :deep(#tools) {
+  min-height: 72px;
+  padding-left: 8px;
+}
+#library.workspace-library :deep(#notice:not(.saved, .saving, .copied)) {
+  margin-inline: var(--gutter);
 }

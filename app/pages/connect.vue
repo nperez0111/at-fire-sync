@@ -44,10 +44,17 @@ onBeforeUnmount(() => {
 
 <template>
   <section v-if="page.unavailable" class="sheet">
+    <div class="eyebrow"><img src="/mark.svg" width="36" height="36" alt="" /> Firefox setup</div>
     <h1>Could not check your Firefox Space</h1>
-    <p>We couldn’t tell whether you already have a recovery key. Keep your saved key.</p>
-    <a href="/connect">Try again</a> or <a href="/signin">sign in again</a> and allow access to your
-    Firefox Space.
+    <p>
+      We couldn’t tell whether you already have a recovery key.
+      <strong>Keep any saved key.</strong> Signing in again can’t recover a lost key.
+    </p>
+    <a class="pill primary" href="/connect">Try again</a>
+    <p>
+      If this keeps happening, restart sign-in from Firefox on this device and allow access to your
+      Firefox Space. <a href="/setup">Check your device’s setup steps</a>.
+    </p>
   </section>
   <Verify
     v-else-if="page.linked || draftKey"
@@ -57,11 +64,37 @@ onBeforeUnmount(() => {
     :binding="page.binding"
     :draft-key="draftKey"
   />
-  <div v-else class="af-setup" :data-account-binding="page.binding">
+  <section v-else class="sheet" :data-account-binding="page.binding">
+    <div class="eyebrow"><img src="/mark.svg" width="36" height="36" alt="" /> Firefox setup</div>
+    <h1>Connect Firefox</h1>
+    <p>Signed in as <strong>{{ page.username }}</strong></p>
     <p v-if="failed" role="alert">
-      Couldn’t load your setup key. Keep any saved key and <a href="/connect">try again</a>.
+      We couldn’t prepare your recovery key. <strong>Keep any saved key.</strong>
+      Check that you’re using the right account and server before trying again.
     </p>
     <p v-else role="status">Preparing your recovery key…</p>
+    <a v-if="failed" class="pill primary" href="/connect">Try again</a>
+    <p v-if="failed"><a href="/setup">Check your Firefox setup</a></p>
     <noscript>Turn on JavaScript to connect Firefox.</noscript>
-  </div>
+  </section>
 </template>
+
+<style scoped>
+.sheet {
+  margin-top: clamp(1.25rem, 4vw, 3.5rem);
+  overflow-wrap: anywhere;
+}
+.sheet h1 + p,
+[role='alert'] {
+  padding: 0.85rem 1rem;
+  background: var(--panel);
+  border-inline-start: 3px solid var(--action-primary);
+}
+h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  text-wrap: balance;
+}
+strong {
+  color: var(--ink);
+}
+</style>

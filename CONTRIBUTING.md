@@ -29,20 +29,19 @@ raw logs, network captures, profiles or databases.
 
 Use Node.js 26 and the pnpm version pinned in `package.json`. Follow the
 [development guide](docs/development.md) to install dependencies and run
-`pnpm dev` with a disposable database. From the repository root, run:
+`pnpm dev` with a disposable database. During iteration, run the closest test
+file, for example `pnpm quick src/http/security.unit.test.ts`. Validation is
+shared across worktrees; if busy, retry later. CI runs the full checks.
+To reproduce them locally, run one at a time:
 
 ```sh
 pnpm check
 pnpm test
 ```
 
-[Choose additional checks](docs/development.md#choosing-a-test) for the change:
-
-- For interactive controls, run `pnpm test:browser` in Chromium.
-- For server-rendered pages, routes or assets, run `pnpm build` followed by
-  `node test/e2e/runtime/built-server.mjs`.
-- For sign-in, pairing, recovery or end-to-end Sync, run `pnpm test:desktop`
-  with Docker and Firefox ESR.
+[Choose a focused test](docs/development.md#choosing-a-test) for the change.
+CI checks the Docker image. Reserve Firefox ESR for issues that require a
+real Firefox profile.
 
 ### Pull request checklist
 

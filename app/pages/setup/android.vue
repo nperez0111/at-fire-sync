@@ -6,16 +6,15 @@ import SetupValue from '~/components/setup/Value.vue'
 
 <template>
   <SetupGuide platform="android">
+    <template #address="{ origin }">
+      <SetupValue class="first-address" id="android-server" :text="origin" address />
+    </template>
     <template #default="{ origin }">
       <ol>
         <li>
-          On your Android phone or tablet, tap <strong>Copy</strong> below. You’ll paste this
-          address into Firefox’s settings in a moment.
-          <SetupValue id="android-account" :text="origin" />
-        </li>
-        <li>
-          In Firefox, tap the <strong>three dots (⋮)</strong>, then <strong>Settings</strong>.
-          Scroll down to the bottom and tap <strong>About Firefox</strong>.
+          Keep this guide open. In Firefox, tap the <strong>three dots (⋮)</strong>, then
+          <strong>Settings</strong>. Scroll down to the bottom and tap
+          <strong>About Firefox</strong>.
           <SetupImage file="android-about.webp" :width="532" :height="235" />
         </li>
         <li>
@@ -29,19 +28,24 @@ import SetupValue from '~/components/setup/Value.vue'
           <SetupImage file="android-debug.webp" :width="532" :height="344" />
         </li>
         <li>
-          Tap <strong>Custom Mozilla account server</strong>. Even though it says “Mozilla,” this is
-          where you tell Firefox to use AT Fire Sync. Leave the other two addresses empty.
+          Leave the other two addresses empty. Tap <strong>Custom Mozilla account server</strong>.
+          Clear the box, paste the address without a trailing slash and tap <strong>OK</strong>.
+          <details>
+            <summary>Copy the address again</summary>
+            <SetupValue id="android-account" :text="origin" address again />
+          </details>
           <SetupImage file="android-account.webp" :width="532" :height="321" />
-        </li>
-        <li>
-          Clear any text in the box. Touch and hold inside the box, tap <strong>Paste</strong>, then
-          tap <strong>OK</strong>. Check that the address now appears under
+          Check that the address now appears under
           <strong>Custom Mozilla account server</strong>.
         </li>
         <li>
-          Tap <strong>Stop Firefox</strong>, which now appears below Custom Push server. Firefox
-          will close. That’s expected. Tap the Firefox icon on your phone or tablet to open it
-          again. The new setting now takes effect.
+          <p class="safety">
+            <strong>Firefox will close in the next step.</strong> If you’re reading this guide in
+            Firefox, bookmark it first. When you reopen Firefox, choose
+            <strong>⋮ → Sign in</strong>.
+          </p>
+          Tap <strong>Stop Firefox</strong> below Custom Push server. Reopen Firefox to apply the
+          new setting.
           <SetupImage file="android-stop.webp" :width="532" :height="302" />
         </li>
       </ol>

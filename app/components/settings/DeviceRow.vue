@@ -7,10 +7,17 @@ const name = computed(() =>
   typeof device.name === 'string' && device.name.trim() ? device.name : 'Firefox',
 )
 const type = computed(() =>
-  device.type === 'mobile' ? 'Phone' : device.type === 'tablet' ? 'Tablet' : 'Desktop',
+  device.type === 'mobile'
+    ? 'Phone'
+    : device.type === 'tablet'
+      ? 'Tablet'
+      : device.type === 'desktop'
+        ? 'Desktop'
+        : 'Unknown type',
 )
 const description = computed(() => (device.authorized ? `${type.value} · Authorized` : type.value))
 const icons = {
+  'Unknown type': 'M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17h.01',
   Phone: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
   Tablet: 'M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
   Desktop: 'M4 3.5h16q2 0 2 2V15q0 2-2 2H4q-2 0-2-2V5.5q0-2 2-2ZM12 17v4m-4 0h8',
@@ -30,6 +37,7 @@ function dismiss(event: Event) {
   if (
     menu.value?.open &&
     !confirmation.value?.open &&
+    !rename.value?.open &&
     event.target instanceof Node &&
     !menu.value.contains(event.target)
   )
@@ -50,23 +58,22 @@ function toggleMenu() {
   if (!menu.value?.open) {
     stopListening()
     if (confirmation.value) confirmation.value.open = false
+    if (rename.value) rename.value.open = false
+    draft.value = name.value
+    error.value = ''
+    reauth.value = false
     return
   }
   document.addEventListener('click', dismiss)
   document.addEventListener('focusin', dismiss)
-  if (!confirmation.value?.open) confirmation.value?.querySelector('summary')?.focus()
+  const first = rename.value ?? confirmation.value
+  first?.querySelector('summary')?.focus()
 }
 
-function close(active?: HTMLDetailsElement) {
-  if (saving.value || !active?.open) return
-  if (active === rename.value) {
-    draft.value = name.value
-    error.value = ''
-    reauth.value = false
-  }
-  if (confirmation.value) confirmation.value.open = false
-  active.open = false
-  active.querySelector('summary')?.focus()
+function close() {
+  if (saving.value || !menu.value?.open) return
+  menu.value.open = false
+  menu.value.querySelector('summary')?.focus()
 }
 
 async function save() {
@@ -113,79 +120,15 @@ async function save() {
       <div>
         <h3><bdi>{{ name }}</bdi></h3>
         <p class="af-updated">
-          {{
-            device.authorized === undefined
-              ? 'Session unknown · '
-              : !device.authorized
-                ? 'Session inactive · '
-                : ''
-          }}
-          <template v-if="device.activity"
-            >Last sync <Timestamp :seconds="device.activity"
-          /></template>
-          <template v-else>Waiting for first sync</template>
+          {{ type }}
+          <template v-if="device.authorized === false"> · Session inactive</template>
+          · Last sync: <Timestamp v-if="device.activity" :seconds="device.activity" />
+          <template v-else>Unavailable</template>
         </p>
       </div>
     </div>
     <div class="af-controls">
-      <details
-        v-if="!device.pending"
-        ref="rename"
-        class="af-rename"
-        :name="`edit-${device.id}`"
-        @keydown.esc="close(rename)"
-        @toggle="rename?.open && input?.select()"
-      >
-        <summary
-          title="Rename device"
-          :aria-label="`Rename ${name}`"
-          :aria-disabled="saving"
-          @click="saving && $event.preventDefault()"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z" />
-          </svg>
-        </summary>
-        <form action="/settings/rename" method="post" @submit.prevent="save">
-          <input type="hidden" name="id" :value="device.id" />
-          <label
-            >Device name
-            <input
-              ref="input"
-              v-model="draft"
-              name="name"
-              maxlength="80"
-              required
-              :readonly="saving"
-            />
-          </label>
-          <div class="af-row">
-            <button class="af-action" :disabled="saving">
-              {{ saving ? 'Saving…' : 'Save name' }}
-            </button>
-            <a
-              class="af-small"
-              href="/settings/clients"
-              :aria-disabled="saving"
-              @click.prevent="close(rename)"
-              >Cancel</a
-            >
-          </div>
-          <div role="alert">
-            <span>{{ error }}</span>
-            <a href="/settings/clients" target="_blank" rel="noopener" :hidden="!reauth"
-              >Sign in again ↗</a
-            >
-          </div>
-        </form>
-      </details>
-      <details
-        ref="menu"
-        class="device-more"
-        :name="`edit-${device.id}`"
-        @keydown.esc="close(menu)"
-        @toggle="toggleMenu"
-      >
+      <details ref="menu" class="device-more" @keydown.esc="close()" @toggle="toggleMenu">
         <summary
           title="Device options"
           :aria-label="`More options for ${name}`"
@@ -196,32 +139,85 @@ async function save() {
             <path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01" />
           </svg>
         </summary>
-        <details
-          ref="confirmation"
-          class="af-disconnect"
-          @toggle="confirmation?.open && cancel?.focus()"
-        >
-          <summary :aria-label="`Disconnect ${name}`">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5" />
-            </svg>
-            Disconnect…
-          </summary>
-          <form action="/settings/disconnect" method="post">
-            <input type="hidden" name="id" :value="device.id" />
-            <strong>Disconnect <bdi>{{ name }}</bdi>?</strong>
-            <p>
-              New Sync requests from this device are blocked immediately. Local data and your Space
-              won’t be erased.
-            </p>
-            <div class="af-row">
-              <button class="af-action">Disconnect</button>
-              <a ref="cancel" class="af-small" href="/settings/clients" @click.prevent="close(menu)"
-                >Cancel</a
-              >
-            </div>
-          </form>
-        </details>
+        <div class="actions">
+          <details
+            v-if="!device.pending"
+            ref="rename"
+            class="af-rename"
+            :name="`edit-${device.id}`"
+            @toggle="rename?.open && input?.select()"
+          >
+            <summary
+              :aria-label="`Rename ${name}`"
+              :aria-disabled="saving"
+              @click="saving && $event.preventDefault()"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z" />
+              </svg>
+              Rename…
+            </summary>
+            <form action="/settings/rename" method="post" @submit.prevent="save">
+              <input type="hidden" name="id" :value="device.id" />
+              <label
+                >Device name
+                <input
+                  ref="input"
+                  v-model="draft"
+                  name="name"
+                  maxlength="80"
+                  required
+                  :readonly="saving"
+                />
+              </label>
+              <div class="af-row">
+                <button class="af-action" :disabled="saving">
+                  {{ saving ? 'Saving…' : 'Save name' }}
+                </button>
+                <a
+                  class="af-small"
+                  href="/settings/clients"
+                  :aria-disabled="saving"
+                  @click.prevent="close()"
+                  >Cancel</a
+                >
+              </div>
+              <div role="alert">
+                <span>{{ error }}</span>
+                <a href="/settings/clients" target="_blank" rel="noopener" :hidden="!reauth"
+                  >Sign in again ↗</a
+                >
+              </div>
+            </form>
+          </details>
+          <details
+            ref="confirmation"
+            class="af-disconnect"
+            :name="`edit-${device.id}`"
+            @toggle="confirmation?.open && cancel?.focus()"
+          >
+            <summary :aria-label="`Disconnect ${name}`">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5" />
+              </svg>
+              Disconnect…
+            </summary>
+            <form action="/settings/disconnect" method="post">
+              <input type="hidden" name="id" :value="device.id" />
+              <strong>Disconnect <bdi>{{ name }}</bdi>?</strong>
+              <p>
+                This server will immediately block new Sync requests from this device. Data on the
+                device and in your Space will stay intact.
+              </p>
+              <div class="af-row">
+                <button class="af-action" :disabled="saving">Disconnect</button>
+                <a ref="cancel" class="af-small" href="/settings/clients" @click.prevent="close()"
+                  >Cancel</a
+                >
+              </div>
+            </form>
+          </details>
+        </div>
       </details>
     </div>
   </section>
@@ -241,9 +237,9 @@ svg {
   color: var(--error);
 }
 .af-client {
-  --inset: clamp(0.65rem, 2vw, 1.35rem);
+  --inset: 4px;
   position: relative;
-  padding: 1rem var(--inset);
+  padding: 14px var(--inset);
 }
 .af-client + .af-client {
   border-top: 1px solid var(--line);
@@ -254,12 +250,12 @@ svg {
   align-items: center;
   gap: clamp(0.6rem, 2vw, 1rem);
   min-height: 3rem;
-  padding-right: 5.5rem;
+  padding-right: 3rem;
 }
 .device-icon {
   display: grid;
   place-items: center;
-  width: clamp(2.35rem, 8vw, 3rem);
+  width: clamp(36px, 8vw, 44px);
   aspect-ratio: 1;
   border-radius: 30%;
   background: var(--soft);
@@ -270,13 +266,14 @@ svg {
   height: auto;
 }
 .af-client h3 {
+  overflow-wrap: anywhere;
   margin: 0;
-  font: 650 1.06rem/1.3 var(--sans);
+  font: 650 16px/1.3 var(--sans);
   letter-spacing: -0.025em;
 }
 .af-client .af-updated {
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: 14px;
   margin: 0.18rem 0 0;
   line-height: 1.4;
 }
@@ -289,7 +286,7 @@ svg {
   }
   .device-summary .af-updated {
     margin-top: 0.4rem;
-    font-size: 0.79rem;
+    font-size: 14px;
   }
 }
 .af-controls details {
@@ -297,9 +294,6 @@ svg {
 }
 .af-controls :is(summary, .af-action) {
   min-height: 2.75rem;
-}
-.af-controls summary:hover {
-  text-decoration: underline;
 }
 .af-controls summary {
   padding-block: 0.65rem;
@@ -316,26 +310,30 @@ svg {
 .af-controls > details > summary {
   position: absolute;
   right: var(--inset);
-  top: 1.125rem;
+  top: 17px;
   width: 2.75rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
   justify-content: center;
   border-radius: 50%;
   color: var(--muted);
-}
-.af-controls > .af-rename > summary {
-  right: calc(var(--inset) + 2.75rem);
 }
 .af-controls > details:is([open], :hover) > summary {
   color: var(--accent);
   background: var(--soft);
 }
 .af-controls form {
+  overflow-wrap: anywhere;
   border-top: 1px solid var(--line);
   margin-top: 1rem;
   padding-top: 1rem;
 }
 .af-controls input {
   font-family: inherit;
+}
+.af-disconnect form p {
+  margin: 0.5rem 0 1rem;
+  color: var(--muted);
 }
 .af-controls .af-row {
   justify-content: flex-start;
@@ -345,33 +343,52 @@ svg {
   padding: 0.6rem 0.85rem;
   font-size: 0.92rem;
 }
-.device-more:not([open]) .af-disconnect {
-  display: none;
-}
-.af-controls .af-disconnect:not([open]) {
+.actions:not(:has(details[open])) {
   position: absolute;
   right: var(--inset);
-  top: 4.1rem;
+  top: 3.8rem;
   z-index: 3;
   padding: 0.3rem;
-  background: var(--panel);
+  background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: 14px;
   box-shadow: 0 8px 30px #04092035;
 }
-.af-controls .af-disconnect summary {
+.actions summary {
   padding-inline: 0.85rem;
-  border-radius: 0.7rem;
+  border-radius: 10px;
+  color: var(--ink);
+}
+.af-controls .af-disconnect summary {
   color: var(--error);
 }
-.af-controls .af-disconnect summary:hover {
+.actions summary:hover {
   background: var(--soft);
-  text-decoration: none;
 }
-.af-disconnect[open] > summary {
+.actions:has(details[open]) summary {
   display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .device-more > summary svg {
+    transition: transform 150ms var(--motion-ease, ease-out);
+  }
+  .device-more[open] > summary svg {
+    transform: rotate(90deg);
+  }
+  .device-more[open] > .actions:not(:has(details[open])) {
+    animation: reveal 150ms var(--motion-ease, ease-out);
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0.6;
+      transform: translateY(-4px);
+    }
+  }
 }
 .af-disconnect button {
   background: var(--error);
+}
+.af-controls input[type='hidden'] {
+  display: none;
 }
 </style>

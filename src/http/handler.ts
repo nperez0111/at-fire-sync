@@ -10,7 +10,7 @@ import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse, recordsReason } from './errors.ts'
 import { log } from '../core/log.ts'
 import { renewBrowser } from '../account/browser.ts'
-import { pageBinding } from '../account/page-binding.ts'
+import { checkCurrent, pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
@@ -18,12 +18,13 @@ type Endpoint = (context: RequestContext, event: H3Event) => unknown
 type Policy = {
   browser?: 'renew'
   boundPostLimit?: number
+  readBudgetMs?: number
   lane?: 'account' | 'storage' | 'login' | 'health'
 }
 
 export function handler(
   run: Endpoint,
-  { browser: sessionPolicy, lane = 'account', boundPostLimit }: Policy = {},
+  { browser: sessionPolicy, lane = 'account', boundPostLimit, readBudgetMs }: Policy = {},
 ) {
   const storage = lane === 'storage'
   return defineHandler(async (event) => {
@@ -39,7 +40,17 @@ export function handler(
       phase = next
     }
     const { req } = event
-    const res = new ProtocolReply(req.signal)
+    // Share the settings metadata budget with the preceding cold session check.
+    const settingsRead =
+      sessionPolicy === 'renew' &&
+      req.method === 'GET' &&
+      /^\/api\/settings(?:\/(?:account|clients))?\/*$/i.test(event.url.pathname)
+    const duration = readBudgetMs ?? (settingsRead ? 6000 : undefined)
+    const budget = duration ? new AbortController() : undefined
+    const timer = budget && setTimeout(() => budget.abort(), duration)
+    const res = new ProtocolReply(
+      budget ? AbortSignal.any([req.signal, budget.signal]) : req.signal,
+    )
     // H3 normalizes event.url for matching. Hawk signs the original encoded target.
     const url = new URL(req.url)
     let response: Response
@@ -56,18 +67,16 @@ export function handler(
       const sid = lane === 'health' ? undefined : getCookie(event, '__Host-session')
       const browser = hash(sid || '')
       if (sid && req.method === 'GET' && sessionPolicy === 'renew')
-        await renewBrowser(event, config, sid, timings)
+        await renewBrowser(event, config, sid, timings, budget && res.signal)
       const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
       advance('body')
       if (boundPostLimit !== undefined) {
         // Authenticate before buffering a larger body. The endpoint rechecks under the DID lock.
-        check(
+        check(req.method === 'POST' && req.headers.get('origin') === config.origin, 403)
+        checkCurrent(
           did &&
-            req.method === 'POST' &&
-            req.headers.get('origin') === config.origin &&
             req.headers.get('x-account-binding') ===
               pageBinding({ origin: config.origin, browser, did }),
-          403,
         )
       }
       const body = await readBody(req, storage, boundPostLimit)
@@ -84,6 +93,7 @@ export function handler(
             method: req.method,
             url: url.pathname + url.search,
             headers: Object.fromEntries(req.headers),
+            signal: req.signal,
           },
           body,
         },
@@ -100,6 +110,7 @@ export function handler(
         if (storage) response.headers.set('x-weave-backoff', '10')
       }
     } finally {
+      clearTimeout(timer)
       release?.()
     }
     advance('done')

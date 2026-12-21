@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { preview, previewPath } from '../../src/ui/previews'
+import { workspaceSection } from '../components/workspace/routes'
 
-// Each link loads a fresh document. Only allowlisted paths enter the head,
+// Bookmarks and Zen share a document. Only allowlisted paths enter the head,
 // even when Firefox passes credentials or pairing state in the URL.
-const path = previewPath(useRoute().path)
-const library = path === '/bookmarks'
+const route = useRoute()
+const path = computed(() => previewPath(route.path))
+const workspace = workspaceSection(route.path)
 const origin = useRuntimeConfig().public.origin || useRequestURL().origin
-const { label, description, image, imageAlt, indexable } = preview(path)
-const canonical = new URL(path, origin).href
-const artwork = new URL(image, origin).href
+const card = computed(() => preview(path.value))
+const canonical = computed(() => new URL(path.value, origin).href)
+const artwork = computed(() => new URL(card.value.image, origin).href)
 
-useHead({
+useHead(() => ({
   meta: [{ name: 'color-scheme', content: 'light dark' }],
   link: [
     { rel: 'icon', href: '/mark.svg', type: 'image/svg+xml' },
@@ -21,39 +23,34 @@ useHead({
       type: 'font/woff2',
       crossorigin: 'anonymous',
     },
-    ...(path === '/' ? [{ rel: 'preload', href: '/flight.svg', as: 'image' } as const] : []),
-    ...(path ? [{ rel: 'canonical', href: canonical } as const] : []),
+    ...(path.value === '/' ? [{ rel: 'preload', href: '/flight.svg', as: 'image' } as const] : []),
+    ...(path.value ? [{ rel: 'canonical', href: canonical.value } as const] : []),
   ],
-})
+}))
 useSeoMeta({
-  title: path ? label : 'AT Fire Sync',
-  description: path ? description : undefined,
-  robots: indexable ? undefined : 'noindex,nofollow',
+  title: () => (path.value ? card.value.label : 'AT Fire Sync'),
+  description: () => (path.value ? card.value.description : undefined),
+  robots: () => (card.value.indexable ? undefined : 'noindex,nofollow'),
 })
-if (path) {
+if (path.value) {
   useSeoMeta({
     ogType: 'website',
     ogSiteName: 'AT Fire Sync',
-    ogTitle: label,
-    ogUrl: canonical,
-    ogDescription: description,
-    ogImage: artwork,
+    ogTitle: () => card.value.label,
+    ogUrl: () => canonical.value,
+    ogDescription: () => card.value.description,
+    ogImage: () => artwork.value,
     ogImageType: 'image/png',
     ogImageWidth: 1200,
     ogImageHeight: 630,
-    ogImageAlt: imageAlt,
-    twitterCard: 'summary_large_image',
-    twitterTitle: label,
-    twitterDescription: description,
-    twitterImage: artwork,
-    twitterImageAlt: imageAlt,
+    ogImageAlt: () => card.value.imageAlt,
   })
 }
 </script>
 
 <template>
-  <div :class="library ? 'library-viewport' : 'site'">
-    <slot v-if="library" />
+  <div :class="workspace ? 'workspace-viewport' : 'site'">
+    <slot v-if="workspace" />
     <template v-else>
       <a class="skip" href="#main">Skip to content</a>
       <SiteHeader :path="path" />
@@ -66,7 +63,7 @@ if (path) {
 </template>
 
 <style scoped>
-.library-viewport {
+.workspace-viewport {
   min-height: 100dvh;
 }
 .site {

@@ -1,24 +1,31 @@
+#library :deep(.bar.zen-bar) {
+  padding: 14px 0 0;
+  border: none;
+}
 #library :deep(#zen:not([hidden])) {
   display: grid;
-  margin-top: 16px;
-  grid-template-columns: minmax(150px, 26%) minmax(0, 1fr);
-  gap: 10px;
-  padding: 10px;
+  margin-top: 10px;
+  grid-template-columns: clamp(156px, 22%, 224px) minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
   background: linear-gradient(145deg, light-dark(#dad9f7, #403755), light-dark(#c6e7ea, #22404a));
   border: 1px solid var(--line);
   border-radius: 22px;
-  font:
-    500 15px/1.4 system-ui,
-    sans-serif;
+  font: 500 15px/1.45 var(--sans);
 }
 #library :deep(.zen-panel),
 #library :deep(.zen-rail) {
   min-width: 0;
   overflow-wrap: anywhere;
-  padding: 10px;
+  padding: 4px;
 }
 #library :deep(.zen-rail) {
+  position: relative;
   overflow: auto;
+  scrollbar-width: thin;
+}
+#library :deep(#library-menu:has(.commands .zen-command)) {
+  width: min(292px, calc(100vw - 16px));
 }
 #library :deep(.zen-placeholder) {
   display: flex;
@@ -51,38 +58,84 @@
   height: 46px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #library :deep(.zen-placeholder) {
-    animation: zen-pulse 1.2s ease-in-out infinite alternate;
+  #library :deep(.zen-rail .zen-icon) {
+    transition: transform 150ms var(--motion-ease);
   }
-  #library :deep(.zen-placeholder:nth-child(odd)) {
-    animation-delay: 180ms;
-  }
-}
-@keyframes zen-pulse {
-  to {
-    opacity: 0.07;
+  #library :deep(.zen-rail button[aria-pressed='true'] .zen-icon) {
+    transform: scale(1.08);
   }
 }
-#library :deep(.zen-tab span:last-child),
-#library :deep(#zen .zen-rail button span:last-child) {
+#library :deep(.zen-text) {
+  min-width: 0;
+}
+#library :deep(.zen-text small),
+#library :deep(.space-label) {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#library :deep(.zen-title) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#library :deep(.zen-tab:focus-visible .zen-title) {
+  -webkit-line-clamp: unset;
+}
 #library :deep(.zen-panel) {
   border-radius: 15px;
-  padding: 16px;
+  padding: 8px;
   background: color-mix(in srgb, var(--paper) 82%, transparent);
 }
-#library :deep(#zen h3) {
+#library :deep(.zen-filter) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 6px 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#library :deep(.zen-filter h2) {
+  margin: 0;
+  color: var(--ink);
+  font: 620 15px/1.4 var(--sans);
+}
+#library :deep(.zen-count) {
+  flex: none;
+  min-width: 22px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  text-align: center;
+  font: 600 12px/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+#library :deep(.zen-rail .zen-count) {
+  margin-inline-start: auto;
+}
+#library :deep(#zen .zen-empty button) {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--accent);
+  padding-inline: 14px;
+}
+#library :deep(#zen .zen-section > summary h3),
+#library :deep(#zen .zen-rail > h3) {
   color: var(--muted);
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  margin: 14px 8px 8px;
+  margin: 0;
 }
-#library :deep(#zen h2),
+#library :deep(#zen .zen-rail > h3) {
+  margin: 8px 8px 10px;
+}
 #library :deep(#zen button),
 #library :deep(.zen-tab) {
   display: flex;
@@ -90,47 +143,101 @@
   gap: 10px;
   margin: 0;
   padding: 9px;
+  text-align: start;
+}
+#library :deep(#zen button:where(:not(.item-row))) {
   border: 0;
   border-radius: 10px;
   color: inherit;
   background: transparent;
-  text-decoration: none;
-  text-align: start;
 }
 #library :deep(#zen .zen-rail button) {
   width: 100%;
+  min-height: 44px;
+  gap: 6px;
   margin-bottom: 4px;
   font: inherit;
+}
+#library :deep(#zen .zen-rail button:is([aria-pressed='true'], :focus-visible) .space-label) {
+  white-space: normal;
+}
+#library :deep(#zen .zen-tab) {
+  padding-block: 5px;
+  line-height: 1.35;
+  min-height: 48px;
 }
 #library :deep(.zen-row) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
+  border-radius: 10px;
+  padding-inline-end: 4px;
+}
+#library :deep(.zen-row:has(:focus-visible, [aria-expanded='true'])) {
+  background: var(--selection);
+}
+#library :deep(#zen :is(.zen-row, summary, .zen-rail button)) {
+  scroll-margin-top: 82px;
 }
 #library :deep(#zen .zen-row button) {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   justify-content: center;
   margin: 0;
   font-size: 20px;
   color: var(--muted);
 }
-#library :deep(#zen button:hover),
-#library :deep(a.zen-tab:hover),
-#library :deep(#zen summary:hover) {
-  background: var(--soft);
+#library :deep(#zen .zen-row button:is(:focus-visible, [aria-expanded='true'])) {
+  background: var(--field);
+  color: var(--accent);
 }
-#library :deep(#zen button[aria-pressed='true']) {
+@media (hover: hover) {
+  #library :deep(#zen .zen-row:has(a, button):hover) {
+    background: var(--selection);
+  }
+  #library :deep(#zen .zen-row button:enabled:hover) {
+    background: var(--field);
+    color: var(--accent);
+  }
+  #library :deep(#zen .zen-empty button:enabled:hover),
+  #library :deep(#zen button:where(:not(.item-row)):enabled:hover),
+  #library :deep(#zen summary:hover) {
+    background: var(--soft);
+  }
+}
+#library :deep(#zen .zen-rail button[aria-pressed='true']) {
   background: var(--paper);
-  box-shadow: 0 2px 6px #15163818;
+  color: var(--accent);
+  font-weight: 650;
+  box-shadow:
+    inset 4px 0 currentColor,
+    0 2px 6px #15163818;
+}
+#library :deep(#zen .zen-rail button:focus-visible) {
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  #library :deep(#zen .zen-rail button[aria-pressed='true']) {
+    position: relative;
+  }
+  #library :deep(#zen .zen-rail button[aria-pressed='true']::before) {
+    content: '';
+    position: absolute;
+    inset-block: 20%;
+    inset-inline-start: 4px;
+    border-inline-start: 4px solid Highlight;
+  }
 }
 #library :deep(#zen small) {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-size: 13px;
   font-weight: 400;
 }
 #library :deep(#zen summary) {
+  min-height: 44px;
   list-style: none;
   display: flex;
   align-items: center;
@@ -140,46 +247,101 @@
   padding: 9px;
   border-radius: 8px;
 }
+#library :deep(#zen summary::after) {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto 6px;
+  border: solid var(--muted);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+#library :deep(#zen details[open] > summary::after) {
+  transform: rotate(135deg);
+}
+#library :deep(#zen details > small) {
+  padding: 4px 9px 10px;
+}
 #library :deep(#zen summary::-webkit-details-marker) {
   display: none;
 }
-#library :deep(#zen summary::before) {
+#library :deep(#zen .zen-section + .zen-section) {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+#library :deep(#zen .zen-more > summary) {
+  color: var(--accent);
+  font-size: 14px;
+}
+#library :deep(#zen .zen-folder > summary::before) {
   content: '';
   flex: 0 0 28px;
   height: 22px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 22' stroke='%23dce0e7' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%23747d8c' d='M4 17V5q0-3 3-3h4q1 0 2 1t2 1h4q3 0 3 3v10Z'/%3E%3Crect fill='%23131b2c' x='4' y='6' width='18' height='14' rx='2.5'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  background: url('/zen-folder.svg') center / contain no-repeat;
 }
-#library :deep(#zen details[open] > summary::before) {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 22' stroke='%23dce0e7' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath fill='%23747d8c' d='M6 18 2 6q-1-3 2-3h4q1 0 2 1t2 1h5q2 0 3 3l2 10Z'/%3E%3Cpath fill='%23131b2c' d='M6 17 8 9q.5-2 3-2h11q3 0 2 3l-2 7q-.5 2-3 2H8q-2 0-2-2Z'/%3E%3C/svg%3E");
+#library :deep(#zen .zen-folder[open] > summary::before) {
+  background-image: url('/zen-folder-open.svg');
 }
-#library :deep(#zen details > div) {
+#library :deep(#zen .zen-folder > div) {
+  margin-top: 4px;
   padding-inline-start: 16px;
 }
 @container (max-width: 660px) {
   #library :deep(#zen:not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
+    margin-top: 8px;
+    padding: 4px;
+    gap: 6px;
   }
   #library :deep(.zen-rail) {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 2px;
+    padding: 4px;
+    scroll-padding-inline: 5px;
+    overscroll-behavior-inline: contain;
   }
   #library :deep(#zen .zen-rail button) {
     width: max-content;
     max-width: 90%;
     flex: none;
-    white-space: nowrap;
     margin: 0;
+  }
+  #library :deep(#zen .zen-rail button .space-label) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   #library :deep(#zen .zen-rail h3) {
     display: none;
   }
-  #library :deep(#zen details > div) {
-    padding-inline-start: 8px;
+  #library :deep(#zen .zen-folder > div) {
+    padding-inline-start: 6px;
+    border-inline-start: 1px solid var(--line);
+  }
+  #library :deep(#zen .zen-folder .zen-folder .zen-folder > div) {
+    padding-inline-start: 0;
+    border: 0;
   }
   #library :deep(.zen-panel) {
-    padding: 8px;
+    padding: 4px;
+  }
+  #library :deep(#zen .zen-tab) {
+    gap: 6px;
+    padding: 8px 4px;
+  }
+  #library :deep(.zen-tab .zen-icon) {
+    flex-basis: 20px;
+    width: 20px;
+  }
+  #library :deep(#zen summary) {
+    padding-inline: 5px;
+    gap: 6px;
+  }
+  #library :deep(#zen .zen-folder > summary::before) {
+    flex-basis: 20px;
   }
 }

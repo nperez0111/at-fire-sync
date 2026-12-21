@@ -4,15 +4,18 @@
   "license": "MPL-2.0",
   "type": "module",
   "scripts": {
-    "build": "node src/ui/fonts.mjs && node src/ui/social.mjs && nuxt build",
+    "build": "node scripts/guard.mjs sh -ec 'node src/ui/fonts.mjs && node src/ui/social.mjs && nuxt build'",
     "dev": "node src/ui/fonts.mjs && nuxt dev",
     "start": "node .output/server/index.mjs",
-    "test": "nuxt prepare && vp test run",
-    "test:browser": "nuxt prepare && vitest run --config vitest.browser.config.ts",
-    "lint": "vp lint",
+    "guard": "node scripts/guard.mjs",
+    "quick": "node scripts/guard.mjs --quick",
+    "test:unit": "node scripts/guard.mjs vitest run .unit.test.ts",
+    "test": "node scripts/guard.mjs vitest run",
+    "test:browser": "node scripts/guard.mjs vitest run --config vitest.browser.config.ts",
+    "lint": "node scripts/guard.mjs vp lint",
     "fmt": "vp fmt",
-    "test:desktop": "docker build -q -f test/e2e/desktop/Dockerfile -t at-fire-sync-desktop . && docker run --rm --network none --shm-size=512m at-fire-sync-desktop",
-    "check": "nuxt typecheck && tsc -p tsconfig.standalone.json && tsc --noEmit -p packages/client/tsconfig.json && vp lint && vp fmt --check"
+    "test:desktop": "node scripts/guard.mjs sh -ec 'docker build -q -f test/e2e/desktop/Dockerfile -t at-fire-sync-desktop . && docker run --rm --network none --shm-size=512m at-fire-sync-desktop'",
+    "check": "node scripts/guard.mjs sh -ec 'nuxt typecheck && tsc -p tsconfig.standalone.json && tsc --noEmit -p packages/client/tsconfig.json && vp lint && vp fmt --check'"
   },
   "dependencies": {
     "@atproto-labs/fetch-node": "^0.6.1",

@@ -4,8 +4,10 @@ import {
   type ImportedRecoveryKey,
   type SyncStorageOptions,
 } from '../../packages/client/index.ts'
-import { sealed } from '../../packages/client/types.ts'
+import { commitEncrypted } from '../../packages/client/batch.ts'
 import { readZen, zenTree } from './zen.ts'
+import { LibraryPages, mountedReader } from './library/baseline.ts'
+import type { LibraryCache } from './library-cache.ts'
 import { webLink } from './bookmark-links.ts'
 
 type RecordData = { id: string; kind: string; data: Record<string, unknown> }
@@ -90,6 +92,7 @@ export function zenLibrary(
   records: ReadonlyMap<string, unknown>,
   unreadable = 0,
   spaces = zenTree(records),
+  missing = false,
 ) {
   const destinations: { id: string; label: string }[] = []
   const protectedTabs = new Set<string>()
@@ -113,53 +116,93 @@ export function zenLibrary(
     }
   }
   collect(spaces, [])
-  return { spaces, destinations, protectedTabs, unreadable, records }
+  return { spaces, destinations, protectedTabs, unreadable, records, missing }
 }
 
 export function zenSource(
   options: SyncStorageOptions,
   root: ImportedRecoveryKey,
   signal: AbortSignal,
+  cache?: LibraryCache,
 ) {
   type Progress = (loaded: number, total?: number) => void
+  const reader = mountedReader('spaces', signal, cache)
+  let projection: ReturnType<typeof zenLibrary> | undefined
+  async function invalidate() {
+    projection = undefined
+    await reader.invalidate()
+  }
+  signal.addEventListener(
+    'abort',
+    () => {
+      projection = undefined
+    },
+    { once: true },
+  )
   async function load(progress: Progress) {
+    await reader.beforeOpen()
     let total: number | undefined
     const storage = createSyncStorage({
       ...options,
       async request(path, init) {
         const response = await options.request(path, init)
         if (path === '/info/collections' && response.ok) {
-          total = Number(response.headers.get('X-Zen-Count')) || undefined
+          const count = response.headers.get('X-Zen-Count')
+          total = count === null ? undefined : Number(count)
           progress(0, total)
         }
         return response
       },
     })
     const snapshot = await storage.open(root.keyId, { signal })
+    const missing = !snapshot.collections.has('spaces')
+    if (missing || total === 0) {
+      await invalidate()
+      if (missing && total) throw Error('Inconsistent Zen metadata')
+      return {
+        ...zenLibrary(new Map(), 0, [], missing),
+        async save(): Promise<never> {
+          throw Error('No Zen destinations')
+        },
+      }
+    }
     const keys = (await snapshot.getMany('crypto', ['keys'], { signal })).get('keys')
-    if (!keys) throw Error('Missing keys')
-    const local = await root.openKeys(keys)
-    const { records, unreadable, spaces } = await readZen(
-      snapshot,
-      (row) => local.decrypt('spaces', row),
-      signal,
-      (count) => progress(count, total),
+    if (!keys) {
+      await invalidate()
+      throw Error('Missing keys')
+    }
+    const local = await root.openKeys(keys).catch(async (error) => {
+      await invalidate()
+      throw error
+    })
+    const pages = new LibraryPages(options.request, root)
+    pages.keys = keys
+    const { records, unreadable, baseline } = await reader.read(
+      snapshot.collections,
+      total,
+      pages,
+      (after) =>
+        readZen(
+          { page: (name, query) => pages.page(snapshot, name, query) },
+          (row) => local.decrypt('spaces', row),
+          signal,
+          (count) => {
+            if (after === undefined) progress(count, total)
+          },
+          after,
+        ),
+      () => Error('Incomplete Zen data'),
     )
+    signal.throwIfAborted()
+    // Reuse only the projection. Every save belongs to the freshly opened
+    // snapshot, even when the collection hasn't changed.
+    const view = projection?.records === records ? projection : zenLibrary(records, unreadable)
+    projection = baseline ? view : undefined
     return {
-      ...zenLibrary(records, unreadable, spaces),
+      ...view,
       async save(rows: Replacement[]) {
         if (unreadable) throw Error('Incomplete Zen data')
-        const encrypted = await Promise.all(rows.map((row) => local.encrypt('spaces', row)))
-        signal.throwIfAborted()
-        return snapshot.commit({
-          [sealed]: true,
-          did: snapshot.did,
-          keyId: snapshot.keyId,
-          ifRevision: snapshot.revision,
-          collection: 'spaces',
-          targetId: rows[0].id,
-          records: encrypted,
-        })
+        return commitEncrypted(snapshot, local, 'spaces', rows, { signal })
       },
     }
   }

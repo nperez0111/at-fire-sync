@@ -12,6 +12,7 @@ import { authorization } from '../oauth/client.ts'
 import { redirectWithCookie, session } from './browser.ts'
 import { OfflineEraseRequired, planReset } from '../space/reset.ts'
 import { clearBrowser, revokeAccount } from './revoke.ts'
+import { continuityBinding } from './page-binding.ts'
 
 type Action = 'reset' | 'delete'
 const startKeys = { reset: keys.resetStart, delete: keys.deleteStart }
@@ -48,7 +49,14 @@ async function show(ctx: RequestContext, action: Action) {
     const csrf = auth?.csrf ?? random()
     if (!auth) await ctx.db.set(startKeys[action](browser), csrf, 600)
     const pending = !!(await ctx.db.get(keys.resetPending(did)))
-    return { did, csrf, pending, confirming: !!auth, erase: auth?.erase } satisfies ResetData
+    return {
+      did,
+      csrf,
+      pending,
+      confirming: !!auth,
+      originalBinding: auth?.originalBinding,
+      erase: auth?.erase,
+    } satisfies ResetData
   })
 }
 
@@ -158,11 +166,14 @@ export async function resetCallback(ctx: RequestContext, event: H3Event, state: 
   return accountTransaction(db, did, async () => {
     check((await account(ctx)).binding === binding, 409)
     const mobile = await db.get(keys.mobileBrowser(browser))
+    // Let the confirming browser forget its previous local unlock after rotation.
+    // Authorization and revocation remain independent of this cleanup hint.
+    const originalBinding = await continuityBinding(ctx)
     await clearBrowser(db, browser)
     const fresh = await session(ctx, event, did, mobile, paths[action])
     await db.set(
       keys.resetAuth(fresh.browser),
-      { did, binding, csrf: random(), action, erase, revision: expectedRevision },
+      { did, binding, originalBinding, csrf: random(), action, erase, revision: expectedRevision },
       300,
     )
     return fresh.response

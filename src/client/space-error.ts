@@ -23,8 +23,21 @@ const messages = new Map([
 ])
 
 // Only display local guidance, even if a proxy returned HTML or an unfamiliar error.
-export async function spaceError(response: Response): Promise<string | undefined> {
+export function spaceReason(code: unknown) {
+  if (typeof code !== 'string') return
+  const message = messages.get(code)
+  if (!message) return
+  return {
+    message,
+    generationChanged:
+      code === 'recovery_key_mismatch' ||
+      code === 'reset_in_progress' ||
+      code === 'missing_generation',
+  }
+}
+
+export async function spaceError(response: Response) {
   if (response.ok) return
   const body = await response.json().catch(() => undefined)
-  return messages.get(body?.code)
+  return spaceReason(body?.code)
 }

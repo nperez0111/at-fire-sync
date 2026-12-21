@@ -11,8 +11,8 @@ export type Change = { cached: boolean; manual: boolean; last: boolean } & (
   | { action: 'Rename' | 'Remove'; entry: Entry }
 )
 
-export function unlockKey(account: Account, entry?: Entry) {
-  return unlock({ ...account, envelope: entry?.envelope })
+export function unlockKey(account: Account, entry?: Entry, signal?: AbortSignal) {
+  return unlock({ ...account, envelope: entry?.envelope }, signal)
 }
 
 const digest = async (value: string) =>

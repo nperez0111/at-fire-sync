@@ -2,11 +2,21 @@ const base = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; bas
 
 export function pagePolicy(path: string, nonce: string) {
   const policy = `${base}; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'`
-  switch (path.toLowerCase().replace(/\/+$/, '')) {
+  const page = path.toLowerCase().replace(/\/+$/, '')
+  if (page.startsWith('/settings/collections/')) return `${policy}; form-action 'none'`
+  switch (page) {
     case '/signin':
       return `${policy}; connect-src 'self' https://public.api.bsky.app; img-src 'self' https://cdn.bsky.app`
+    case '/settings/account':
+    case '/settings/clients':
+      return `${policy}; form-action 'self'`
+    case '/settings':
     case '/bookmarks':
-      return `${policy}; form-action 'none'; img-src 'self' data:`
+    case '/zen':
+      return `${policy}; img-src 'self' data:; form-action 'none'`
+    case '/history':
+    case '/passwords':
+    case '/devices':
     case '/connect':
     case '/pair':
     case '/pair/supp':

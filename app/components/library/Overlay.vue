@@ -16,7 +16,13 @@ onMounted(() => {
       ? openMenu(menu.value!, overlay.trigger!, actions.value.close)
       : openDialog(modal.value!, overlay)
 })
-onBeforeUnmount(() => cleanup?.())
+onBeforeUnmount(() => {
+  cleanup?.()
+  // When replacing a popup with an editor, give the dialog a stable focus
+  // return target instead of a command that is about to leave the DOM.
+  if (state.value?.overlay && state.value.overlay.key !== overlay.key)
+    overlay.trigger?.focus({ preventScroll: true })
+})
 function backdrop(event: MouseEvent) {
   if (!modal.value || event.target !== modal.value) return
   const rect = modal.value.getBoundingClientRect()
@@ -140,7 +146,7 @@ function openDialog(modal: HTMLDialogElement, overlay: Overlay) {
         <h2 id="action-title">{{ title }}</h2>
         <LibraryCommand glyph="close" label="Close" @click="actions.close()" />
       </div>
-      <nav v-if="type === 'folders'" class="folder-tree"><LibraryTree /></nav>
+      <nav v-if="type === 'folders'" class="folder-tree item-row-group"><LibraryTree /></nav>
       <LibraryCommands v-else :overlay="overlay"
     /></template>
     <template v-else>

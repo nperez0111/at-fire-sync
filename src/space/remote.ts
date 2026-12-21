@@ -9,7 +9,10 @@ export type Call = (
   disconnect?: AbortSignal,
 ) => Promise<any>
 export class ProviderFailure extends Failure {
-  constructor(readonly reason: 'authorization' | 'quota' | 'rate' | 'unavailable') {
+  constructor(
+    readonly reason: 'authorization' | 'quota' | 'rate' | 'unavailable',
+    readonly providerStatus?: number,
+  ) {
     super(503)
   }
 }
@@ -62,6 +65,7 @@ export async function remote(
         void response.body?.cancel().catch(() => {})
         throw new ProviderFailure(
           response.status < 429 ? 'authorization' : response.status === 429 ? 'rate' : 'quota',
+          response.status,
         )
       }
       const reader = response.body?.getReader()
@@ -89,10 +93,10 @@ export async function remote(
       const result = parse(v.pipe(json, jsonObject), Buffer.concat(chunks).toString(), 503)
       if (!response.ok) {
         if (missing && result.error === missing) return null
-        if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate')
+        if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate', response.status)
         if (v.is(v.picklist(['QuotaExceeded', 'RepoTooLarge']), result.error))
-          throw new ProviderFailure('quota')
-        throw new ProviderFailure('unavailable')
+          throw new ProviderFailure('quota', response.status)
+        throw new ProviderFailure('unavailable', response.status)
       }
       return result
     })

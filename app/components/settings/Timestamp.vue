@@ -13,9 +13,7 @@ const label = computed(() => {
   const value = date.value
   if (!value) return
   if (!local.value) return `${value.toUTCString().slice(5, 25)} UTC`
-  return value.toDateString() === new Date().toDateString()
-    ? `today at ${value.toLocaleTimeString(undefined, { timeStyle: 'short' })}`
-    : value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  return value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 })
 </script>
 
@@ -28,3 +26,12 @@ const label = computed(() => {
   >
   <span v-else>Not recorded</span>
 </template>
+
+<style scoped>
+time {
+  display: inline-block;
+  max-width: 100%;
+  text-wrap: balance;
+  vertical-align: baseline;
+}
+</style>

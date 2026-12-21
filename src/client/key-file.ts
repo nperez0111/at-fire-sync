@@ -44,7 +44,7 @@ export function keyReader(report: (message: string) => void) {
       report(
         value === getGenerated()
           ? 'The file matches your new recovery key.'
-          : 'This file doesn’t match your new key. Download the key above and check the new file.',
+          : 'This file doesn’t match the key shown here. Keep the file. Check the server address and account before continuing. Save any new key separately.',
       )
       return
     }

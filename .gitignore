@@ -12,6 +12,7 @@ __pycache__/
 .nitro/
 dist/
 .vite/
+.vitest/attachments/
 coverage/
 public/night-flight.png
 public/setup-*.png

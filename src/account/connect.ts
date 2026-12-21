@@ -9,7 +9,7 @@ import { checkLink, createLink } from '../firefox/link.ts'
 import { base64url32, keyId, profile } from '../firefox/identity.ts'
 import { desktopCode, nativeCode } from '../firefox/codes.ts'
 import { sessionKey } from './session-key.ts'
-import { checkPage, pageBinding } from './page-binding.ts'
+import { checkPage, continuityBinding, pageBinding, trustBinding } from './page-binding.ts'
 import type { ConnectPage } from '../../shared/auth.ts'
 import { syncUsername } from './handle.ts'
 import { generationDigest, verifyGeneration } from '../space/generation.ts'
@@ -31,7 +31,7 @@ export async function beginLogin(context: Context) {
     const mobile = await db.get(keys.mobileBrowser(browser))
     await db.set(keys.login(hash(transaction)), { did, browser, mobile }, 120)
     const promptHandle = mobile ? undefined : await db.get(keys.display(did))
-    return { ...profile(did), transaction, mobile, promptHandle }
+    return { ...profile(did), transaction, mobile, promptHandle, did }
   })
 }
 
@@ -113,7 +113,18 @@ export async function finishLogin(context: RequestContext) {
       const session = hash(sessionKeys(result.sessionToken).id)
       await db.set(keys.onboarding(browser), { did, session }, 600)
       await db.del(keys.setupDraft(browser))
-      return { ...result, wrappingKey: await sessionKey(context, true) }
+      const continuity = await continuityBinding(context)
+      return {
+        ...result,
+        wrappingKey: await sessionKey(context, true),
+        workspace: {
+          did,
+          binding: pageBinding(context),
+          continuityBinding: continuity,
+          keyId: active.kid,
+          trustBinding: await trustBinding(context, active, continuity),
+        },
+      }
     })
   })
 }

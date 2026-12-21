@@ -1,8 +1,30 @@
-import { navigation } from './navigation.ts'
-import { bookmarkActions } from './writes.js'
-import { zenActions } from './spaces.js'
-import type { previewChange } from '../library-change.ts'
+import { navigation, type ViewHistory } from './navigation.ts'
+import { bookmarkActions, index } from './writes.ts'
+import { zenActions, spaceLoader } from './spaces.ts'
+import { transfers } from './transfers.ts'
+import type { LibraryPreview } from './preview.ts'
+import type { Bookmark, BookmarkWrites, Row, WriteResult } from '../../../packages/client/index.ts'
+import type { LibraryItem, previewChange } from '../library-change.ts'
 import type { zenLibrary, zenChanges } from '../zen-source.ts'
+
+type Progress = (loaded: number, total?: number) => void
+export type BookmarkRows = Iterable<Pick<Row<Bookmark>, 'id' | 'value'>>
+export type ZenSnapshot = ReturnType<typeof zenLibrary> & {
+  save(changes: ReturnType<typeof zenChanges>): Promise<WriteResult>
+}
+export interface LibrarySource {
+  editing?(): void
+  demo?: boolean
+  zenOnly?: boolean
+  open(): Promise<BookmarkWrites>
+  load(progress: Progress): Promise<{
+    api: BookmarkWrites
+    rows: BookmarkRows
+    unreadable: number
+    hasZen: boolean
+  }>
+  loadZen(progress: Progress): Promise<ZenSnapshot>
+}
 
 export interface Item {
   id: string
@@ -16,11 +38,9 @@ export interface Item {
   bookmarklet?: boolean
   parentId?: string
   dateAdded?: number
-  children?: string[]
+  children?: readonly string[]
 }
-export interface BookmarkItem extends Item {
-  title: string
-}
+export type BookmarkItem = LibraryItem & Item & { title: string }
 export interface Draft {
   item?: BookmarkItem
   kind: string
@@ -54,14 +74,18 @@ export interface Location {
 }
 export interface LibraryState extends Location {
   items: Map<string, BookmarkItem>
+  foldersOpen: boolean
   expanded: Set<string>
   hiddenRoots: Set<string>
   zenExpanded: Set<string>
   compact: boolean
   demo?: boolean
   view: string
-  opening?: boolean
+  zenOnly?: boolean
+  loadingFolders?: boolean
+  folderError?: string
   busy?: boolean
+  preview?: boolean
   ready?: boolean
   stale?: boolean
   copied?: string
@@ -76,27 +100,35 @@ export interface LibraryState extends Location {
   zenProgress?: { loaded: number; total?: number }
   zenId?: string
 }
-export type Change = Parameters<typeof previewChange>[1] & { closeTab?: string }
-export interface LibraryActions {
+type Edit = Parameters<typeof previewChange>[1]
+export type Change =
+  | (Extract<Edit, { type: 'add' }> & { closeTab?: string; fromZen?: boolean })
+  | (Extract<Edit, { type: 'delete' }> & { pinnedIn?: string })
+  | Extract<Edit, { type: 'edit' | 'move' }>
+export interface Feedback {
   publish(): void
+  begin(message: string, saving: boolean): void
+  finish(status: string, saved: boolean): void
+}
+export interface LibraryActions {
+  restoreScroll(): void
   close(): void
   show(type: string, title: string, options?: Partial<Overlay>): void
   popup(trigger: HTMLElement, title: string, options: Partial<Overlay>): void
   editor(kind: string, item?: BookmarkItem, move?: boolean, draft?: Draft): void
   review(draft: Draft): void
-  begin(message: string, saving: boolean): void
-  finish(status: string, saved: boolean): void
-  copy(item: Item): void
+  copy(item: Item): Promise<void>
+  toggleFolders(): void
   toggle(id: string): void
   hide(id: string): void
   restore(): void
-  progress(status: string): void
   reload(change?: Change, draft?: Draft): Promise<void>
   go(folder?: string, reveal?: string): void
   more(): void
   search(query: string): void
   clearSearch(): void
   loadSpaces(): Promise<void>
+  loadDestinations(): Promise<void>
   sendToZen(item: Item): void
   saveZen(op: Parameters<typeof zenChanges>[1], remove?: string): Promise<void>
   selectSpace(id: string): void
@@ -104,14 +136,17 @@ export interface LibraryActions {
 }
 export type LibraryView = { state: LibraryState; actions: LibraryActions }
 export function controller(
-  source: { demo?: boolean },
+  source: LibrarySource,
   signal: AbortSignal,
   update: (view: LibraryView) => void,
+  views?: ViewHistory,
+  initial?: LibraryPreview,
 ) {
   const compact = matchMedia('(max-width: 780px)')
   const state: LibraryState = {
     view: '',
-    items: new Map(),
+    items: initial && 'rows' in initial ? index(initial.rows) : new Map(),
+    foldersOpen: false,
     expanded: new Set(),
     hiddenRoots: new Set(),
     zenExpanded: new Set(),
@@ -119,6 +154,10 @@ export function controller(
     limit: 100,
     compact: compact.matches,
     demo: source.demo,
+    zenOnly: source.zenOnly,
+    folder: source.zenOnly ? 'live' : undefined,
+    hasZen: source.zenOnly,
+    ...(initial && { ready: true, preview: true, busy: true }),
   }
   let timer: ReturnType<typeof setTimeout> | undefined,
     copyTimer: ReturnType<typeof setTimeout> | undefined,
@@ -133,11 +172,12 @@ export function controller(
     if (trigger?.isConnected) trigger.focus({ preventScroll: true })
   }
   function show(type: string, title: string, options: Partial<Overlay> = {}) {
-    if (signal.aborted) return
-    state.overlay = { type, title, ...options, key: ++serial }
+    if (signal.aborted || (state.preview && type !== 'folders')) return
+    state.overlay = { ...options, type, title, key: ++serial }
     publish()
   }
   function popup(trigger: HTMLElement, title: string, options: Partial<Overlay>) {
+    if (state.preview || signal.aborted) return
     if (state.overlay?.trigger === trigger) return close()
     trigger.focus({ preventScroll: true })
     show(state.compact ? 'sheet' : 'menu', title, { trigger, ...options })
@@ -156,6 +196,7 @@ export function controller(
     editor(draft.kind, compatible ? item : draft.item, draft.move, draft)
   }
   function begin(message: string, saving: boolean) {
+    if (saving) source.editing?.()
     clearTimeout(timer)
     clearTimeout(copyTimer)
     Object.assign(state, {
@@ -178,6 +219,7 @@ export function controller(
       }, 2600)
   }
   async function copy(item: Item) {
+    if (state.preview || signal.aborted) return
     close()
     const previous = state.status
     try {
@@ -210,19 +252,60 @@ export function controller(
     state.expanded.clear()
     state.hiddenRoots.clear()
     state.zenExpanded.clear()
-    state.zen = state.draft = state.overlay = undefined
+    state.draft = state.overlay = undefined
     state.query = ''
   })
-  const core = {
+  const spaces = spaceLoader(state, publish, source.loadZen, signal)
+  const { syncView, showChange, replaceTemporaryId, ...nav } = navigation(
+    state,
+    { publish, loadSpaces: spaces.loadSpaces },
+    signal,
+    views,
+  )
+  const { prepareClose, verifiedPin } = transfers(state, spaces, signal)
+  const shared = {
     publish,
+    begin,
+    finish,
+    syncView,
+    loadSpaces: spaces.loadSpaces,
+    clearSpaces: spaces.clearSpaces,
+  }
+  const bookmarks = bookmarkActions(
+    state,
+    { ...shared, review, showChange, replaceTemporaryId, prepareClose },
+    source,
+    signal,
+  )
+  const zen = zenActions(
+    state,
+    {
+      ...shared,
+      show,
+      go: nav.go,
+      current: spaces.current,
+      verifiedPin,
+      removePinnedBookmark: bookmarks.removePinnedBookmark,
+    },
+    signal,
+  )
+  const actions: LibraryActions = {
+    ...nav,
+    reload: bookmarks.reload,
+    loadDestinations: bookmarks.loadDestinations,
+    loadSpaces: spaces.loadSpaces,
+    ...zen,
     close,
     show,
     popup,
     editor,
     review,
-    begin,
-    finish,
     copy,
+    toggleFolders() {
+      state.foldersOpen = !state.foldersOpen
+      if (state.foldersOpen) state.expanded.clear()
+      publish()
+    },
     toggle(id: string) {
       if (!state.expanded.delete(id)) state.expanded.add(id)
       publish()
@@ -233,19 +316,33 @@ export function controller(
     },
     hide(id: string) {
       state.hiddenRoots.add(id)
-      actions.go()
-    },
-    progress(status: string) {
-      state.status = status
-      publish()
+      nav.go(state.demo ? undefined : 'root')
     },
   }
-  // Each group closes over the same object. Handlers only run after wiring.
-  const actions: LibraryActions = Object.assign(
-    core,
-    navigation(state, core, signal),
-    bookmarkActions(state, core, source, signal),
-    zenActions(state, core, source, signal),
-  )
-  return actions
+  if (initial) {
+    if ('zen' in initial) {
+      state.zen = initial.zen
+      if (!initial.zen.spaces.some((space) => space.id === state.zenId))
+        state.zenId = initial.zen.spaces[0]?.id
+    }
+    syncView()
+  }
+  // Keep the promotion capability private to the session. A published view
+  // only receives navigation and the guarded user actions above.
+  async function preparePromotion() {
+    const data = state.zenOnly
+      ? { zen: await source.loadZen(() => {}) }
+      : { bookmarks: await source.load(() => {}) }
+    signal.throwIfAborted()
+    // Consume the live scan inside the open/error boundary, before verification.
+    const items = data.bookmarks && index(data.bookmarks.rows)
+    return () => {
+      if (signal.aborted || !state.preview) return
+      if (data.zen) spaces.install(data.zen)
+      else state.status = bookmarks.install(data.bookmarks, items)
+      state.preview = state.busy = false
+      syncView()
+    }
+  }
+  return { ...actions, preparePromotion }
 }

@@ -1,12 +1,12 @@
 import { computed, inject, provide, shallowRef, type InjectionKey } from 'vue'
 import { visibleItems } from '../../src/client/library/navigation'
-import type { LibraryView } from '../../src/client/library/controller'
+import type { Item, LibraryView } from '../../src/client/library/controller'
 
 const key: InjectionKey<ReturnType<typeof provideLibrary>> = Symbol('library')
 
 // Snapshots are local to the mounted page. Preserve item identity for stale draft
 // checks and keep decrypted data out of both Nuxt payloads and shared stores.
-export function provideLibrary() {
+export function provideLibrary(openBookmarks: () => void) {
   const view = shallowRef<LibraryView>()
   const state = computed(() => view.value?.state)
   const actions = computed(() => view.value?.actions)
@@ -19,13 +19,17 @@ export function provideLibrary() {
     const all = items.value
     const active = current.value
     const text = query.value
-    return all && !live.value ? visibleItems(all, active, folder.value, text) : []
+    if (!all || live.value) return []
+    const hidden = folder.value === 'root' && !text ? state.value?.hiddenRoots : undefined
+    return visibleItems(all, active, folder.value, text, hidden)
   })
   const writable = computed(
     () => items.value && [...items.value.values()].some((item) => item.kind === 'folder'),
   )
-  const canCreate = computed(() => !state.value?.stale && !!writable.value)
+  const canCreate = computed(() => !state.value?.preview && !state.value?.stale && !!writable.value)
+  const canSaveTab = computed(() => !state.value?.busy && (state.value?.zenOnly || canCreate.value))
   const context = {
+    openBookmarks,
     state,
     actions,
     query,
@@ -33,13 +37,22 @@ export function provideLibrary() {
     live,
     visible,
     canCreate,
-    update: (next: LibraryView) => {
+    canSaveTab,
+    saveTab(item: Item, canEdit?: boolean) {
+      if (!canSaveTab.value) return
+      void actions.value?.loadDestinations()
+      actions.value?.show('saveTab', 'Save to Firefox bookmarks', { item, canEdit })
+    },
+    update: (next?: LibraryView) => {
       view.value = next
       // Vue evaluates computed refs lazily. Release cached private rows and
       // controller closures even when the locked page no longer reads them.
-      if (!next.actions) {
+      if (!next) {
         void visible.value
         void actions.value
+        void current.value
+        void query.value
+        void canCreate.value
       }
     },
   }

@@ -6,6 +6,7 @@
 !src/
 !packages/client/*.ts
 !package.json
+!scripts/guard.mjs
 !pnpm-*.yaml
 !patches/
 !public/

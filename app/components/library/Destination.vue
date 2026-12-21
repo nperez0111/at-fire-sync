@@ -49,6 +49,11 @@ const destination = computed(() =>
       ? matches.value[0].id
       : '',
 )
+const nestedPath = computed(() => {
+  if (state.value.zenOnly || state.value.folder === 'live') return ''
+  const folders = path(state.value.items, destination.value)
+  return folders.length > 1 ? folders.map((f) => f.title).join(' / ') : ''
+})
 function keys(event: KeyboardEvent) {
   if (event.isComposing) return
   if (event.key === 'Escape' && value.value) {
@@ -75,6 +80,8 @@ async function find() {
       name="filter"
       type="search"
       autocomplete="off"
+      autocapitalize="none"
+      autocorrect="off"
       spellcheck="false"
       enterkeyhint="next"
       placeholder="Search by name or path"
@@ -92,7 +99,9 @@ async function find() {
         name="parentId"
         :value="destination"
         :aria-invalid="error === 'parentId' || undefined"
-        :aria-describedby="error === 'parentId' ? 'action-error' : undefined"
+        :aria-describedby="
+          error === 'parentId' ? 'action-error' : nestedPath ? 'folder-path' : undefined
+        "
         @change="
           selected = ($event.target as HTMLSelectElement).value;
           emit('clear')
@@ -118,4 +127,5 @@ async function find() {
       @click="find"
     />
   </div>
+  <small v-if="nestedPath" id="folder-path">{{ nestedPath }}</small>
 </template>

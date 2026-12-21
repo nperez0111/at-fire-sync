@@ -1,23 +1,38 @@
 <script setup lang="ts">
-import { destination, signinStatus, type SigninPage } from '../../shared/auth'
+import { collectionPath, signinTarget, signinStatus, type SigninPage } from '../../shared/auth'
 import ActorPicker from '../components/auth/ActorPicker.vue'
 
-const { picker, returnTo } = useRoute().query
+const { picker } = useRoute().query
+const params = useRequestURL().searchParams
 const query =
   picker === undefined
-    ? 'returnTo=' + destination(returnTo)
+    ? 'returnTo=' + signinTarget(params)
     : 'picker=' + (typeof picker === 'string' && /^[\w-]{43}$/.test(picker) ? picker : 'invalid')
 const page = await usePageData<SigninPage>('/api/signin?' + query)
 const status = signinStatus(page.error, useRequestEvent()?.res)
 const account = page.target.startsWith('/settings')
-const heading =
-  page.target === '/pair'
-    ? 'Pair a mobile device'
-    : page.target === '/bookmarks'
-      ? 'Open your Firefox bookmarks'
-      : account
-        ? 'Account & devices'
-        : 'Sign in to Firefox'
+const signedIn = useState('navigation-session', () => false)
+const session = useRequestEvent()?.context.navigationSession as (() => Promise<boolean>) | undefined
+if (session && page.target === '/settings' && !picker && !page.error) {
+  onServerPrefetch(async () => {
+    signedIn.value = await session().catch(() => false)
+  })
+}
+const library =
+  ['/bookmarks', '/zen', '/passwords', '/history', '/devices'].includes(page.target) ||
+  collectionPath(page.target)
+const headings: Partial<Record<SigninPage['target'], string>> = {
+  '/passwords': 'Open your Firefox passwords',
+  '/devices': 'Open your synced devices',
+  '/history': 'Open your Firefox history',
+  '/zen': 'Open your Zen Spaces',
+  '/pair': 'Pair a mobile device',
+  '/bookmarks': 'Open your Firefox bookmarks',
+  '/connect': 'Connect Firefox to Sync',
+}
+const heading = collectionPath(page.target)
+  ? 'Open your Sync collection'
+  : (headings[page.target] ?? 'Log in to your dashboard')
 const errors = {
   handle: [
     'We couldn’t verify this handle. Check the spelling and include the full domain, like alice.bsky.social. If it looks right, try again later.',
@@ -45,19 +60,30 @@ const error = page.error && errors[page.error]
 
 <template>
   <section class="sheet">
-    <div class="eyebrow">AT Fire Sync</div>
-    <h1>{{ heading }}</h1>
-    <p v-if="page.target === '/pair' || page.target === '/bookmarks'">
-      Sign in with the same Atmosphere account you use for Sync. Then unlock with your passkey or
-      recovery key.
-    </p>
-    <p v-else-if="account">
-      Sign in with your Bluesky or other Atmosphere account to manage your Firefox devices.
-    </p>
-    <p v-else>
-      Sign in with your Bluesky or other Atmosphere account. Your provider will ask you to approve
-      access to your Firefox Space.
-    </p>
+    <div v-if="page.target === '/connect'" class="eyebrow firefox">
+      <img src="/mark.svg" width="36" height="36" alt="" /> Firefox setup
+    </div>
+    <h1 v-if="page.error === 'expired'">Restart sign-in</h1>
+    <template v-else>
+      <template v-if="signedIn && page.target === '/settings' && !picker && !error">
+        <h1>Sign in again</h1>
+        <p>Already signed in? <a href="/settings">Return to your dashboard</a>.</p>
+      </template>
+      <h1 v-else>{{ heading }}</h1>
+      <p v-if="page.target === '/pair'">
+        On your computer, log in with the Atmosphere account you use for Sync. You’ll need Firefox
+        connected on this server before you can pair a phone or tablet.
+      </p>
+      <p v-else-if="library">
+        Log in with the same Atmosphere account you use for Sync. Unlock with your passkey or
+        recovery key if prompted.
+      </p>
+      <p v-else-if="account">
+        Use your Bluesky or other Atmosphere account. If you already sync, use the same handle as in
+        Firefox.
+      </p>
+      <p v-else>Enter your Bluesky or other Atmosphere handle to link this Firefox profile.</p>
+    </template>
     <template v-if="error">
       <p role="alert" id="login-error">{{ error[0] }}</p>
       <details class="error-details">
@@ -72,14 +98,26 @@ const error = page.error && errors[page.error]
     </template>
     <template v-if="page.error !== 'expired'">
       <form action="/login" method="post">
-        <label for="handle">Handle or username</label>
+        <label for="handle">Full handle</label>
         <input v-if="page.picker" type="hidden" name="picker" :value="page.picker" />
         <input type="hidden" name="return" :value="page.target" />
         <ActorPicker :initial="page.handle" :error="error ? 'login-error' : undefined" />
       </form>
-      <p>You’ll enter your password only on your provider’s site.</p>
+      <p class="notice">
+        Choose “Continue” to visit your provider and approve access to your Firefox Space.
+        <strong>Enter your password only on your provider’s site.</strong>
+        <a href="/privacy#suggestions">How handle suggestions work</a>
+      </p>
     </template>
-    <a href="/setup">View setup instructions</a>
+    <section v-if="account && !library" class="alternative">
+      <h2>Want to connect Firefox?</h2>
+      <p>Logging in here won’t link a device. Start in Firefox’s Sync settings.</p>
+      <a class="pill" href="/setup">Set up Firefox Sync</a>
+    </section>
+    <a v-else-if="page.target === '/pair'" href="/setup#add">View pairing instructions</a>
+    <a v-else class="setup" :class="{ 'pill primary': page.error === 'expired' }" href="/setup">
+      {{ page.error === 'expired' ? 'Restart from the setup guide' : 'View setup instructions' }}
+    </a>
     <p v-if="page.target === '/bookmarks'">
       <a href="/bookmarks?demo">Explore a sample library</a>
     </p>
@@ -87,17 +125,75 @@ const error = page.error && errors[page.error]
 </template>
 
 <style scoped>
+.sheet {
+  margin-top: clamp(1.25rem, 4vw, 3.5rem);
+}
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 4vw, 3rem);
+  text-wrap: balance;
+}
+h1 + p,
+.notice {
+  margin: 0 0 1rem;
+}
+form {
+  margin-top: 1.25rem;
+}
+.setup {
+  text-align: center;
+}
+.notice {
+  margin-top: 0.75rem;
+  font-size: 0.94rem;
+}
+.notice strong {
+  color: var(--ink);
+}
+.notice a,
+.sheet > a:not(.pill) {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: fit-content;
+  padding-block: 0.35rem;
+}
+.alternative {
+  border-top: 1px solid var(--line);
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+}
+h2 {
+  font-size: 1.3rem;
+  letter-spacing: -0.03em;
+}
+.alternative p {
+  margin: 0.4rem 0 0.8rem;
+}
+@media (max-width: 32rem) {
+  form :deep([data-continue]) {
+    width: 100%;
+  }
+}
+.firefox {
+  margin-bottom: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
 #login-error {
   color: var(--error);
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid;
+  background: var(--panel);
 }
 .error-details {
-  margin: 20px 0;
-  padding: 14px 18px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  margin: -0.5rem 0 1rem;
   overflow-wrap: anywhere;
 }
 .error-details summary {
+  padding-block: 0.55rem;
+  color: var(--accent);
   cursor: pointer;
   font-weight: 600;
 }

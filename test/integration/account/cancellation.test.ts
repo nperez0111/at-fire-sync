@@ -48,14 +48,21 @@ test.each([
   },
 )
 
-test('recovery sends an unlinked account to setup and still rejects mismatched links', async () => {
+test('unlinked recovery returns only its state and still rejects mismatched links', async () => {
   const db = new Store(':memory:')
   try {
     const app = testApp(db, origin)
     const headers = { cookie: await browserCookie(db, did) }
     const recovery = () => app.request('/api/settings/recovery', { headers })
-    expect(await (await recovery()).json()).toEqual({ redirect: '/setup' })
+    const response = await recovery()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ unlinked: true })
+    await db.set(keys.existing(did), true)
+    expect(await (await recovery()).json()).toEqual({ unlinked: true })
     await db.set(keys.link(did), { did, origin: 'https://other.example.org' })
+    expect((await recovery()).status).toBe(403)
+    await db.set(keys.link(did), { did: 'did:plc:other', origin })
     expect((await recovery()).status).toBe(403)
   } finally {
     await db.close()

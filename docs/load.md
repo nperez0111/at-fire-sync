@@ -6,9 +6,9 @@ the production snapshot reader and writer against an in-memory PDS. They need
 no network, credentials or application database.
 
 ```sh
-ACCOUNTS=1 HISTORY_ROWS=50000 pnpm exec tsx test/performance/load.ts
-ACCOUNTS=8 pnpm exec tsx test/performance/load.ts
-pnpm exec tsx test/performance/benchmark.ts
+ACCOUNTS=1 HISTORY_ROWS=50000 pnpm guard tsx test/performance/load.ts
+ACCOUNTS=8 pnpm guard tsx test/performance/load.ts
+pnpm guard tsx test/performance/benchmark.ts
 ```
 
 `load.ts` defaults to four concurrent accounts, 12,000 history records per

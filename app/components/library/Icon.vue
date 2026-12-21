@@ -13,6 +13,7 @@ const paths: Record<string, string> = {
     'M2.5 6a2 2 0 0 1 2-2h5L12 7h7.5a2 2 0 0 1 2 2v8.5a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5ZM3 10.5h18',
   move: 'M10 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M12 17h10m-4-4 4 4-4 4',
   next: 'm9 6 6 6-6 6',
+  tree: 'M4 3v15h6M4 7h6M10 4h10v6H10zM10 15h10v6H10z',
   up: 'M12 20V4m-7 7 7-7 7 7',
   down: 'M12 4v16m-7-7 7 7 7-7',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6',
@@ -26,7 +27,6 @@ const paths: Record<string, string> = {
   share: 'M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2',
   edit: 'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
   delete: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
-  lock: 'M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3',
   refresh: 'M3 10a9 9 0 0 1 15-4l3 3m0-6v6h-6m6 5a9 9 0 0 1-15 4l-3-3m0 6v-6h6',
 }
 </script>

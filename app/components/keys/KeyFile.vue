@@ -41,7 +41,11 @@ function choose(event: Event) {
   picker.value = ''
   const { field, getGenerated } = props
   if (!file || !field || props.disabled || field.readOnly) return
-  if (getGenerated) emit('input')
+  if (getGenerated) {
+    const disclosure = picker.closest('details')
+    if (disclosure) disclosure.open = true
+    emit('input')
+  }
   void reader.choose(
     file,
     (value) => {
@@ -54,9 +58,10 @@ function choose(event: Event) {
 }
 </script>
 <template>
-  <div>
+  <component :is="getGenerated ? 'details' : 'div'">
+    <summary v-if="getGenerated">Check your downloaded file (optional)</summary>
     <label for="key-file">{{
-      getGenerated ? 'Check your downloaded .txt file (optional)' : 'Or choose your saved .txt file'
+      getGenerated ? 'Choose your downloaded .txt file' : 'Or choose your saved .txt file'
     }}</label>
     <input
       type="file"
@@ -71,5 +76,5 @@ function choose(event: Event) {
       this device.</small
     >
     <p role="status" id="key-file-result">{{ message }}</p>
-  </div>
+  </component>
 </template>

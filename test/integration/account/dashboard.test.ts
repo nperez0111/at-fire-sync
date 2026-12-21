@@ -3,6 +3,8 @@ import { desktopCode } from '../../../src/firefox/codes.ts'
 import { hash, sessionKeys } from '../../../src/core/crypto.ts'
 import { Store } from '../../../src/core/store.ts'
 import { browserCookie, rejectGrant, testApp } from '../../support/app.ts'
+import { createLink } from '../../../src/firefox/link.ts'
+import { space } from '../../support/space.ts'
 
 const did = 'did:plc:dashboard'
 const origin = 'https://sync.example.org'
@@ -12,16 +14,29 @@ const status = {
   bytes: 1536,
   collections: {
     tabs: { count: 1, bytes: 512, modified: success - 10 },
-    bookmarks: { count: 42, bytes: 1024, modified: success - 1 },
+    bookmarks: { count: 1, bytes: 1024, modified: success - 1 },
   },
 }
 
-async function fixture() {
+async function fixture(withSpace = false) {
   const db = new Store(':memory:')
-  const app = testApp(db, origin)
+  const kid = '1700000000000-abcdefghijklmnopqrstuv'
+  const remote = space(did, kid)
+  const app = testApp(db, origin, { getRemote: async () => remote.call })
   const headers = { origin, cookie: await browserCookie(db, did) }
-  await db.set('link:' + did, { did, origin, secret: 'private-secret' })
-  return { db, app, headers }
+  if (withSpace) await createLink(db, did, origin, kid, hash('proof'))
+  else await db.set('link:' + did, { did, origin, secret: 'private-secret' })
+  const populate = () =>
+    remote.seed({
+      modified: success,
+      collections: Object.fromEntries(
+        Object.entries(status.collections).map(([name, { bytes, modified }]) => [
+          ':' + name,
+          { modified, items: { ':a': { id: 'a', payload: 'x'.repeat(bytes), modified } } },
+        ]),
+      ),
+    })
+  return { db, app, headers, remote, populate }
 }
 
 test('active browsers renew until the provider removes their grant', async () => {
@@ -46,10 +61,11 @@ test('active browsers renew until the provider removes their grant', async () =>
   }
 })
 
-test('settings scopes cached payload data to the signed-in account and ends only the browser session', async () => {
-  const { db, app, headers } = await fixture()
+test('settings scopes Space totals to the signed-in account and ends only the browser session', async () => {
+  const { db, app, headers, populate } = await fixture(true)
   try {
-    await db.set('sync-status:' + did, status)
+    await populate()
+    await db.set('sync-status:' + did, { lastSuccess: success })
     await db.set('sync-status:did:plc:other', {
       collections: { confidential: status.collections.tabs },
     })
@@ -71,13 +87,17 @@ test('settings scopes cached payload data to the signed-in account and ends only
 })
 
 test('diagnostics distinguish unknown usage, an empty snapshot and provider failures without raw errors', async () => {
-  const { db, app, headers } = await fixture()
+  const { db, app, headers, remote, populate } = await fixture(true)
   const page = async () => (await app.request('/api/settings', { headers })).json()
   try {
+    const head = remote.records.get(remote.head)
+    remote.records.delete(remote.head)
     expect((await page()).status.bytes).toBeUndefined()
+    remote.records.set(remote.head, head)
     const empty = { lastSuccess: success, bytes: 0, collections: {} }
     await db.set('sync-status:' + did, empty)
     expect((await page()).status).toEqual(empty)
+    await populate()
     for (const error of [
       'quota',
       'authorization',

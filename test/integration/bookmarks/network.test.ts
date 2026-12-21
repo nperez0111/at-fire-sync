@@ -99,12 +99,12 @@ test('bookmark saves reuse only pinned ciphertext and refresh skips empty deltas
     assert.equal((await initial.api.delete(id)).status, 'conflict')
     assert.deepEqual(requests.splice(0), [write])
     const delta = await load()
-    assert.deepEqual(requests.splice(0), [info, keyRead, read])
+    assert.deepEqual(requests.splice(0), [info, keyRead, read, read])
     // The folder was in this delta, but the child was only in the old scan.
     assert.equal((await delta.api.delete(id)).status, 'committed')
     assert.deepEqual(requests.splice(0), [read, write])
     const current = await load()
-    assert.deepEqual(requests.splice(0), [info, keyRead, read])
+    assert.deepEqual(requests.splice(0), [info, keyRead, read, read])
     const before = pds.stats.calls
     assert.deepEqual([...(await load()).rows], [...current.rows])
     assert.deepEqual(requests.splice(0), [info, keyRead])

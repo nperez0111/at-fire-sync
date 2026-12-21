@@ -17,7 +17,11 @@ export const syncErrors = [
   'unknown',
 ] as const
 
+export type SpaceIssue = 'missing' | 'uninitialized' | 'authorization' | 'unavailable' | 'format'
+
 export type SyncStatus = {
+  /** Current Space read, independent of the last local Firefox request. */
+  spaceIssue?: SpaceIssue
   lastSuccess?: number
   lastFailure?: number
   error?: (typeof syncErrors)[number]
@@ -25,13 +29,37 @@ export type SyncStatus = {
   collections?: Record<string, { count: number; bytes: number; modified: number }>
 }
 
-export type SettingsData = {
-  welcome: boolean
-  devices: Device[]
+export type WorkspaceData = {
   name: string
   did: string
-  change?: { name: string; disconnected: boolean }
+  binding: string
+  continuityBinding?: string
+  keyId?: string
+  trustBinding?: string
+}
+
+// Only forward identity fields to the shell. Page-specific data must never
+// fall through to DOM attributes.
+export function workspaceIdentity({
+  did,
+  name,
+  binding,
+  continuityBinding,
+  keyId,
+  trustBinding,
+}: WorkspaceData): WorkspaceData {
+  return { did, name, binding, continuityBinding, keyId, trustBinding }
+}
+
+export type AccountPageData = WorkspaceData & {
   linked: boolean
+  status: Pick<SyncStatus, 'collections' | 'spaceIssue'>
+}
+
+export type SettingsData = AccountPageData & {
+  welcome: boolean
+  devices: Device[]
+  change?: { name: string; disconnected: boolean }
   status: SyncStatus
 }
 
@@ -40,5 +68,6 @@ export type ResetData = {
   csrf: string
   pending: boolean
   confirming: boolean
+  originalBinding?: string
   erase?: boolean
 }

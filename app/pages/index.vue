@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import PublicFAQ from '~/components/public/FAQ.vue'
-const devices = [
-  { link: '/setup', name: 'Desktop', icon: 'M4 17V5h16v12M1 18h22l-2 2H3Z' },
-  {
-    link: '/setup/ios',
-    name: 'iOS',
-    icon: 'M9 1.5h6q3 0 3 3v15q0 3-3 3H9q-3 0-3-3v-15q0-3 3-3M11 19.5h2',
-  },
-  {
-    link: '/setup/android',
-    name: 'Android',
-    icon: 'M2 17a10 10 0 0 1 20 0ZM7 8 4 3m13 5 3-5M7 13h.2M17 13h.2',
-  },
-]
+import DeviceIcon from '~/components/setup/DeviceIcon.vue'
+import { devices } from '~/components/setup/devices'
+
+// The public page middleware shares this lookup with SiteHeader. Wait for it
+// here too, since the header and page can render concurrently.
+const signedIn = useState('navigation-session', () => false)
+const session = useRequestEvent()?.context.navigationSession as (() => Promise<boolean>) | undefined
+if (session) {
+  onServerPrefetch(async () => {
+    signedIn.value = await session().catch(() => false)
+  })
+}
+
 const collections = {
   Bookmarks: 'M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5z',
   History: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2',
@@ -21,22 +21,26 @@ const collections = {
 }
 const steps = [
   [
-    'Point Firefox here',
-    'Change the account server in Firefox on your computer or phone. No extension needed.',
+    'Set up Firefox',
+    'Choose your device and change the account server in Firefox settings. No extension needed.',
   ],
   [
-    'Sign in once',
-    'Sign in with your Atmosphere account and approve access to your Firefox Space. We’ll set it up automatically.',
+    'Connect Firefox to Sync',
+    'Sign in from Firefox with your Atmosphere account. Back up your recovery key before connecting. Signing in again can’t recover a lost key.',
   ],
   [
-    'Unlock Sync',
-    'Save your recovery key in your password manager. Add a passkey if you’d like faster unlocking.',
+    'Check your sync',
+    'Check the last sync time in Firefox. One device is enough to get started. With two, try syncing a bookmark.',
   ],
 ]
 </script>
 
 <template>
   <div>
+    <p id="browser-cleanup" class="wrap" role="alert" tabindex="-1">
+      Removal of the saved key and encrypted snapshots couldn’t be confirmed during sign-out. Clear
+      site data for this website to remove them from this browser.
+    </p>
     <section class="hero wrap">
       <div class="copy">
         <h1>
@@ -45,17 +49,11 @@ const steps = [
           In <em>your</em> orbit.
         </h1>
         <p>
-          Pick up where you left off on any device. Sync your Firefox tabs, bookmarks and passwords
-          through your own AT Protocol Space.
+          Pick up where you left off. Sync Firefox tabs, bookmarks and passwords across your
+          devices.
         </p>
-        <nav class="platforms" aria-label="Setup guides by device">
-          <a v-for="device in devices" :key="device.link" :href="device.link">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path :d="device.icon" /></svg
-            >{{ device.name }}
-          </a>
-        </nav>
-        <a class="pill primary" href="/setup" id="start">
-          <strong>Set up Firefox</strong> <span aria-hidden="true">→</span>
+        <a v-if="signedIn" class="pill primary" href="/settings">
+          Open dashboard <span aria-hidden="true">→</span>
         </a>
       </div>
       <img
@@ -66,6 +64,29 @@ const steps = [
         fetchpriority="high"
         alt="A fox in a spacesuit floats above Earth between a laptop and phone showing the same bookmark."
       />
+      <div class="choices">
+        <h2 id="start" tabindex="-1">
+          {{ signedIn ? 'Connect a Firefox device' : 'Choose your Firefox setup guide' }}
+        </h2>
+        <p v-if="signedIn" class="prepare">
+          You’re logged in here. To sync Firefox, connect each device with the same handle and
+          server.
+        </p>
+        <p v-else class="prepare">
+          Use a Bluesky or other Atmosphere account that supports
+          <a href="#faq">personal Spaces</a>.
+        </p>
+        <nav class="platforms" :class="{ featured: !signedIn }" aria-labelledby="start">
+          <a v-for="device in devices" :key="device.id" :href="device.href">
+            <DeviceIcon :device="device.id" />
+            <span>{{ device.label }}</span>
+          </a>
+        </nav>
+        <div class="pair">
+          <span>Syncing on a computer?</span>
+          <a href="/setup#add">Pair a phone or tablet by QR code</a>
+        </div>
+      </div>
     </section>
     <section class="handover wrap" aria-labelledby="sync-heading">
       <div>
@@ -99,51 +120,116 @@ const steps = [
           <p>{{ description }}</p>
         </li>
       </ol>
-      <a class="pill primary" href="/setup"> Open setup guide <span aria-hidden="true">→</span> </a>
+      <a class="pill primary" href="#start">Choose your device <span aria-hidden="true">↑</span></a>
     </section>
     <PublicFAQ />
   </div>
 </template>
 
 <style scoped>
+#browser-cleanup:not(:target) {
+  display: none;
+}
+#browser-cleanup:target {
+  padding: 1rem;
+  background: var(--soft);
+  border-left: 4px solid var(--error);
+  scroll-margin-top: 5rem;
+}
 .hero {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3rem) 2%;
+  padding-block: clamp(1.5rem, 5vh, 4rem);
+}
+.choices {
+  grid-column: 1 / -1;
   text-align: center;
-  padding-top: clamp(35px, 6vh, 80px);
-  overflow: hidden;
+  min-width: 0;
 }
 .scene {
-  width: min(100%, 840px);
+  width: 100%;
   height: auto;
   display: block;
   margin: auto;
 }
+#start {
+  font-size: clamp(1.2rem, 2.4vw, 1.55rem);
+  letter-spacing: -0.02em;
+  scroll-margin-top: 2rem;
+}
 .platforms {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 24px;
-  margin: 22px 0 18px;
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  max-width: 30rem;
+  margin: 1rem auto 0.4rem;
+  background: var(--soft);
+  border-radius: 1rem;
+  padding: 4px;
+}
+.featured {
+  background: var(--action-primary);
+  color: var(--action-primary-text);
 }
 .platforms a {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 44px;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  border-radius: 0.8rem;
   color: inherit;
+  font: 650 0.96rem/1.35 var(--sans);
   text-decoration: none;
+  position: relative;
 }
-.platforms a:hover {
-  text-decoration: underline;
+.platforms a + a::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 55%;
+  border-left: 1px solid;
+  opacity: 0.32;
 }
-.platforms svg {
-  width: 23px;
-  height: 23px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.platforms a:is(:active, :focus-visible) {
+  background: var(--paper);
+  color: var(--ink);
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .platforms a:hover {
+    background: var(--paper);
+    color: var(--ink);
+  }
+}
+.pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 1rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+.pair a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .platforms svg {
+    transition: transform 150ms var(--motion-ease);
+  }
+  .platforms a:focus-visible svg {
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .platforms a:hover svg {
+    transform: translateY(-2px);
+  }
 }
 .hero h1 {
   font-size: clamp(44px, 5.1vw, 76px);
@@ -162,7 +248,15 @@ p {
   font-size: clamp(18px, 1.8vw, 23px);
   line-height: 1.48;
   max-width: 600px;
-  margin: 22px auto;
+  margin: 1rem auto 0;
+  text-wrap: pretty;
+}
+.copy .primary {
+  margin-top: 1rem;
+}
+.prepare {
+  font-size: 0.94rem;
+  margin-top: 0.5rem;
   text-wrap: balance;
 }
 .handover {
@@ -224,27 +318,20 @@ p {
   display: inline-block;
   font: 700 18px var(--sans);
   color: var(--accent);
-  border-bottom: 3px solid #ff985c;
+  border-bottom: 3px solid var(--action-primary);
 }
 .steps h3 {
   margin: 22px 0 14px;
   font-size: 27px;
 }
 @media (max-width: 740px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    text-align: center;
+    gap: 1rem;
+  }
   .scene {
-    width: 112%;
-    max-width: 620px;
-    margin: 24px 0 0;
-    position: relative;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-  .platforms {
-    font-size: 15px;
-    gap: 16px;
-  }
-  .platforms a {
-    gap: 4px;
+    max-width: 24rem;
   }
   .handover {
     grid-template-columns: 1fr;
@@ -264,13 +351,26 @@ p {
     margin-top: 14px;
   }
 }
-@media (max-width: 480px) {
-  .hero h1 {
-    font-size: min(11vw, 44px);
+@media (max-width: 580px) {
+  .hero {
+    padding-top: 1.5rem;
+  }
+  .pair {
+    display: grid;
+    margin-top: 0.8rem;
   }
   .platforms {
-    gap: 13px;
-    font-size: 14px;
+    grid-template-columns: 1fr 1.3fr 1fr;
+  }
+  .platforms a {
+    flex-direction: column;
+    padding: 8px 2px;
+    gap: 5px;
+    font-size: clamp(0.8rem, 3.6vw, 1rem);
+    text-align: center;
+  }
+  .hero h1 {
+    font-size: min(11vw, 44px);
   }
 }
 </style>

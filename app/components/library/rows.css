@@ -13,6 +13,19 @@
   padding-block: 7px;
   border-radius: 100px;
 }
+#library :deep(#new::after) {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+#library :deep(.commands > small) {
+  display: block;
+  padding: 8px 12px;
+}
 #library :deep(#trail) {
   flex: 1;
   min-width: 0;
@@ -20,8 +33,7 @@
   gap: 0 10px;
   border-radius: 6px;
 }
-#library :deep(#trail h2) {
-  position: relative;
+#library :deep(#trail :is(h1, h2)) {
   font: 680 clamp(22px, 2vw, 28px)/1.2 var(--sans);
   letter-spacing: -0.04em;
   max-width: calc(100% - 56px);
@@ -52,82 +64,134 @@
   flex: 0 0 100%;
   font-size: 14px;
   flex-wrap: wrap;
-}
-#library :deep(.crumbs button),
-#library :deep(.bookmark-body > button) {
-  background: none;
-  padding: 0;
-  min-height: 24px;
-  border: none;
-  text-align: left;
-  border-radius: 3px;
+  margin-bottom: 2px;
 }
 #library :deep(#trail .crumbs button) {
-  min-height: 32px;
-}
-#library :deep(.crumbs button:enabled:hover),
-#library :deep(.bookmark-body > :is(button, a):hover) {
+  border: none;
+  background: transparent;
   color: var(--accent);
+  padding-inline: 3px;
+  gap: 5px;
+  max-width: calc(100% - 20px);
+}
+#library :deep(#trail .crumbs button:hover) {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-#library :deep(.bookmark-row) {
-  position: relative;
-  padding: 5px 0;
-  min-height: 54px;
+#library :deep(#trail .crumbs button svg) {
+  width: 16px;
+  height: 16px;
+  opacity: 1;
 }
-#library :deep(.bookmark-row + .bookmark-row) {
-  border-top: 1px solid var(--hairline);
+#library :deep(.crumbs button) {
+  padding: 3px 8px;
+  border-radius: 6px;
+  min-height: 32px;
+  font-size: 14px;
 }
-#library :deep(.bookmark-row:hover),
-#library :deep(.bookmark-row:focus-within),
-#library :deep(.bookmark-row:has(.more[aria-expanded='true'])) {
-  background: var(--panel);
-  box-shadow:
-    10px 0 var(--panel),
-    -10px 0 var(--panel);
+#library :deep(#rows:has(.bookmark-row)) {
+  padding-top: 4px;
 }
-#library :deep(#rows .revealed) {
+#library :deep(.bar:has(.root-summary)) {
+  padding-bottom: 12px;
+  border-color: var(--hairline);
+}
+#library :deep(#default-folder) {
+  display: table;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 6px;
   background: var(--soft);
+  color: var(--accent);
+  font: 550 13px/1.4 var(--sans);
+  letter-spacing: normal;
+}
+#library :deep(.bookmark-row) {
+  gap: 4px;
+  border-radius: 10px;
+}
+#library :deep(.bookmark-row:has(:focus-visible, .more[aria-expanded='true'])) {
+  background: var(--selection);
+}
+@media (hover: hover) {
+  #library :deep(.bookmark-row:has(.item-row, .more):hover) {
+    background: var(--selection);
+  }
+}
+#library :deep(.bookmark-row .more:is(:hover, :focus-visible, [aria-expanded='true'])) {
+  background: var(--field);
+  color: var(--accent);
+}
+#library :deep(#rows .revealed:not(.pending)) {
+  background: var(--selection);
   box-shadow: inset 3px 0 var(--accent);
 }
 #library :deep(#rows .pending) {
-  box-shadow: inset 3px 0 var(--focus);
+  box-shadow: inset 3px 0 #ff985c;
 }
 #library :deep(#rows :is(.pending, .revealed)) {
   border-radius: 6px;
-  padding-left: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library :deep(#rows .revealed:not(.pending)) {
+    animation: row-reveal 450ms var(--motion-ease);
+  }
+}
+@keyframes row-reveal {
+  from {
+    background-color: color-mix(in srgb, var(--accent) 18%, var(--selection));
+  }
 }
 #library :deep(.bookmark-body) {
+  --badge: 0px;
+  --next: 0px;
+  --middle: minmax(0, 1fr);
+  --lines: 1fr 1fr;
   flex: 1;
   min-width: 0;
   line-height: 1.4;
 }
+#library :deep(.bookmark-body:has(.badge)) {
+  --badge: 31px;
+}
+#library :deep(.folder-row .bookmark-body) {
+  --next: 25px;
+}
+/* Span the metadata as well as the title, leaving the location button a sibling. */
+#library :deep(.bookmark-body),
 #library :deep(.bookmark-body > :first-child) {
-  display: block;
-  color: var(--ink);
+  display: grid;
+  grid-template-columns: calc(10px + var(--badge)) var(--middle) calc(10px + var(--next));
+  grid-template-rows: var(--lines);
+}
+#library :deep(.bookmark-body > :first-child) {
+  grid-area: 1 / 1 / -1 / -1;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 54px;
+  padding: 0;
+  text-align: start;
+  font: inherit;
+}
+#library :deep(.bookmark-title) {
+  grid-area: 1 / 2;
+  align-self: end;
   font-size: 16px;
   font-weight: 550;
   letter-spacing: -0.015em;
-  text-decoration: none;
-  border-radius: 4px;
-}
-#library :deep(.folder-row) {
-  cursor: pointer;
-}
-#library :deep(.bookmark-body > a::after) {
-  content: '';
-  position: absolute;
-  inset: 0;
 }
 #library :deep(.bookmark-body small) {
+  grid-area: 2 / 2;
+  align-self: start;
+  pointer-events: none;
+  min-width: 0;
   gap: 0;
   font-size: 13px;
   line-height: 19px;
   margin-top: 1px;
 }
 #library :deep(.bookmark-body .crumbs) {
-  position: relative;
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -135,6 +199,7 @@
   font-size: 13px;
 }
 #library :deep(.bookmark-body .crumbs button) {
+  pointer-events: auto;
   font-size: 13px;
   font-weight: 460;
   min-width: 0;
@@ -143,6 +208,7 @@
 }
 #library :deep(.bookmark-body .crumbs button:has(svg)) {
   gap: 6px;
+  min-height: 24px;
   padding: 3px 6px;
   border-radius: 6px;
 }
@@ -153,63 +219,90 @@
 #library :deep(#contents) {
   container-type: inline-size;
   margin-inline: var(--gutter);
-  width: min(calc(100% - 2 * var(--gutter)), 1150px);
-  justify-self: center;
 }
 @container (min-width: 640px) {
   #library :deep(.bookmark-body:has(.crumbs)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(150px, 26%, 240px);
-    column-gap: 16px;
+    --middle: minmax(0, 1fr) clamp(150px, 26%, 240px);
   }
   #library :deep(.bookmark-body small:has(.crumbs)) {
     display: contents;
   }
   #library :deep(.bookmark-body small > .crumbs) {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1 / 3;
     justify-self: start;
     align-self: center;
+    padding-left: 8px;
+  }
+  #library :deep(.bookmark-body small > span:first-child:not(.crumbs)) {
+    grid-area: 2 / 2;
   }
 }
 @container (min-width: 760px) {
-  #library :deep(.bookmark-row .badge) {
-    position: absolute;
-    right: calc(100% + 6px);
-  }
-  #library :deep(.bookmark-row .badge svg) {
-    width: 16px;
-    height: 16px;
-  }
-  #library :deep(.bookmark-row) {
-    min-height: 46px;
-    padding-block: 1px;
-  }
   #library :deep(.bookmark-row .bookmark-body) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 29% 23%;
-    align-items: center;
-    column-gap: 14px;
+    --middle: minmax(0, 1fr) 29%;
+    --lines: auto;
+  }
+  #library :deep(.bookmark-row .bookmark-body:has(.crumbs)) {
+    --middle: minmax(0, 1fr) 29% 23%;
+  }
+  #library :deep(.bookmark-title) {
+    align-self: center;
   }
   #library :deep(.bookmark-body small) {
     display: contents;
   }
   #library :deep(.bookmark-body small > .crumbs) {
-    grid-area: 1 / 3;
+    grid-area: 1 / 4;
   }
   #library :deep(.bookmark-body small > span:first-child:not(.crumbs)) {
+    grid-area: 1 / 3;
+    align-self: center;
+    padding-inline: 12px;
     color: var(--muted);
     font-size: 14px;
   }
 }
+@container (min-width: 640px) {
+  #library :deep(.folder-row .bookmark-body) {
+    --middle: minmax(0, 1fr) 8rem;
+    --lines: auto;
+  }
+  #library :deep(.folder-row .bookmark-body:has(.crumbs)) {
+    --middle: minmax(0, 1fr) 23% 8rem;
+  }
+  #library :deep(.folder-row .bookmark-title) {
+    align-self: center;
+  }
+  #library :deep(.folder-row small) {
+    display: contents;
+    font-variant-numeric: tabular-nums;
+  }
+  #library :deep(.folder-row .bookmark-body small > .crumbs) {
+    grid-area: 1 / 3;
+  }
+  #library :deep(.folder-row small > span:first-child:not(.crumbs)) {
+    grid-area: 1 / -3;
+    align-self: center;
+    text-align: end;
+    padding-inline: 12px;
+  }
+}
 @container (width < 640px) {
+  #library :deep(.bookmark-body:has(.crumbs)) {
+    --lines: 1fr 40px;
+  }
+  #library :deep(.bookmark-body:has(.crumbs) > :first-child) {
+    min-height: 70px;
+  }
   #library :deep(.bookmark-body .crumbs) {
     flex-shrink: 0;
     max-width: 55%;
     margin-left: 4px;
   }
   #library :deep(.bookmark-body .crumbs button:has(svg)) {
-    padding: 0 2px;
+    padding: 2px 6px;
+    min-height: 40px;
     gap: 4px;
   }
   #library :deep(.bookmark-body small > span:first-child:not(.crumbs)) {
@@ -217,8 +310,66 @@
     min-width: 0;
   }
 }
-#library :deep(.more) {
-  position: relative;
+#library :deep(.root-row .bookmark-body) {
+  --middle: minmax(0, 1fr) max-content;
+  --lines: auto;
+}
+#library :deep(.root-row .bookmark-body > button) {
+  grid-template-columns: subgrid;
+  min-height: 60px;
+  padding-block: 8px;
+}
+#library :deep(.root-row .bookmark-title) {
+  align-self: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+#library :deep(.root-row .bookmark-body small) {
+  display: contents;
+}
+#library :deep(.root-row .bookmark-body small > span.folder-count) {
+  grid-area: 1 / 3;
+  align-self: center;
+  background: var(--panel);
+  color: var(--muted);
+  font: 550 13px/1.5 var(--sans);
+  font-variant-numeric: tabular-nums;
+  border-radius: 12px;
+  padding: 2px 9px;
+  margin-left: 6px;
+  text-align: center;
+}
+@container (min-width: 480px) {
+  #library :deep(.root-row .bookmark-body) {
+    --middle: clamp(14rem, 34%, 20rem) max-content minmax(0, 1fr);
+  }
+  #library :deep(.root-row .bookmark-body small > .folder-count) {
+    min-width: 5rem;
+  }
+}
+#library :deep(.root-row .folder-next) {
+  justify-self: center;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+#library :deep(.root-row:focus-within .bookmark-body :is(.folder-next, .folder-count)) {
+  color: var(--accent);
+}
+@media (hover: hover) {
+  #library :deep(.root-row:hover .bookmark-body :is(.folder-next, .folder-count)) {
+    color: var(--accent);
+  }
+}
+@container (width < 480px) {
+  #library :deep(.root-row .bookmark-body small > span.folder-count) {
+    padding-inline: 6px;
+  }
+  #library :deep(.root-row .bookmark-body) {
+    --badge: 30px;
+    --next: 20px;
+  }
 }
 #library :deep(.more svg) {
   width: 22px;
@@ -226,7 +377,8 @@
   stroke-width: 2.5;
 }
 #library :deep(.badge) {
-  flex: none;
+  grid-area: 1 / 1 / -1 / 2;
+  justify-self: center;
   display: grid;
   place-items: center;
   color: var(--muted);
@@ -234,21 +386,29 @@
 #library :deep(.folder-row .badge) {
   color: var(--accent);
 }
+#library :deep(.folder-next) {
+  grid-area: 1 / -2 / -1 / -1;
+  margin-left: 6px;
+  color: var(--muted);
+}
 #library :deep(.badge svg) {
   width: 21px;
   height: 21px;
 }
 #library :deep(.hide-root),
 #library :deep(.restore-roots) {
-  background: transparent;
   color: var(--muted);
   font-size: 14px;
-  border: none;
   margin-top: 12px;
+  border: none;
+  background: transparent;
+  font-weight: 500;
 }
-#library :deep(.hide-root:hover) {
-  color: var(--accent);
-  text-decoration: underline;
+#library :deep(.hide-root + small) {
+  max-width: 42ch;
+  margin-top: -6px;
+  font-size: 13px;
+  text-wrap: balance;
 }
 #library :deep(.load-more) {
   margin: 16px auto;

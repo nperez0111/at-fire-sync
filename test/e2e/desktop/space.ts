@@ -17,6 +17,10 @@ export async function provider(
   clientOrigin = origin,
 ) {
   const records = new Map<string, unknown>(JSON.parse(space))
+  // A fresh fixture has no Space until Firefox connects. A replacement
+  // installation inherits the original Space, including incomplete snapshots.
+  let exists = records.size > 0
+  const policy = { $type: 'com.atproto.personalspace.policy' }
   const db = new Store(':memory:')
   const session = {
     did,
@@ -24,12 +28,17 @@ export async function provider(
     async fetchHandler(path: string, init: RequestInit) {
       const url = new URL(path, origin)
       const args = init.body ? JSON.parse(String(init.body)) : Object.fromEntries(url.searchParams)
+      if (url.pathname.endsWith('.createSpace')) {
+        assert.equal(init.method, 'POST')
+        assert.equal(`at:space/${did}/${args.spaceType}/${args.skey}`, ref(did))
+        assert.deepEqual(args.policy, policy)
+        assert.ok(!exists, 'Attempted to recreate the existing Firefox Space')
+        exists = true
+        return Response.json({ space: ref(did), policy })
+      }
       assert.equal(args.space, ref(did))
-      if (url.pathname.endsWith('.getSpace'))
-        return Response.json({
-          space: args.space,
-          policy: { $type: 'com.atproto.personalspace.policy' },
-        })
+      if (!exists) return Response.json({ error: 'SpaceNotFound' }, { status: 400 })
+      if (url.pathname.endsWith('.getSpace')) return Response.json({ space: args.space, policy })
       assert.equal(args.repo, did)
       if (url.pathname.endsWith('.applyWrites')) {
         for (const w of args.writes) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LibraryZenProgress from './ZenProgress.vue'
+import LibraryZenSetup from './ZenSetup.vue'
 import { computed, ref, watch } from 'vue'
 import { webLink } from '../../../src/client/bookmark-links'
 import type { Overlay } from '../../../src/client/library/controller'
@@ -29,6 +30,7 @@ function submit(event: Event) {
   if (saving)
     return actions.value.reload({
       type: 'add',
+      fromZen: true,
       parentId: parent,
       fields: { title: item.label || webLink(item.url!)!.hostname, url: item.url },
       closeTab: remove.value ? item.id : undefined,
@@ -41,10 +43,27 @@ function submit(event: Event) {
 }
 </script>
 <template>
-  <template v-if="!saving && (!state.zen || state.zen.unreadable || !choices.length)">
+  <template v-if="saving && (state.loadingFolders || state.folderError)">
+    <p role="status">{{ state.folderError || 'Loading bookmark folders…' }}</p>
+    <div class="editor-actions">
+      <button @click="actions.close()">Cancel</button>
+      <button v-if="state.folderError" @click="actions.loadDestinations()">Try again</button>
+    </div>
+  </template>
+  <template v-else-if="!saving && (!state.zen || state.zen.unreadable || !choices.length)">
     <LibraryZenProgress v-if="!state.zen && !state.zenError" />
+    <LibraryZenSetup
+      v-else-if="state.zen && !state.zen.unreadable && !state.zen.spaces.length"
+      :missing="state.zen.missing"
+    />
+    <p v-else-if="state.zen?.unreadable">
+      Some Zen records couldn’t be read. Refresh before editing tabs.
+    </p>
     <p v-else>{{ state.zenError || 'No writable spaces. Sync Zen and refresh.' }}</p>
-    <div class="editor-actions"><button @click="actions.close()">Cancel</button></div>
+    <div class="editor-actions">
+      <button @click="actions.close()">Cancel</button>
+      <button v-if="state.zenError || state.zen" @click="actions.loadSpaces()">Try again</button>
+    </div>
   </template>
   <form v-else @submit.prevent="submit">
     <p>{{ item.title || item.label || item.url }}</p>

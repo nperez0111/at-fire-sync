@@ -96,16 +96,35 @@ export class Index {
     return new IndexedCollection(this.io, await this.descriptor(name), this.time)
   }
 
-  async summary(modifiedOnly = false): Promise<Summary> {
+  async summary(modifiedOnly = false, parallelExpiry = false): Promise<Summary> {
     let bytes = 0
     const result = new Map<string, Summary['collections'][string]>()
+    // Cold account reads may need separate expiry roots for many collections.
+    // Bound the outstanding descriptors to the six read slots in Chunks.
+    const batch: [string, Descriptor][] = []
+    const flush = async () => {
+      const stats = await Promise.all(
+        batch.map(([, d]) => new IndexedCollection(this.io, d, this.time).stats()),
+      )
+      for (const [i, [name, d]] of batch.entries()) {
+        result.set(name, { ...stats[i], modified: d.modified })
+        bytes += stats[i].bytes
+      }
+      batch.length = 0
+    }
     for await (const [name, descriptor] of this.tree.scan()) {
+      if (parallelExpiry && !modifiedOnly) {
+        batch.push([name, descriptor])
+        if (batch.length === 6) await flush()
+        continue
+      }
       const stats = modifiedOnly
         ? descriptor
         : await new IndexedCollection(this.io, descriptor, this.time).stats()
       result.set(name, { count: stats.count, bytes: stats.bytes, modified: descriptor.modified })
       bytes += stats.bytes
     }
+    if (batch.length) await flush()
     return { bytes, collections: Object.fromEntries(result) }
   }
 

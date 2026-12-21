@@ -156,8 +156,86 @@ async function fixture(path = '/reset') {
     rotate(response)
     return (await csrf()) + '&confirm=DELETE'
   }
-  return { db, records, provider, call, request, rotate, page, csrf, start, reauth, confirmation }
+  return {
+    app,
+    db,
+    records,
+    provider,
+    call,
+    request,
+    rotate,
+    page,
+    csrf,
+    start,
+    reauth,
+    confirmation,
+  }
 }
+
+test.each(['/reset', deletion])(
+  '%s exposes the pre-login saved-key owner only during its confirmation',
+  async (path) => {
+    const f = await fixture(path)
+    try {
+      const workspace = async () => (await f.request('/api/settings')).json()
+      const { binding } = await workspace()
+      expect(binding).toBeTruthy()
+      await f.db.set(keys.state('fixture'), { appState: 'login' })
+      await f.db.set(keys.loginFlow(hash('login')), { started: Date.now(), target: '/settings' })
+      const login = await f.request(
+        '/callback?state=fixture',
+        undefined,
+        '__Host-session=fixture; __Host-flow=login',
+      )
+      expect(login.status).toBe(303)
+      f.rotate(login)
+      const rotated = await workspace()
+      expect(rotated.binding).not.toBe(binding)
+      expect(rotated.continuityBinding).toBe(binding)
+      expect(await f.page()).not.toHaveProperty('originalBinding')
+      const body = await f.confirmation()
+      expect((await workspace()).binding).not.toBe(rotated.binding)
+      expect((await workspace()).continuityBinding).not.toBe(binding)
+      expect(await f.page()).toMatchObject({ confirming: true, originalBinding: binding })
+      const otherAction = path === deletion ? '/reset' : deletion
+      expect(await (await f.request('/api' + otherAction)).json()).not.toHaveProperty(
+        'originalBinding',
+      )
+      expect(await f.page(await browserCookie(f.db, did, 'second'))).not.toHaveProperty(
+        'originalBinding',
+      )
+      expect((await f.request(path, body.replace('confirm=DELETE', 'cancel=yes'))).status).toBe(303)
+      expect(await f.page()).not.toHaveProperty('originalBinding')
+    } finally {
+      await f.db.close()
+    }
+  },
+)
+
+test.each(['/reset', deletion])('%s revokes trusted unlock in a second browser', async (path) => {
+  const f = await fixture(path)
+  try {
+    await createLink(f.db, did, origin, kid, proof)
+    const cookie = await browserCookie(f.db, did, 'second')
+    const model = await (await f.app.request('/api/zen', { headers: { cookie } })).json()
+    expect(model.trustBinding).toBeTruthy()
+    const probe = () =>
+      f.app.request('/api/bookmarks/session', {
+        headers: {
+          cookie,
+          'x-account-binding': model.binding,
+          'x-trust-binding': model.trustBinding,
+        },
+      })
+    expect((await probe()).status).toBe(204)
+    const body = await f.confirmation()
+    expect((await probe()).status).toBe(204)
+    expect((await f.request(path, body)).status).toBeLessThan(400)
+    expect((await probe()).status).toBe(403)
+  } finally {
+    await f.db.close()
+  }
+})
 
 test.each(['/reset', deletion])(
   '%s protects the other account during grant replacement',

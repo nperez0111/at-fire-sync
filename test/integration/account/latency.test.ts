@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { syncUsername } from '../../../src/account/handle.ts'
 import { hash } from '../../../src/core/crypto.ts'
 import { keys } from '../../../src/core/keys.ts'
@@ -11,6 +11,9 @@ import { browserCookie, rejectGrant, testApp } from '../../support/app.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const origin = 'https://sync.example.org'
+
+// Count session checks separately from the dashboard's Space metadata request.
+const missingSpace: Service['getRemote'] = async () => async () => null
 
 function gate() {
   let release!: () => void
@@ -34,7 +37,7 @@ test('public navigation starts the session check without waiting or consuming da
   } as unknown as Service['oauth']
   try {
     await db.set('at:' + did, {})
-    const app = testApp(db, origin, { oauth })
+    const app = testApp(db, origin, { oauth, getRemote: missingSpace })
     const headers = { cookie: await browserCookie(db, did) }
     await db.set(keys.settingsNotice(hash('fixture')), { name: 'Laptop', disconnected: true })
     const home = await app.request('/', { headers })
@@ -69,7 +72,7 @@ test('parallel browsers wait for the same revocation check before renewing or re
   } as unknown as Service['oauth']
   try {
     await db.set('at:' + did, {})
-    const app = testApp(db, origin, { oauth })
+    const app = testApp(db, origin, { oauth, getRemote: missingSpace })
     await app.request('/setup', { headers: { cookie: await browserCookie(db, did, 'warm') } })
     await started.wait
     expect(restores).toBe(1)
@@ -92,6 +95,83 @@ test('parallel browsers wait for the same revocation check before renewing or re
   }
 })
 
+test('a cold settings renewal times out before rendering, renewing or reading the Space', async () => {
+  const db = new Store(':memory:')
+  const started = gate()
+  const check = gate()
+  const oauth = {
+    async restore() {
+      started.release()
+      await check.wait
+      await rejectGrant(db, did)
+      throw new Error('revoked')
+    },
+  } as unknown as Service['oauth']
+  const getRemote = vi.fn(missingSpace)
+  vi.useFakeTimers()
+  try {
+    await db.set(keys.at(did), {})
+    const app = testApp(db, origin, { oauth, getRemote })
+    const headers = { cookie: await browserCookie(db, did) }
+    const requests = ['', '/account', '/clients'].map((suffix) =>
+      app.request('/api/settings' + suffix, { headers }),
+    )
+    await started.wait
+    await vi.advanceTimersByTimeAsync(6000)
+    for (const response of await Promise.all(requests)) {
+      expect(response.status).toBe(503)
+      expect(response.headers.has('set-cookie')).toBe(false)
+      expect(await response.text()).not.toContain(did)
+    }
+    check.release()
+    const retry = await app.request('/api/settings', { headers })
+    expect(await retry.json()).toEqual({ redirect: '/signin?returnTo=/settings' })
+    expect(getRemote).not.toHaveBeenCalled()
+  } finally {
+    check.release()
+    vi.useRealTimers()
+    await db.close()
+  }
+})
+
+test('cold renewal and settings metadata share the same six seconds', async () => {
+  const db = new Store(':memory:')
+  const started = gate()
+  const check = gate()
+  const reading = gate()
+  const oauth = {
+    async restore() {
+      started.release()
+      await check.wait
+    },
+  } as unknown as Service['oauth']
+  vi.useFakeTimers()
+  try {
+    await db.set(keys.at(did), {})
+    const app = testApp(db, origin, {
+      oauth,
+      getRemote: async () => async () => {
+        reading.release()
+        return new Promise(() => {})
+      },
+    })
+    const headers = { cookie: await browserCookie(db, did) }
+    const request = app.request('/api/settings/account', { headers })
+    await started.wait
+    await vi.advanceTimersByTimeAsync(5000)
+    check.release()
+    await reading.wait
+    await vi.advanceTimersByTimeAsync(1000)
+    const response = await request
+    expect(response.headers.get('set-cookie')).toContain(headers.cookie)
+    expect(await response.json()).toMatchObject({ did, status: {} })
+  } finally {
+    check.release()
+    vi.useRealTimers()
+    await db.close()
+  }
+})
+
 test('a stale sync check cannot suppress a new restore or survive revocation', async () => {
   const db = new Store(':memory:')
   try {
@@ -103,7 +183,7 @@ test('a stale sync check cannot suppress a new restore or survive revocation', a
         restores++
       },
     } as unknown as Service['oauth']
-    const app = testApp(db, origin, { oauth })
+    const app = testApp(db, origin, { oauth, getRemote: missingSpace })
     const headers = { cookie: await browserCookie(db, did) }
     for (let i = 0; i < 2; i++) {
       const response = await app.request('/api/settings', { headers })

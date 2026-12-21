@@ -102,8 +102,21 @@ svg {
   stroke-linejoin: round;
   fill: none;
 }
-label:hover svg {
-  background: var(--soft);
+@media (hover: hover) {
+  label:hover svg {
+    background: var(--soft);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  input:checked + svg path {
+    transform-origin: center;
+    animation: theme-settle var(--motion-settle) var(--motion-ease);
+  }
+  @keyframes theme-settle {
+    from {
+      rotate: -15deg;
+    }
+  }
 }
 input:checked + svg {
   color: var(--focus);

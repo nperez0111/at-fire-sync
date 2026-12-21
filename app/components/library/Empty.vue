@@ -3,51 +3,50 @@ import { computed } from 'vue'
 import { roots } from '../../../src/client/library/navigation'
 const { state, actions, query, current, canCreate } = useLibrary()
 const builtIn = computed(() => current.value && roots.has(current.value.id))
-const empty = computed(() => {
-  if (query.value)
-    return { glyph: 'search', heading: 'No matches', text: 'Try a different title or URL.' }
-  if (state.value.folder === 'recent')
-    return {
-      glyph: 'recent',
-      heading: 'Nothing recent yet',
-      text: 'Bookmarks with a date added will appear here.',
-    }
-  if (!canCreate.value)
-    return {
-      glyph: 'refresh',
-      heading: state.value.stale ? 'Library incomplete' : 'Waiting for Firefox',
-      text: state.value.stale
-        ? 'Refresh to load the latest bookmarks.'
-        : 'Turn on bookmark sync in Firefox, then refresh here.',
-    }
-  if (current.value?.children?.length)
-    return {
-      glyph: 'folder',
-      heading: 'No items to display',
-      text: 'Check this folder in Firefox to see its contents.',
-    }
-  return {
-    create: true,
-    glyph: current.value ? 'folder' : 'all',
-    heading: current.value ? 'This folder is empty' : 'Save your first bookmark',
-    text: builtIn.value
-      ? 'This built-in Firefox folder can be hidden while it’s empty.'
-      : current.value
-        ? 'Save a link here to find it on your other devices.'
-        : 'Add a link now or sync your bookmarks from Firefox.',
-  }
-})
+const incomplete = computed(
+  () => state.value.stale || current.value?.children?.some((id) => !state.value.items.has(id)),
+)
+function restoreFolders() {
+  actions.value.restore()
+  actions.value.go('root')
+}
 </script>
 <template>
-  <div class="empty">
-    <div class="illustration"><LibraryIcon :name="empty.glyph" /></div>
-    <h3>{{ empty.heading }}</h3>
-    <p>{{ empty.text }}</p>
-    <div v-if="query || empty.glyph === 'recent' || empty.create" class="empty-actions">
-      <button v-if="query" @click="actions.clearSearch()">Clear search</button>
-      <button v-else-if="empty.glyph === 'recent'" @click="actions.go()">All bookmarks</button>
-      <template v-else
-        ><LibraryCommand
+  <LibraryEmptyState :illustration="incomplete ? undefined : 'bookmarks'">
+    <template v-if="incomplete">
+      <h3>Library incomplete</h3>
+      <p>Some bookmarks couldn’t be loaded. Refresh before editing.</p>
+      <button :disabled="state.busy" @click="actions.reload()">Try again</button>
+    </template>
+    <template v-else-if="query">
+      <h3>No matching bookmarks</h3>
+      <p>Try a different title or URL.</p>
+      <button @click="actions.clearSearch()">Clear search</button>
+    </template>
+    <template v-else-if="state.folder === 'root' && state.hiddenRoots.size">
+      <h3>All folders are hidden</h3>
+      <p>These folders are still in Firefox. You’ve hidden them in this tab.</p>
+      <button @click="restoreFolders">Show hidden folders</button>
+    </template>
+    <template v-else-if="state.folder === 'recent'">
+      <h3>Nothing recent yet</h3>
+      <p>Only bookmarks with a date added appear here. Choose All to see every bookmark.</p>
+      <button v-if="state.demo" @click="actions.go()">All bookmarks</button>
+    </template>
+    <h3 v-else-if="state.preview">No cached bookmarks here</h3>
+    <template v-else-if="!canCreate && !state.demo">
+      <h3>Waiting for Firefox</h3>
+      <p>Enable Bookmarks in Firefox Sync settings, then choose Sync Now.</p>
+      <button class="primary" :disabled="state.busy" @click="actions.reload()">
+        Refresh bookmarks
+      </button>
+    </template>
+    <template v-else-if="canCreate">
+      <h3>{{ current ? 'This folder is empty' : 'Save your first bookmark' }}</h3>
+      <p v-if="state.demo">Changes to sample bookmarks last until you reload.</p>
+      <p v-else>Links you save here sync to your other devices.</p>
+      <div class="empty-actions">
+        <LibraryCommand
           glyph="add"
           class="primary"
           :disabled="state.busy"
@@ -55,46 +54,30 @@ const empty = computed(() => {
           >Add bookmark</LibraryCommand
         ><LibraryCommand glyph="folder" :disabled="state.busy" @click="actions.editor('folder')"
           >New folder</LibraryCommand
-        ></template
-      >
-    </div>
-    <button
-      v-if="empty.create && builtIn && current"
-      class="hide-root"
-      @click="actions.hide(current.id)"
-    >
-      Hide folder in this tab
-    </button>
-  </div>
+        >
+      </div>
+      <template v-if="builtIn && current">
+        <button class="hide-root" @click="actions.hide(current.id)">Hide folder in this tab</button>
+        <small>
+          Choose “Show hidden folders” in
+          {{ state.demo ? (state.compact ? 'the Folders menu' : 'the sidebar') : 'Folder tree' }}
+          to restore it.
+        </small>
+      </template>
+    </template>
+    <template v-else>
+      <h3>No sample folders</h3>
+      <p>Reload the demo to restore the sample bookmarks.</p>
+    </template>
+  </LibraryEmptyState>
 </template>
 <style scoped>
-.empty {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  min-height: max(360px, calc(80svh - 140px));
-  padding: 40px 18px;
-  text-align: center;
-}
-.empty h3 {
-  font-size: 1.35rem;
-  letter-spacing: -0.025em;
-  margin: 0;
-}
-.empty p {
-  margin: 8px 0 0;
-  max-width: 38ch;
-  text-wrap: balance;
-  color: var(--muted);
-  line-height: 1.5;
-  font-size: 15px;
-}
 .empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 24px;
+  margin-top: 6px;
 }
 .empty-actions button {
   justify-content: center;
@@ -104,22 +87,5 @@ const empty = computed(() => {
     display: grid;
     width: min(100%, 240px);
   }
-}
-.illustration {
-  display: grid;
-  place-items: center;
-  background: var(--panel);
-  color: var(--accent);
-  width: 74px;
-  height: 88px;
-  border-radius: 14px;
-  box-shadow:
-    -10px 3px #ff985c,
-    9px -4px #8883eb;
-  margin: 0 0 32px;
-  transform: rotate(-8deg);
-}
-.illustration :deep(svg) {
-  transform: scale(2);
 }
 </style>

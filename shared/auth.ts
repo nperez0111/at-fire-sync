@@ -1,20 +1,50 @@
+import { inspectorCollection } from './collections.ts'
+
 const destinations = [
   '/connect',
   '/bookmarks',
+  '/zen',
+  '/history',
+  '/passwords',
+  '/devices',
   '/settings',
+  '/settings/account',
   '/settings/clients',
   '/settings/recovery',
   '/pair',
 ] as const
 
-export type Destination = (typeof destinations)[number]
+type CollectionPath = `/settings/collections/${string}`
+type Destination = (typeof destinations)[number] | CollectionPath
+
+// SyncStorage names are case-sensitive. Dot segments aren't safe URL targets.
+export function collectionPath(value: unknown): value is CollectionPath {
+  const prefix = '/settings/collections/'
+  return (
+    typeof value === 'string' &&
+    value.startsWith(prefix) &&
+    inspectorCollection(value.slice(prefix.length))
+  )
+}
 
 // A key pasted anywhere in a handle may use only valid handle characters.
 // The native input uses this same expression as its HTML pattern.
 export const handleWithoutRecoveryKey = /^(?!.*\d{13}-(?:\w|-){86}).*$/
 
 export function destination(value: unknown): Destination {
+  if (collectionPath(value)) return value
   return destinations.find((path) => path === value) ?? '/connect'
+}
+
+export function signinTarget(params: URLSearchParams): Destination {
+  if (
+    params.get('service') === 'sync' ||
+    params.get('context') === 'oauth_webchannel_v1' ||
+    params.has('client_id')
+  )
+    return '/connect'
+  const targets = params.getAll('returnTo')
+  return targets.length === 1 ? destination(targets[0]) : '/settings'
 }
 
 export type SigninPage = {
