@@ -27,7 +27,11 @@ const section = computed(() => active.value?.section)
 const signOutReady = ref(/^\/settings\/(?:account|clients)\/*$/i.test(route.path))
 
 const profile = ref<WorkspaceProfile>()
-const brokenAvatar = ref<string>()
+function discardAvatar(event: Event) {
+  const image = event.target as HTMLImageElement
+  if (profile.value && profile.value.avatar === image.getAttribute('src'))
+    profile.value.avatar = undefined
+}
 const handle = computed(() => {
   const name = (profile.value?.name || props.name)?.trim().replace(/^@/, '')
   return name && !/[\s:@]/.test(name) ? `@${name}` : undefined
@@ -36,9 +40,8 @@ const initials = computed(() =>
   handle.value
     ?.slice(1)
     .split('.')[0]
-    ?.split('-')
-    .filter(Boolean)
-    .slice(0, 2)
+    ?.match(/[^-]+/g)
+    ?.slice(0, 2)
     .map((part) => part[0])
     .join('')
     .toUpperCase(),
@@ -49,7 +52,6 @@ onMounted(() => {
     [() => props.did, () => props.binding],
     async ([, binding], _, cleanup) => {
       profile.value = undefined
-      brokenAvatar.value = undefined
       if (!binding) return
       const controller = new AbortController()
       cleanup(() => controller.abort())
@@ -77,31 +79,33 @@ onMounted(() => {
 })
 
 const beginNavigation = workspaceNavigation()
+function isLibrary(path: string) {
+  return path === '/bookmarks' || path === '/zen'
+}
+
 function navigate(event: MouseEvent, href: string, router?: Router) {
   const push = beginNavigation(event, href)
   if (!push) return
   closeMenu()
   // Section highlighting also covers clients and inspectors. Only the exact
   // pages with the scoped loader can cross this boundary in the same document.
-  const path = route.path.toLowerCase().replace(/\/+$/, '')
-  if (['/history', '/passwords', '/devices'].includes(path) && href === path && props.unlockMode)
-    event.preventDefault()
-  const library = path === '/bookmarks' || path === '/zen'
-  const toLibrary = href === '/bookmarks' || href === '/zen'
+  const link = currentLink.value
+  if (!link || active.value?.current !== 'page') return
+  const path = link.href
   if (path === '/bookmarks' && Object.hasOwn(route.query ?? {}, 'demo')) return
   if (
     router &&
     props.did &&
     props.binding &&
-    ((path === '/settings' && toLibrary) || (library && href === '/settings'))
+    ((path === '/settings' && isLibrary(href)) || (isLibrary(path) && href === '/settings'))
   )
     return push(router)
-  if (!props.unlockMode || !toLibrary) return
-  if (path === href) {
+  if (!props.unlockMode) return
+  if (path === href && 'collection' in link) {
     // Reloading the active library would discard this tab's temporary unlock.
     event.preventDefault()
     if (href === '/bookmarks') emit('bookmarkRoot')
-  } else if (props.binding && library) {
+  } else if (props.binding && isLibrary(path) && isLibrary(href)) {
     event.preventDefault()
     emit('libraryView', href === '/zen' ? 'zen' : 'bookmarks')
   }
@@ -113,16 +117,23 @@ const links = [
     label: 'Overview',
     path: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   },
-  { href: '/bookmarks', label: 'Bookmarks', icon: 'all' },
-  { href: '/zen', label: 'Zen Spaces', icon: 'live' },
-  { href: '/history', label: 'History', path: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2' },
+  { href: '/bookmarks', collection: 'bookmarks', label: 'Bookmarks', icon: 'all' },
+  { href: '/zen', collection: 'spaces', label: 'Zen Spaces', icon: 'live' },
+  {
+    href: '/history',
+    collection: 'history',
+    label: 'History',
+    path: 'M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2',
+  },
   {
     href: '/passwords',
+    collection: 'passwords',
     label: 'Passwords',
     path: 'M14 13a6 6 0 1 0-3-3l-8 8v3h4v-3h3v-2zM17 7h.01',
   },
   {
     href: '/devices',
+    collection: 'clients',
     label: 'Devices',
     path: 'M12 17H2V4h16v4M5 21h7M9 17v4M15 10h7v11h-7zM18 18h1',
   },
@@ -131,22 +142,16 @@ const links = [
     label: 'Account',
     path: 'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0ZM5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1',
   },
-]
+] as const
+const currentLink = computed(() => links.find((link) => section.value === link.href))
 const collections = provideWorkspaceSummary(() => props)
 const destinations = computed(() =>
   links.filter((link) => {
-    if (link.href === '/bookmarks') return collections.value?.bookmarks
-    if (link.href === '/zen') return collections.value?.spaces
-    if (link.href === '/history') return collections.value?.history || section.value === link.href
-    if (link.href === '/devices') return collections.value?.clients || section.value === link.href
-    if (link.href === '/passwords')
-      return collections.value?.passwords || section.value === link.href
-    return true
+    if (!('collection' in link) || collections.value?.[link.collection]) return true
+    return section.value === link.href && !isLibrary(link.href)
   }),
 )
-const destination = computed(
-  () => active.value?.title ?? links.find((link) => section.value === link.href)?.label,
-)
+const destination = computed(() => active.value?.title ?? currentLink.value?.label)
 const mobile = ref(false)
 const expanded = ref(false)
 const trigger = ref<HTMLButtonElement>()
@@ -162,9 +167,13 @@ function openMenu() {
   rail.value.querySelector('nav > a[aria-current]')?.scrollIntoView({ block: 'nearest' })
 }
 
+function visibleProfile() {
+  return rail.value?.querySelector<HTMLElement>('#workspace-profile:popover-open')
+}
+
 function closeMenu() {
   if (!expanded.value || !(rail.value instanceof HTMLDialogElement)) return
-  rail.value.querySelector<HTMLElement>(':popover-open')?.hidePopover()
+  visibleProfile()?.hidePopover()
   rail.value.close()
   expanded.value = false
   trigger.value?.focus()
@@ -172,7 +181,7 @@ function closeMenu() {
 
 function wrapFocus(event: KeyboardEvent) {
   if (!expanded.value) return
-  const popover = rail.value?.querySelector<HTMLElement>('#workspace-profile:popover-open')
+  const popover = visibleProfile()
   const start = popover ? popover.querySelector<HTMLElement>('.manage') : closeButton.value
   const end = popover
     ? (popover.querySelector<HTMLElement>('button[type="submit"]:enabled') ??
@@ -217,6 +226,7 @@ const browser = provideBrowserTrust(() => props)
 // back the new route's children (including automatic device reads) even on
 // history traversal. The initiating view already has its own retry controls.
 const waiting = ref(browser.revocation.value)
+const canLock = computed(() => browser.saved.value || !!props.unlockMode)
 const lockConfirmed = ref(false)
 let confirmationTimer: ReturnType<typeof setTimeout> | undefined
 function clearConfirmation() {
@@ -230,8 +240,9 @@ function confirmLock() {
 }
 onUnmounted(clearConfirmation)
 watch([() => props.binding, () => props.did], clearConfirmation)
-watch([browser.saved, () => props.unlockMode], () => {
-  if (browser.saved.value || props.unlockMode) clearConfirmation()
+watch([browser.saved, () => props.unlockMode], ([, mode], [, previousMode]) => {
+  if (canLock.value) clearConfirmation()
+  if (previousMode && !mode) closeMenu()
 })
 watch(
   browser.revocation,
@@ -253,28 +264,22 @@ watch(
   },
   { flush: 'sync' },
 )
-const { refresh: checkTrust } = browser
-const canLock = computed(() => browser.saved.value || !!props.unlockMode)
 const lockHint = 'Remove the saved key and cached data from this browser. Firefox keeps syncing.'
-const signingOut = ref(false)
-const logoutFailed = ref(false)
-const busy = computed(() => signingOut.value || !!browser.pending.value)
+const lockFailure = 'Couldn’t lock Sync data. The saved key may still be available.'
+const logoutAction = '/settings/logout'
+const logoutFailure = 'Couldn’t sign out.'
+const logout = ref<'idle' | 'pending' | 'failed'>('idle')
+const busy = computed(() => logout.value === 'pending' || !!browser.pending.value)
 const failure = ref<HTMLElement>()
 watch(
-  logoutFailed,
-  (failed) => {
-    if (!failed) return
-    rail.value?.querySelector<HTMLElement>(':popover-open')?.hidePopover()
+  logout,
+  (state) => {
+    if (state !== 'failed') return
+    visibleProfile()?.hidePopover()
     if (mobile.value && !expanded.value) openMenu()
     failure.value?.scrollIntoView({ block: 'nearest' })
   },
   { flush: 'post' },
-)
-watch(
-  () => props.unlockMode,
-  (mode) => {
-    if (!mode) closeMenu()
-  },
 )
 
 onMounted(() => {
@@ -283,8 +288,8 @@ onMounted(() => {
 
 async function lock() {
   if (busy.value || !canLock.value) return
-  rail.value?.querySelector<HTMLElement>(':popover-open')?.hidePopover()
-  closeMenu()
+  if (expanded.value) closeMenu()
+  else visibleProfile()?.hidePopover()
   // Let the entry panel take focus after the popover restores its invoker.
   if (!mobile.value && props.unlockMode && document.activeElement instanceof HTMLElement)
     document.activeElement.blur()
@@ -294,13 +299,12 @@ async function lock() {
 
 async function signOut() {
   if (busy.value) return
-  logoutFailed.value = false
-  signingOut.value = true
+  logout.value = 'pending'
   const { binding } = props
   try {
     const removed = await browser.signOut(async () => {
       // The shared workspace CSP disables HTML forms. Logout returns a 303.
-      const response = await fetch('/settings/logout', {
+      const response = await fetch(logoutAction, {
         method: 'POST',
         redirect: 'manual',
         body: new URLSearchParams({ binding: binding ?? '' }),
@@ -308,10 +312,9 @@ async function signOut() {
       if (response.type !== 'opaqueredirect' && !response.ok) throw new Error()
     })
     window.location.replace(removed ? '/' : '/#browser-cleanup')
+    logout.value = 'idle'
   } catch {
-    if (!waiting.value) logoutFailed.value = true
-  } finally {
-    signingOut.value = false
+    logout.value = waiting.value ? 'idle' : 'failed'
   }
 }
 </script>
@@ -373,18 +376,18 @@ async function signOut() {
               :aria-current="section === link.href ? active?.current : undefined"
               @click="navigate($event, link.href, $router)"
             >
-              <Icon v-if="link.icon" :name="link.icon" />
+              <Icon v-if="'icon' in link" :name="link.icon" />
               <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path :d="link.path" /></svg>
               {{ link.label }}
             </a>
           </nav>
-          <div v-if="logoutFailed" ref="failure" class="failure">
-            <p role="alert">Couldn’t sign out.</p>
+          <div v-if="logout === 'failed'" ref="failure" class="failure">
+            <p role="alert">{{ logoutFailure }}</p>
             <button type="button" @click="signOut">Retry</button>
             <button
               type="button"
               @click="
-                logoutFailed = false;
+                logout = 'idle';
                 browser.dismissFailure()
               "
             >
@@ -401,24 +404,19 @@ async function signOut() {
             >
               <span class="avatar" aria-hidden="true">
                 <img
-                  v-if="profile?.avatar && brokenAvatar !== profile.avatar"
+                  v-if="profile?.avatar"
                   :key="profile.avatar"
                   :src="profile.avatar"
                   alt=""
                   referrerpolicy="no-referrer"
-                  @error="
-                    brokenAvatar =
-                      ($event.target as HTMLImageElement).getAttribute('src') ?? undefined
-                  "
+                  @error="discardAvatar"
                 />
                 <template v-else-if="initials">{{ initials }}</template>
                 <svg v-else viewBox="0 0 24 24">
                   <path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 20a7 6 0 0 1 14 0" />
                 </svg>
               </span>
-              <span class="profile-label">
-                <bdi>{{ handle || 'Profile' }}</bdi>
-              </span>
+              <bdi>{{ handle || 'Profile' }}</bdi>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m8 9 4-4 4 4m-8 6 4 4 4-4" />
               </svg>
@@ -429,7 +427,7 @@ async function signOut() {
           id="workspace-profile"
           class="item-row-group"
           popover
-          @toggle="($event.target as HTMLElement).matches(':popover-open') && checkTrust()"
+          @toggle="($event.target as HTMLElement).matches(':popover-open') && browser.refresh()"
         >
           <a
             class="manage item-row"
@@ -442,7 +440,7 @@ async function signOut() {
             Account settings
             <Icon name="next" />
           </a>
-          <div class="appearance"><span>Theme</span><SiteTheme /></div>
+          <div class="appearance"><span>Theme</span><SiteTheme class="rail-theme" /></div>
           <button
             v-if="canLock"
             class="lock item-row"
@@ -462,7 +460,7 @@ async function signOut() {
           <form
             class="item-row-divider"
             method="post"
-            action="/settings/logout"
+            :action="logoutAction"
             @submit.prevent="signOut"
           >
             <input type="hidden" name="binding" :value="binding" />
@@ -493,11 +491,7 @@ async function signOut() {
         </p>
         <template v-else>
           <p role="alert">
-            {{
-              waiting.action === 'sign-out'
-                ? 'Couldn’t sign out.'
-                : 'Couldn’t lock Sync data. The saved key may still be available.'
-            }}
+            {{ waiting.action === 'sign-out' ? logoutFailure : lockFailure }}
           </p>
           <button
             type="button"
@@ -513,10 +507,7 @@ async function signOut() {
       </template>
       <template v-else>
         <p v-if="browser.error.value" role="alert">
-          {{
-            browser.warning.value ||
-            'Couldn’t lock Sync data. The saved key may still be available.'
-          }}
+          {{ browser.warning.value || lockFailure }}
           <button type="button" :disabled="busy" @click="browser.forget()">Retry</button>
         </p>
         <slot name="tools" />
@@ -542,4 +533,567 @@ async function signOut() {
   </div>
 </template>
 
-<style scoped src="./shell.css"></style>
+<style scoped>
+.lock-status {
+  position: fixed;
+  inset: auto 12px calc(20px + env(safe-area-inset-bottom)) 12px;
+  z-index: 20;
+  pointer-events: none;
+}
+.lock-confirmation {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  margin: auto;
+  padding: 12px 20px;
+  border: 1px solid #ffffff36;
+  border-radius: 16px;
+  background: #172538;
+  color: #e0e9f4;
+  box-shadow: 0 6px 24px #08162638;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.lock-confirmation strong {
+  color: white;
+  font-size: 1rem;
+}
+.workspace {
+  --workspace-footer: 0px;
+  display: grid;
+  grid-template-columns: clamp(256px, 22vw, 306px) minmax(0, 1fr);
+  min-height: 100dvh;
+  padding-bottom: var(--workspace-footer);
+}
+.skip {
+  position: absolute;
+  top: -100px;
+  left: 10px;
+  z-index: 5;
+  background: var(--paper);
+  padding: 10px;
+}
+.skip:focus {
+  top: 10px;
+}
+main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+}
+.failure {
+  margin: 8px 12px 12px;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  background: var(--panel);
+  color: var(--error);
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 10px;
+  font: 600 15px/1.45 var(--sans);
+}
+.failure p {
+  grid-column: 1 / -1;
+}
+.failure button {
+  min-height: 44px;
+  padding: 8px;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--soft);
+  cursor: pointer;
+}
+.rail {
+  color-scheme: dark;
+  --selection: var(--soft);
+  --focus: #aacbff;
+  --rail-muted: #bdc7dc;
+  --rail-hover: #1c2748;
+  --rail-active: #273457;
+  color: #f6f7ff;
+  background: #101733;
+  border-right: 1px solid #323e64;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  font: 520 15px/1.4 var(--sans);
+}
+.brand,
+nav > a,
+.session > *,
+.manage,
+#workspace-profile button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  border: none;
+}
+.brand,
+.session > * {
+  border-radius: 6px;
+  background: transparent;
+}
+.brand {
+  padding: 14px 24px;
+  font-weight: 680;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.rail-body {
+  display: contents;
+}
+.rail .item-row {
+  /* The rail stays dark even when the page theme is light. */
+  --soft: var(--rail-hover);
+  --line: #354366;
+  --focus: #ff985c;
+}
+nav {
+  --section-gap: 20px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 12px;
+}
+nav > a {
+  position: relative;
+  flex: none;
+  color: #d3dbef;
+  gap: 11px;
+}
+/* Collections and Devices may independently be absent. */
+nav > a[href='/settings'] + a,
+nav > a:not([href='/devices']) + a:is([href='/devices'], [href='/settings/account']) {
+  margin-block-start: var(--section-gap);
+}
+nav > a[href='/settings'] + a::before,
+nav > a:not([href='/devices']) + a:is([href='/devices'], [href='/settings/account'])::before {
+  content: '';
+  position: absolute;
+  inset: calc(var(--section-gap) / -2) 12px auto;
+  border-top: 1px solid var(--line);
+  pointer-events: none;
+}
+nav > a svg {
+  color: var(--rail-muted);
+}
+.rail button:enabled {
+  cursor: pointer;
+}
+.rail button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+#sign-out-help {
+  margin-top: 10px;
+  font: 450 14px/1.45 var(--sans);
+  color: #d9e2ff;
+}
+@media (hover: hover) {
+  nav > a:hover {
+    color: white;
+    background: var(--rail-hover);
+  }
+  nav > a:hover svg {
+    color: inherit;
+  }
+  .mobile-header .menu:hover,
+  .brand:hover {
+    background: #1c2748;
+  }
+  .rail button:where(:not(.item-row)):enabled:hover {
+    background: var(--rail-hover);
+    color: white;
+  }
+  .failure button:hover {
+    text-decoration: underline;
+  }
+  .rail .identity:enabled:hover {
+    background: var(--rail-active);
+    border-color: #526284;
+  }
+}
+nav > a:focus-visible {
+  color: white;
+  background: var(--rail-hover);
+}
+nav > a[aria-current] {
+  background: var(--rail-active);
+  color: white;
+  font-weight: 640;
+}
+nav > a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: 11px auto 11px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--focus);
+}
+nav > a[aria-current] svg {
+  color: var(--focus);
+}
+.workspace .menu:enabled:active,
+.rail .brand:active,
+.rail .identity:enabled:active,
+.rail nav > a:active {
+  background: #354366;
+}
+@media (forced-colors: active) {
+  nav > a[aria-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+.menu svg,
+nav > a svg,
+.session svg,
+.manage svg,
+#workspace-profile button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.session {
+  padding: 12px;
+  border-top: 1px solid #323e64;
+  font-size: 14px;
+}
+.session > * {
+  width: 100%;
+}
+.session .identity {
+  padding: 7px 8px;
+  background: #182241;
+  border: 1px solid #344263;
+}
+.rail:has(#workspace-profile:popover-open) .identity {
+  background: var(--rail-active);
+  border-color: #526284;
+}
+.identity bdi {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #c3d4ff;
+  color: #19264b;
+  font: 650 13px/1 var(--sans);
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.identity > svg {
+  color: var(--rail-muted);
+}
+#workspace-profile {
+  inset: auto auto 80px 12px;
+  margin: 0;
+  width: min(260px, 92vw);
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  scroll-padding-block: 8px;
+  padding: 8px;
+  border: 1px solid #415173;
+  border-radius: 10px;
+  background: #17213f;
+  --rail-hover: #273457;
+  --line: #354366;
+  color: inherit;
+  font: 540 14px/1.4 var(--sans);
+  box-shadow: 0 6px 20px #070a1b50;
+  overflow-wrap: anywhere;
+}
+.manage svg:last-child {
+  margin-left: auto;
+  color: var(--rail-muted);
+}
+.appearance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 4px 12px;
+}
+.rail-theme {
+  --muted: var(--rail-muted);
+  --soft: var(--rail-active);
+  --line: #46577d;
+}
+#workspace-profile button {
+  width: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav > a[aria-current] svg {
+    animation: destination-settle 180ms var(--motion-ease);
+  }
+  @keyframes destination-settle {
+    from {
+      scale: 0.9;
+    }
+  }
+  #workspace-profile:popover-open {
+    animation: profile-enter var(--motion-settle) var(--motion-ease);
+  }
+  @keyframes profile-enter {
+    from {
+      translate: 0 4px;
+      opacity: 0;
+    }
+  }
+  dialog[open] .rail {
+    animation: drawer-enter 180ms var(--motion-ease);
+  }
+  @keyframes drawer-enter {
+    from {
+      translate: -12px 0;
+    }
+  }
+}
+@media (scripting: none) {
+  .appearance {
+    display: none;
+  }
+}
+@media (width > 780px) {
+  nav {
+    min-height: 68px;
+    scroll-padding-block: 8px;
+  }
+  .rail {
+    /* At high zoom even the fixed controls may need to scroll. */
+    overflow: auto;
+    scrollbar-width: thin;
+    scroll-padding-block: 8px;
+  }
+}
+@media (width > 780px) and (height <= 540px) {
+  .brand {
+    padding-block: 4px;
+  }
+  .brand img {
+    width: 34px;
+    height: 34px;
+  }
+  nav {
+    --section-gap: 4px;
+    padding-block: 3px;
+  }
+  nav > a + a {
+    margin-block-start: 0;
+  }
+  nav > a:focus-visible {
+    outline-offset: -3px;
+  }
+  .session {
+    padding-block: 4px;
+  }
+  .session .identity {
+    padding-block: 5px;
+  }
+  #workspace-profile {
+    bottom: 56px;
+    max-height: calc(100dvh - 64px);
+  }
+}
+@media (780px < width <= 860px) {
+  .workspace {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+  .brand {
+    padding-inline: 16px;
+    font-size: 19px;
+  }
+  nav,
+  .session {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 780px) {
+  .workspace {
+    --workspace-footer: env(safe-area-inset-bottom, 0px);
+    display: block;
+  }
+  .mobile-header,
+  .rail-heading,
+  .mobile-header > div,
+  .menu {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mobile-header {
+    justify-content: space-between;
+    background: #101733;
+    color: #f6f7ff;
+    --focus: #aacbff;
+    padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px
+      max(12px, env(safe-area-inset-left));
+    font: 550 12px/1.3 var(--sans);
+    overflow-wrap: anywhere;
+  }
+  .mobile-header span {
+    color: #c1c6d9;
+  }
+  .mobile-header img,
+  .mobile-header .menu {
+    flex: none;
+  }
+  .mobile-header strong {
+    display: block;
+    color: #f6f7ff;
+    font-size: 16px;
+  }
+  .menu {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 11px;
+    color: inherit;
+    background: #182345;
+    border: 1px solid #49577e;
+    border-radius: 6px;
+    font: 650 15px/1.4 var(--sans);
+    cursor: pointer;
+  }
+  .rail-heading {
+    justify-content: space-between;
+    flex: none;
+    padding: 10px 12px;
+    border-bottom: 1px solid #323e64;
+  }
+  .rail-heading .menu {
+    order: 1;
+  }
+  .brand {
+    font-size: 17px;
+    padding: 0;
+    gap: 6px;
+  }
+  .brand img {
+    width: 32px;
+    height: 32px;
+  }
+  :global(html:has(#workspace-menu:modal)) {
+    overflow: hidden;
+  }
+  dialog#workspace-menu {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    padding: max(8px, env(safe-area-inset-top)) max(36px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    width: 100%;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border: none;
+    background: transparent;
+  }
+  dialog#workspace-menu::backdrop {
+    background: #070a1b99;
+  }
+  .rail {
+    position: static;
+    height: auto;
+  }
+  dialog .rail {
+    width: min(320px, 100%);
+    height: 100%;
+    border: 1px solid #323e64;
+    border-radius: 18px;
+    box-shadow: 0 10px 40px #070a1b66;
+    overflow: hidden;
+  }
+  dialog .rail-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scroll-padding-block: 8px;
+  }
+  .rail-body > * {
+    flex: none;
+  }
+  nav {
+    overflow: visible;
+  }
+  .session {
+    margin-top: auto;
+  }
+  #workspace-profile {
+    inset: auto auto max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    width: min(260px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 360px) {
+  .mobile-header,
+  .mobile-header > div,
+  .mobile-header .menu {
+    gap: 5px;
+  }
+  .mobile-header .menu {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+  .mobile-header img {
+    width: 28px;
+    height: 28px;
+  }
+  .mobile-header strong {
+    font-size: 15px;
+  }
+}
+@media (max-height: 540px) {
+  dialog .rail-heading {
+    padding-block: 4px;
+  }
+  /* The local layers cover each shadow when that end is in view. */
+  div#workspace-menu nav,
+  dialog .rail-body {
+    background:
+      linear-gradient(#101733 30%, transparent) top / 100% 24px no-repeat local,
+      linear-gradient(transparent, #101733 70%) bottom / 100% 24px no-repeat local,
+      linear-gradient(#819ad65c, transparent) top / 100% 12px no-repeat,
+      linear-gradient(transparent, #819ad65c) bottom / 100% 12px no-repeat;
+  }
+}
+</style>

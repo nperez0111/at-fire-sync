@@ -21,39 +21,34 @@ export function useWorkspaceSummary(account: Source) {
 }
 
 // Keep only navigation decisions between same-document page mounts.
-type Destinations = {
-  bookmarks: boolean
-  spaces: boolean
-  history: boolean
-  passwords: boolean
-  clients: boolean
+function destinations({ collections }: SyncStatus) {
+  if (!collections) return
+  return {
+    bookmarks: !!collections.bookmarks,
+    spaces: !!collections.spaces,
+    history: !!collections.history,
+    passwords: !!collections.passwords,
+    clients: !!collections.clients,
+  }
 }
+type Destinations = ReturnType<typeof destinations>
 let previous: { identity: (string | undefined)[]; links: Destinations } | undefined
 export function provideWorkspaceSummary(account: Source) {
-  const observer = observe(account)
-  provide(key, observer)
   const sources = accountSources(account)
-  const known = computed(() => {
-    const { collections } = observer.status.value
-    return (
-      collections && {
-        bookmarks: !!collections.bookmarks,
-        spaces: !!collections.spaces,
-        history: !!collections.history,
-        passwords: !!collections.passwords,
-        clients: !!collections.clients,
-      }
-    )
-  })
+  const observer = observe(account, sources)
+  provide(key, observer)
+  const known = computed(() => destinations(observer.status.value))
   const inherited = shallowRef<Destinations>()
   onMounted(() => {
-    const identity = sources.map((source) => source())
+    const { status, binding } = account()
+    const cached = previous
     if (
-      !account().status &&
-      account().binding &&
-      previous?.identity.every((v, i) => v === identity[i])
+      !status &&
+      binding &&
+      cached &&
+      sources.every((source, i) => source() === cached.identity[i])
     )
-      inherited.value = previous.links
+      inherited.value = cached.links
     watch(
       sources,
       () => {
@@ -72,7 +67,7 @@ export function provideWorkspaceSummary(account: Source) {
   return computed(() => (observer.loading.value ? inherited.value : known.value))
 }
 
-function observe(account: Source) {
+function observe(account: Source, sources = accountSources(account)) {
   const summary = shallowRef<Summary>()
   const status = computed<SyncStatus>(() => {
     const current: SyncStatus = { ...account().status, ...summary.value }
@@ -80,7 +75,11 @@ function observe(account: Source) {
       return { ...current, collections: undefined, bytes: undefined, spaceIssue: 'unavailable' }
     return current
   })
-  const loading = ref(false)
+  function shouldLoad() {
+    const { binding, status } = account()
+    return !!binding && (!status || (status.spaceIssue === 'unavailable' && !status.collections))
+  }
+  const loading = ref(shouldLoad())
   let active: AbortController | undefined
 
   function clear() {
@@ -122,7 +121,7 @@ function observe(account: Source) {
 
   watch(
     [
-      ...accountSources(account),
+      ...sources,
       () => account().linked,
       () => account().status?.collections,
       () => account().status?.spaceIssue,
@@ -131,14 +130,9 @@ function observe(account: Source) {
     { flush: 'sync' },
   )
   onBeforeUnmount(clear)
-  const shouldLoad = () =>
-    !!account().binding &&
-    (!account().status ||
-      (account().status?.spaceIssue === 'unavailable' && !account().status?.collections))
-  loading.value = shouldLoad()
   onMounted(() => {
     watch(
-      [...accountSources(account), () => account().status],
+      [...sources, () => account().status],
       () => {
         if (shouldLoad()) void retry()
       },

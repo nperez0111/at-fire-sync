@@ -26,8 +26,15 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }))
 })
 
+const browserOptions = () => page.getByRole('button', { name: /Browser options/ })
+const signOutButton = () => page.getByRole('button', { name: 'Sign out of this browser' })
 const menu = () => page.getByRole('button', { name: 'Menu', exact: true })
 const close = () => page.getByRole('button', { name: 'Close menu' })
+
+async function signOut() {
+  await browserOptions().click()
+  await signOutButton().click()
+}
 
 function mountWorkspace(path: string, props = {}, content = () => h('h1', 'Content')) {
   const container = document.createElement('div')
@@ -71,9 +78,24 @@ function mountWorkspace(path: string, props = {}, content = () => h('h1', 'Conte
   }
 }
 
+function mountUnlockedLibrary(path: '/bookmarks' | '/zen') {
+  const onLibraryView = vi.fn()
+  const onBookmarkRoot = vi.fn()
+  const workspace = mountWorkspace(path, {
+    binding: 'session',
+    unlockMode: 'temporary',
+    onLibraryView,
+    onBookmarkRoot,
+  })
+  return { ...workspace, onLibraryView, onBookmarkRoot }
+}
+
+const navLink = (href: string) =>
+  document.querySelector<HTMLAnchorElement>(`nav a[href="${href}"]`)!
+
 // Observe the shell's decision, then stop native navigation in the test frame.
 function clickLink(href: string, options: MouseEventInit = {}) {
-  const link = document.querySelector<HTMLAnchorElement>(`nav a[href="${href}"]`)!
+  const link = navLink(href)
   let intercepted = false
   link.addEventListener(
     'click',
@@ -87,10 +109,7 @@ function clickLink(href: string, options: MouseEventInit = {}) {
   return intercepted
 }
 
-test('only an ordinary click on the unlocked Bookmarks section opens the root locally', () => {
-  const onBookmarkRoot = vi.fn()
-  mountWorkspace('/bookmarks', { unlockMode: 'temporary', onBookmarkRoot })
-  expect(clickLink('/bookmarks')).toBe(true)
+function expectNativeModifiedClicks(href: string) {
   for (const options of [
     { ctrlKey: true },
     { metaKey: true },
@@ -98,8 +117,15 @@ test('only an ordinary click on the unlocked Bookmarks section opens the root lo
     { altKey: true },
     { button: 1 },
   ]) {
-    expect(clickLink('/bookmarks', options)).toBe(false)
+    expect(clickLink(href, options)).toBe(false)
   }
+}
+
+test('only an ordinary click on the unlocked Bookmarks section opens the root locally', () => {
+  const onBookmarkRoot = vi.fn()
+  mountWorkspace('/bookmarks', { unlockMode: 'temporary', onBookmarkRoot })
+  expect(clickLink('/bookmarks')).toBe(true)
+  expectNativeModifiedClicks('/bookmarks')
   expect(clickLink('/zen')).toBe(false)
   expect(onBookmarkRoot).toHaveBeenCalledOnce()
 })
@@ -111,18 +137,10 @@ test.each([
   ['/ZEN/', '/settings'],
 ])('signed navigation from %s to %s loads only on ordinary activation', async (from, to) => {
   const { push } = mountWorkspace(from, { binding: 'session' })
-  const link = document.querySelector<HTMLAnchorElement>(`nav a[href="${to}"]`)!
+  const link = navLink(to)
   await userEvent.hover(link)
   link.focus()
-  for (const options of [
-    { ctrlKey: true },
-    { metaKey: true },
-    { altKey: true },
-    { shiftKey: true },
-    { button: 1 },
-  ]) {
-    expect(clickLink(to, options)).toBe(false)
-  }
+  expectNativeModifiedClicks(to)
   expect(push).not.toHaveBeenCalled()
   expect(clickLink(to)).toBe(true)
   expect(push).toHaveBeenCalledExactlyOnceWith(to)
@@ -174,24 +192,9 @@ test('locked Bookmarks keeps full-document navigation within the library', () =>
 
 test('signed unlocked library switches locally and tracks the active route on mobile', async () => {
   await page.viewport(320, 568)
-  const onLibraryView = vi.fn()
-  const onBookmarkRoot = vi.fn()
-  const { route, push } = mountWorkspace('/bookmarks', {
-    binding: 'session',
-    unlockMode: 'temporary',
-    onLibraryView,
-    onBookmarkRoot,
-  })
+  const { route, push, onLibraryView, onBookmarkRoot } = mountUnlockedLibrary('/bookmarks')
   await menu().click()
-  for (const options of [
-    { ctrlKey: true },
-    { metaKey: true },
-    { shiftKey: true },
-    { altKey: true },
-    { button: 1 },
-  ]) {
-    expect(clickLink('/zen', options)).toBe(false)
-  }
+  expectNativeModifiedClicks('/zen')
   await expect.element(close()).toBeVisible()
   expect(onLibraryView).not.toHaveBeenCalled()
   expect(clickLink('/zen')).toBe(true)
@@ -216,14 +219,7 @@ test('signed unlocked library switches locally and tracks the active route on mo
 
 test('selecting active Zen closes the drawer without reloading or switching views', async () => {
   await page.viewport(360, 800)
-  const onLibraryView = vi.fn()
-  const onBookmarkRoot = vi.fn()
-  mountWorkspace('/zen', {
-    binding: 'session',
-    unlockMode: 'temporary',
-    onLibraryView,
-    onBookmarkRoot,
-  })
+  const { onLibraryView, onBookmarkRoot } = mountUnlockedLibrary('/zen')
   await menu().click()
   expect(clickLink('/zen', { metaKey: true })).toBe(false)
   await expect.element(close()).toBeVisible()
@@ -307,18 +303,16 @@ test('workspace links follow collection presence even when locked', async () => 
   const destinations = () =>
     Array.from(document.querySelectorAll('nav > a'), (a) => a.getAttribute('href'))
   expect(destinations()).toEqual(['/settings', '/settings/account'])
-  props.status.collections = { bookmarks: { count: 0 }, passwords: { count: 1 } }
-  await nextTick()
-  expect(destinations()).toEqual(['/settings', '/bookmarks', '/passwords', '/settings/account'])
-  props.status.collections = { clients: { count: 4 } }
-  await nextTick()
-  expect(destinations()).toEqual(['/settings', '/devices', '/settings/account'])
-  props.status.collections = { spaces: { count: 1 } }
-  await nextTick()
-  expect(destinations()).toEqual(['/settings', '/zen', '/settings/account'])
-  props.status.collections = { history: { count: 2 } }
-  await nextTick()
-  expect(destinations()).toEqual(['/settings', '/history', '/settings/account'])
+  for (const [collections, links] of [
+    [{ bookmarks: { count: 0 }, passwords: { count: 1 } }, ['/bookmarks', '/passwords']],
+    [{ clients: { count: 4 } }, ['/devices']],
+    [{ spaces: { count: 1 } }, ['/zen']],
+    [{ history: { count: 2 } }, ['/history']],
+  ] as const) {
+    props.status.collections = collections
+    await nextTick()
+    expect(destinations()).toEqual(['/settings', ...links, '/settings/account'])
+  }
 })
 
 test('direct library navigation drops the previous session’s links on a binding change', async () => {
@@ -346,15 +340,15 @@ test('locked inspector keeps every section navigable and selects Account', async
     .element(page.getByRole('link', { name: 'Account' }))
     .toHaveAttribute('aria-current', 'location')
   for (const href of ['/settings', '/settings/account', '/bookmarks', '/zen']) {
-    expect(document.querySelector(`nav a[href="${href}"]`)).toBeVisible()
+    expect(navLink(href)).toBeVisible()
   }
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   await expect.element(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
   await expect
     .element(page.getByRole('link', { name: 'Account settings' }))
     .toHaveAttribute('href', '/settings/account')
   expect(document.body.innerText).not.toContain('did:example:alice')
-  await expect.element(page.getByRole('button', { name: 'Sign out of this browser' })).toBeVisible()
+  await expect.element(signOutButton()).toBeVisible()
 })
 
 test('bookmarks keeps a single navigation tree when switching layouts', async () => {
@@ -380,11 +374,11 @@ test('bookmarks keeps a single navigation tree when switching layouts', async ()
     expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
   }
   expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   await page.viewport(900, 600)
   await expect.element(menu()).not.toBeInTheDocument()
   await expect.element(page.getByRole('link', { name: 'Bookmarks' })).toBeVisible()
-  await expect.element(page.getByRole('button', { name: /Browser options/ })).toHaveFocus()
+  await expect.element(browserOptions()).toHaveFocus()
   expect(document.querySelector(':popover-open, :modal')).toBeNull()
   expect(getComputedStyle(document.documentElement).overflow).not.toBe('hidden')
   await page.viewport(320, 640)
@@ -399,11 +393,11 @@ test.each([
   await page.viewport(width, height)
   const { route } = mountWorkspace('/settings', { unlockMode: 'temporary' })
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('nav > a'))
-  const positions = links.map((link) => link.getBoundingClientRect().top)
+  const positions = () => links.map((link) => link.getBoundingClientRect().top)
+  const initial = positions()
   route.path = '/bookmarks'
   await nextTick()
-  expect(links.map((link) => link.getBoundingClientRect().top)).toEqual(positions)
-  expect(links.map((link) => link.getBoundingClientRect().top)).toEqual(positions)
+  expect(positions()).toEqual(initial)
   for (const link of links) {
     const rect = link.getBoundingClientRect()
     expect(link.contains(document.elementFromPoint(rect.left + 10, rect.top + 10))).toBe(true)
@@ -434,13 +428,10 @@ test('all seven destinations fit above the profile on a short desktop', async ()
 test('a 200% zoom equivalent viewport keeps primary and account controls reachable', async () => {
   await page.viewport(1000, 314)
   mountWorkspace('/bookmarks', { unlockMode: 'temporary' })
-  const lock = page.getByRole('button', { name: /Browser options/ })
-  ;(lock.element() as HTMLElement).focus()
+  const options = browserOptions()
+  ;(options.element() as HTMLElement).focus()
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-  for (const target of [
-    page.getByRole('link', { name: 'Account', exact: true }),
-    page.getByRole('button', { name: /Browser options/ }),
-  ]) {
+  for (const target of [page.getByRole('link', { name: 'Account', exact: true }), options]) {
     await expect.element(target).toHaveFocus()
     const rect = target.element().getBoundingClientRect()
     expect(rect.top).toBeGreaterThanOrEqual(0)
@@ -477,14 +468,13 @@ test('Tab stays inside browser options until Escape returns to the drawer', asyn
   await page.viewport(320, 480)
   mountWorkspace('/settings')
   await menu().click()
-  const options = page.getByRole('button', { name: /Browser options/ })
+  const options = browserOptions()
   const manage = page.getByRole('link', { name: 'Account settings' })
-  const signOut = page.getByRole('button', { name: 'Sign out of this browser' })
   await options.click()
   await userEvent.keyboard('{Tab}')
   await expect.element(manage).toHaveFocus()
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-  await expect.element(signOut).toHaveFocus()
+  await expect.element(signOutButton()).toHaveFocus()
   await userEvent.keyboard('{Tab}')
   await expect.element(manage).toHaveFocus()
   await userEvent.keyboard('{Escape}')
@@ -522,16 +512,16 @@ test('mobile lock lives in the account menu', async () => {
   expect(document.documentElement.scrollWidth).toBe(innerWidth)
   await menu().click()
   await expect.element(controls).not.toBeInTheDocument()
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   await expect.element(controls).toBeVisible()
-  await expect.element(page.getByRole('button', { name: 'Sign out of this browser' })).toBeVisible()
+  await expect.element(signOutButton()).toBeVisible()
 })
 
 test('temporary Lock remains available once on mobile and closes the drawer', async () => {
   await page.viewport(320, 568)
   mountWorkspace('/zen', { binding: 'session', unlockMode: 'temporary' })
   await menu().click()
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   await page.getByRole('button', { name: 'Lock Sync data' }).click()
   await expect.element(menu()).toHaveFocus()
   await expect.element(page.getByText('Sync data locked')).toBeVisible()
@@ -553,7 +543,7 @@ test.each(['light', 'dark'])(
     const button = close().element()
     const { top, bottom } = button.getBoundingClientRect()
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-    const options = page.getByRole('button', { name: /Browser options/ })
+    const options = browserOptions()
     await expect.element(options).toHaveFocus()
     expect(options.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight)
     const current = button.getBoundingClientRect()
@@ -604,7 +594,7 @@ test('a short mobile menu contains keyboard focus and releases scrolling on dism
   await expect.element(close()).toHaveFocus()
   expect(getComputedStyle(document.documentElement).overflow).toBe('hidden')
   await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
-  const options = page.getByRole('button', { name: /Browser options/ })
+  const options = browserOptions()
   await expect.element(options).toHaveFocus()
   expect(options.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight)
   expect(close().element().getBoundingClientRect().top).toBeGreaterThan(0)
@@ -635,7 +625,7 @@ for (const trustBinding of ['other', 'paused']) {
     expect(document.body.innerText).not.toContain('Web view locked')
     await expect.element(page.getByRole('link', { name: 'AT Fire Sync' })).toBeVisible()
     expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
-    await page.getByRole('button', { name: /Browser options/ }).click()
+    await browserOptions().click()
     await expect.element(page.getByRole('status')).not.toBeInTheDocument()
     expect(document.querySelector(':popover-open')!.scrollWidth).toBeLessThanOrEqual(
       document.querySelector(':popover-open')!.clientWidth,
@@ -645,17 +635,15 @@ for (const trustBinding of ['other', 'paused']) {
 
 test('saved access can be locked from Overview', async () => {
   mountWorkspace('/settings', { binding: 'session', trustBinding: 'current' })
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   await expect.element(page.getByRole('button', { name: 'Lock Sync data' })).toBeVisible()
 })
 
 for (const path of ['/settings', '/bookmarks', '/zen', '/settings/collections/history']) {
   test(`${path} offers sign-out in browser options`, async () => {
     mountWorkspace(path, { binding: 'session' })
-    await page.getByRole('button', { name: /Browser options/ }).click()
-    await expect
-      .element(page.getByRole('button', { name: 'Sign out of this browser' }))
-      .toBeEnabled()
+    await browserOptions().click()
+    await expect.element(signOutButton()).toBeEnabled()
     await expect.element(page.getByText(/Sign-out is loading/)).not.toBeInTheDocument()
   })
 }
@@ -719,8 +707,7 @@ test('a sign-out rejection between Shells leaves the new route closed with a wor
     path === '/settings/logout' ? post() : Promise.resolve(Response.json({})),
   )
   const first = mountWorkspace('/bookmarks', account)
-  await page.getByRole('button', { name: /Browser options/ }).click()
-  await page.getByRole('button', { name: 'Sign out of this browser' }).click()
+  await signOut()
   first.unmount()
   const content = vi.fn(() => h('p', 'Automatic panel'))
   const back = mountWorkspace('/settings', account, content)
@@ -746,8 +733,7 @@ test('a sign-out error leaves the mobile unlock controls usable without dismissa
     ]),
   )
   await menu().click()
-  await page.getByRole('button', { name: /Browser options/ }).click()
-  await page.getByRole('button', { name: 'Sign out of this browser' }).click()
+  await signOut()
   await expect.element(page.getByRole('alert')).toHaveTextContent('Couldn’t sign out.')
   for (const name of ['Retry', 'Dismiss']) {
     const button = page.getByRole('button', { name }).element().getBoundingClientRect()
@@ -779,10 +765,10 @@ test('a stale sign-out never forgets the successor session’s saved access, inc
   mountWorkspace('/bookmarks', { binding: 'binding', continuityBinding: 'original' })
   document.querySelector('main')!.style.height = '3000px'
   window.scrollTo(0, 1700)
-  await page.getByRole('button', { name: /Browser options/ }).click()
+  await browserOptions().click()
   const form = document.querySelector<HTMLFormElement>('form[action="/settings/logout"]')!
   expect(new FormData(form).get('binding')).toBe('binding')
-  await page.getByRole('button', { name: 'Sign out of this browser' }).click()
+  await signOutButton().click()
   await expect.element(page.getByRole('alert')).toHaveTextContent('Couldn’t sign out.')
   expect(window.scrollY).toBeGreaterThan(1000)
   const alert = document.querySelector('[role=alert]')!.getBoundingClientRect()

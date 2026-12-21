@@ -102,6 +102,16 @@ svg {
   stroke-linejoin: round;
   fill: none;
 }
+.rail-theme {
+  border: none;
+  background: #101733;
+  padding: 2px;
+  border-radius: 7px;
+}
+.rail-theme svg {
+  border-radius: 5px;
+  padding: 13px;
+}
 @media (hover: hover) {
   label:hover svg {
     background: var(--soft);

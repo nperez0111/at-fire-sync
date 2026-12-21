@@ -27,6 +27,35 @@ function loadDocument(path: string) {
 // route object; never attach the model to history, route metadata or a URL.
 const arrivals = new WeakMap<RouteLocationNormalized, WorkspaceData | Limited>()
 
+async function readArrival(response: Response, overview: boolean, did: string, binding: string) {
+  if (response.redirected) throw new Error()
+  // The document shares the account budget. Show the retry screen locally.
+  if (response.status === 429) {
+    const delay = Number(response.headers.get('retry-after'))
+    return { retryAfter: Number.isSafeInteger(delay) && delay > 0 ? delay : 10 }
+  }
+  if (!response.ok) throw new Error()
+  const model = await response.json()
+  if (
+    model.did !== did ||
+    model.binding !== binding ||
+    'redirect' in model ||
+    'retryAfter' in model ||
+    typeof model.name !== 'string'
+  )
+    throw new Error()
+  if (
+    overview &&
+    (!Array.isArray(model.devices) ||
+      !model.status ||
+      typeof model.status !== 'object' ||
+      typeof model.linked !== 'boolean' ||
+      typeof model.welcome !== 'boolean')
+  )
+    throw new Error()
+  return model as WorkspaceData
+}
+
 export function guardWorkspacePages(
   router: Router,
   { did, binding }: WorkspaceData,
@@ -42,7 +71,8 @@ export function guardWorkspacePages(
     const previous = endpoint(from)
     if (!path || !previous) return fallback(to.fullPath)
     // Folder history and Bookmarks ↔ Zen use the mounted library's live checks.
-    if (path === previous || (previous !== '/api/settings' && path !== '/api/settings')) return
+    const overview = path === '/api/settings'
+    if (overview === (previous === '/api/settings')) return
     // Nuxt registers its reload guard after ours on a manifest update. Let the
     // new document consume one-time notices instead of fetching them twice.
     if (outdated || !did || !binding) return fallback(to.fullPath)
@@ -52,38 +82,14 @@ export function guardWorkspacePages(
     try {
       const response = await fetch(path, {
         // Overview consumes one-time notices. Check the original session first.
-        headers: path === '/api/settings' ? { 'x-account-binding': binding } : undefined,
+        headers: overview ? { 'x-account-binding': binding } : undefined,
         cache: 'no-store',
         redirect: 'error',
         signal: request.signal,
       })
       if (request.signal.aborted) return
-      if (response.redirected) throw new Error()
-      // The document uses the same account budget. Commit the destination
-      // without its account UI and let the user retry after the server delay.
-      if (response.status === 429) {
-        const delay = Number(response.headers.get('retry-after'))
-        arrivals.set(to, { retryAfter: Number.isSafeInteger(delay) && delay > 0 ? delay : 10 })
-        return
-      }
-      if (!response.ok) throw new Error()
-      const model = await response.json()
-      if (request.signal.aborted) return
-      if (
-        model.did !== did ||
-        model.binding !== binding ||
-        'redirect' in model ||
-        'retryAfter' in model ||
-        typeof model.name !== 'string' ||
-        (path === '/api/settings' &&
-          (!Array.isArray(model.devices) ||
-            !model.status ||
-            typeof model.status !== 'object' ||
-            typeof model.linked !== 'boolean' ||
-            typeof model.welcome !== 'boolean'))
-      )
-        throw new Error()
-      arrivals.set(to, model)
+      const arrival = await readArrival(response, overview, did, binding)
+      if (!request.signal.aborted) arrivals.set(to, arrival)
     } catch {
       if (!request.signal.aborted) return fallback(to.fullPath)
     } finally {

@@ -1,4 +1,5 @@
 import type { Router } from 'vue-router'
+import { libraryPaths } from '../../../shared/auth'
 
 // Use the requested path, since dynamic inspector URLs don't have preview cards.
 export function workspaceSection(path: string) {
@@ -15,17 +16,7 @@ export function workspaceLocation(path: string) {
       current: 'location',
       title: 'Collection inspector',
     } as const
-  if (
-    [
-      '/settings',
-      '/settings/account',
-      '/bookmarks',
-      '/zen',
-      '/history',
-      '/passwords',
-      '/devices',
-    ].includes(route)
-  )
+  if (['/settings', '/settings/account', ...libraryPaths].includes(route))
     return { section: route, current: 'page' } as const
 }
 
