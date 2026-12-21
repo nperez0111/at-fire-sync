@@ -43,7 +43,7 @@ const astronaut = '/flight.svg#astronaut'
 
 const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
   format:
-    'This server can’t read the format of your saved Sync data. Ask the server operator about recovering your Space. Keep your recovery key private. Don’t reset Sync — that erases the synced copy.',
+    'This server can’t read the format of your saved Sync data. Ask the server operator to check the server version. Keep your recovery key private. Don’t reset Sync — that erases the synced copy.',
   size: 'A record or upload was too large. Try syncing again in Firefox.',
   rate: 'Your AT provider asked Firefox to slow down. Wait a few minutes before trying again.',
   authorization:

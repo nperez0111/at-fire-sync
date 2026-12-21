@@ -5,7 +5,7 @@ import { collection } from '../../../src/space/personal.ts'
 import type { Call } from '../../../src/space/remote.ts'
 import { did, paginatedSpace } from './fixtures.ts'
 
-async function converted() {
+async function withNumberedGuards() {
   const remote = paginatedSpace()
   await remote.seed({
     modified: 123,
@@ -26,9 +26,9 @@ async function converted() {
   return { ...remote, guard }
 }
 
-test('converted Space totals stay bounded across thousands of numbered guards', async () => {
+test('indexed Space totals stay bounded across thousands of numbered guards', async () => {
   for (const passkeys of [0, 40]) {
-    const { read, records, pages } = await converted()
+    const { read, records, pages } = await withNumberedGuards()
     for (let i = 0; i < passkeys; i++) records.set(`passkey-${i}`, {})
     assert.deepEqual(await overviewSummary(read, did), {
       bytes: 6,
@@ -39,7 +39,7 @@ test('converted Space totals stay bounded across thousands of numbered guards', 
 })
 
 test('a numbered guard range cannot hide a different owner or reset', async () => {
-  const { read, records, head } = await converted()
+  const { read, records, head } = await withNumberedGuards()
   for (const key of [
     `head-${'-'.repeat(43)}`,
     `head-${'z'.repeat(43)}-23`,
@@ -53,7 +53,7 @@ test('a numbered guard range cannot hide a different owner or reset', async () =
 })
 
 test('discovery still verifies the exact head, sentinel and rotating guard after seeking', async () => {
-  const { read, head, guard, records } = await converted()
+  const { read, head, guard, records } = await withNumberedGuards()
   for (const key of [head, `${head}-1`, guard]) {
     const missing: Call = (op, args) => (args.rkey === key ? Promise.resolve(null) : read(op, args))
     await assert.rejects(overviewSummary(missing, did))
@@ -66,7 +66,7 @@ test('discovery still verifies the exact head, sentinel and rotating guard after
 
 test('opaque or disordered listings cannot authorize a numbered guard seek', async () => {
   for (const mode of ['opaque', 'unordered', 'changed', 'changed-cursor']) {
-    const { read, pages } = await converted()
+    const { read, pages } = await withNumberedGuards()
     let expected: string | undefined
     let unexpected = false
     const provider: Call = async (op, args) => {

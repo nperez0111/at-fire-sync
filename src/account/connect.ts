@@ -12,8 +12,7 @@ import { sessionKey } from './session-key.ts'
 import { checkPage, continuityBinding, pageBinding, trustBinding } from './page-binding.ts'
 import type { ConnectPage } from '../../shared/auth.ts'
 import { syncUsername } from './handle.ts'
-import { generationDigest, verifyGeneration } from '../space/generation.ts'
-import { UnsupportedFormat } from '../space/format.ts'
+import { verifyGeneration } from '../space/generation.ts'
 import { inspectSpace } from '../oauth/preflight.ts'
 
 function authenticated({ did, req, origin }: Context) {
@@ -65,26 +64,6 @@ export async function finishLogin(context: RequestContext) {
     try {
       await verifyGeneration(call, did, kid, proof, old ? 'existing' : 'initialize')
     } catch (error) {
-      // The generation proof matched, but a retained Space was absent from
-      // the offline migration inventory. No link, device or proof is saved.
-      if (!old && error instanceof UnsupportedFormat && error.format === 2)
-        await accountTransaction(db, did, async () => {
-          if (
-            (await db.get(keys.browser(browser))) !== did ||
-            (await db.get(keys.resetPending(did)))
-          )
-            return
-          await db.set(
-            keys.retainedSpace(did),
-            {
-              did,
-              kid,
-              origin,
-              generation: generationDigest(did, kid, proof),
-            },
-            86400,
-          )
-        })
       // Another instance may have initialized the Space since setup rendered.
       if (error instanceof RecoveryKeyMismatch)
         await accountTransaction(db, did, async () => {
@@ -101,7 +80,6 @@ export async function finishLogin(context: RequestContext) {
         403,
       )
       const active = old ?? (await createLink(db, did, origin, kid, proof))
-      if (!old) await db.del(keys.retainedSpace(did))
       const authorization = { did, binding: hash(active.secret), challenge, jwe }
       const result = flow.mobile
         ? await nativeCode(db, {

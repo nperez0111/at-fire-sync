@@ -620,7 +620,7 @@ test('a late staging upload leaves a fenced, resumable reset even after DB loss'
 })
 
 test.each(['marker-only', 'numbered guard', 'no sentinel'])(
-  'an unlinked owner gets offline erase instructions for legacy %s after fresh confirmation',
+  'fresh confirmation cannot authorize erasure without a valid guard (%s)',
   async (kind) => {
     const f = await fixture()
     const generation = f.records.get('generation')
@@ -636,7 +636,7 @@ test.each(['marker-only', 'numbered guard', 'no sentinel'])(
     const body = await f.confirmation()
     const response = await f.request('/reset', body)
     expect(response.status).toBe(409)
-    expect(await response.text()).toContain('owner-authorized offline erase')
+    expect(await response.text()).toContain('No data was deleted')
     expect(f.provider.writes).toBe(0)
     expect(f.records).toEqual(original)
     expect(await f.db.get(keys.resetPending(did))).toBeUndefined()

@@ -39,7 +39,7 @@ export async function post(path, data) {
     const conflict = await r.json().catch(() => null)
     if (conflict?.code === 'unsupported_format')
       throw Error(
-        'This server can’t read the format of your saved Sync data. Keep your recovery key private. Ask the server operator about recovering your Space. Don’t reset Sync — that erases the synced copy.',
+        'This server can’t read the format of your saved Sync data. Keep your recovery key private. Ask the server operator to check the server version. Don’t reset Sync — that erases the synced copy.',
       )
     if (conflict?.code === 'recovery_key_mismatch')
       throw new KeyMismatch(

@@ -92,7 +92,6 @@ async function usageFor(
         check(
           !link &&
             (await db.get(keys.existing(did))) !== true &&
-            !(await db.get(keys.retainedSpace(did))) &&
             !(await db.get(keys.syncStatus(did))),
           503,
         )

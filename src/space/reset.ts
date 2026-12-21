@@ -2,7 +2,7 @@ import * as v from 'valibot'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { random } from '../core/crypto.ts'
-import { check, Failure, parse } from '../core/validation.ts'
+import { check, parse } from '../core/validation.ts'
 import { marker } from './generation.ts'
 import type { Call } from './remote.ts'
 import { collection, personal, ref } from './personal.ts'
@@ -70,14 +70,6 @@ const remove = (rkey: string) => ({
 })
 type Binding = { generation: string; owner: string }
 
-// Neither a legacy numbered guard nor a bare marker is a single-use key.
-// A delayed delete could otherwise consume a replacement generation.
-export class OfflineEraseRequired extends Failure {
-  constructor() {
-    super(409)
-  }
-}
-
 export async function planReset(call: Call, did: string) {
   await personal(call, did)
   const repo = { space: ref(did), repo: did }
@@ -103,26 +95,9 @@ export async function planReset(call: Call, did: string) {
     return result.value
   }
 
-  // Keep the inventory usable by the offline format-2 converter. Only an
-  // actual reset needs a live random guard or a matching interrupted reset.
   async function fence(expected?: Binding) {
     if (!records.size) return
     const generation = parse(marker, await get('generation'), 503)
-    if (
-      !generation.prefix &&
-      !db.prepare("SELECT 1 FROM records WHERE k GLOB 'guard-*' OR k GLOB 'reset-*' LIMIT 1").get()
-    ) {
-      const first = db
-        .prepare("SELECT k FROM records WHERE k GLOB 'head-*' ORDER BY k LIMIT 1")
-        .get()
-      if (
-        !first ||
-        (typeof first.k === 'string' &&
-          /^head-[\w-]{43}$/.test(first.k) &&
-          (await get(first.k)).format === 2)
-      )
-        throw new OfflineEraseRequired()
-    }
     const sentinel = String(
       db.prepare("SELECT k FROM records WHERE k GLOB 'head-*-1' AND length(k)=50 LIMIT 1").get()?.k,
     )
@@ -156,7 +131,7 @@ export async function planReset(call: Call, did: string) {
         409,
       )
     }
-    // Older conversions may also leave numbered guards for this same head.
+    // Numbered records must belong to this head and cannot replace the live guard.
     for (const { k } of db
       .prepare(`SELECT k FROM records WHERE
       k GLOB 'head-*' OR k GLOB 'guard-*' OR k GLOB 'reset-*'`)

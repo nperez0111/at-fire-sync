@@ -36,16 +36,10 @@ export class Chunks implements ChunkIO {
   private active = 0
   private readonly fetch: (ref: string) => Promise<any>
   private readonly namespace?: string
-  private readonly allocate: () => string
 
-  constructor(
-    fetch: (ref: string) => Promise<any>,
-    namespace?: string,
-    allocate = () => randomBytes(16).toString('base64url'),
-  ) {
+  constructor(fetch: (ref: string) => Promise<any>, namespace?: string) {
     this.fetch = fetch
     this.namespace = namespace
-    this.allocate = allocate
   }
 
   // All trees and payloads in one open share the same six cold GET slots.
@@ -84,7 +78,7 @@ export class Chunks implements ChunkIO {
 
   put(raw: Buffer) {
     check(raw.length > 0 && raw.length <= chunkBytes, 413)
-    const ref = `${digest(raw)}-${this.allocate()}`
+    const ref = `${digest(raw)}-${randomBytes(16).toString('base64url')}`
     checkRef(ref)
     check(!this.added.has(ref) && !this.retired.has(ref), 503)
     this.added.set(ref, raw.toString('base64'))
