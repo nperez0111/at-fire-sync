@@ -1,7 +1,8 @@
-import { createApp, nextTick } from 'vue'
+import { nextTick } from 'vue'
+import { mountBrowser, viewport, visit } from '../../../test/support/mount-browser'
 import { poll } from '../../../test/support/poll'
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { userEvent } from 'vitest/browser'
 import { describeDevice } from '../../../src/client/devices'
 import { readTabs } from '../../../src/client/device-tabs'
 import { deviceAnchor } from '../../../src/client/device-identity'
@@ -9,9 +10,6 @@ import Browser from './Browser.vue'
 import '../../assets/css/base.css'
 
 function mount(withTabs = false, did?: string) {
-  const root = document.createElement('div')
-  root.style.width = '320px'
-  document.body.append(root)
   const devices = [
     { name: 'Work', type: 'desktop', application: 'Zen', os: 'Darwin', version: '1.26b' },
     { name: 'Work', type: 'desktop', application: 'Firefox', os: 'Darwin' },
@@ -50,21 +48,25 @@ function mount(withTabs = false, did?: string) {
   }))
   const rename = vi.fn(async () => {})
   const remove = vi.fn(async () => {})
-  const app = createApp(Browser, { did, devices, skipped: 0, rename, remove })
-  app.mount(root)
-  onTestFinished(() => {
-    app.unmount()
-    root.remove()
-  })
-  return { root, rename, remove }
+  const root = mountBrowser(Browser, { did, devices, skipped: 0, rename, remove })
+  root.style.width = '320px'
+  async function choose(trigger: HTMLButtonElement, action: 'rename' | 'delete') {
+    trigger.click()
+    root.querySelector<HTMLButtonElement>(`:popover-open .${action}`)!.click()
+    await nextTick()
+  }
+  return { root, rename, remove, choose }
+}
+
+async function enter(input: HTMLInputElement, value: string) {
+  input.value = value
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
 }
 
 const fixtureDid = 'did:example:devices'
 async function arrive(id: string, did = fixtureDid) {
-  const original = location.href
-  onTestFinished(() => history.replaceState(history.state, '', original))
-  const anchor = await deviceAnchor(did, id)
-  history.replaceState(history.state, '', `#${anchor}`)
+  visit(`#${await deviceAnchor(did, id)}`)
 }
 
 test('a fragment present before unlock focuses the right duplicate name after mount', async () => {
@@ -87,15 +89,12 @@ test('a fragment present before unlock focuses the right duplicate name after mo
 test('same-page links use visible order and respect filters', async () => {
   const { root } = mount(false, fixtureDid)
   const input = root.querySelector('input')!
-  input.value = 'mobile'
-  input.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(input, 'mobile')
   await arrive('private-3')
   window.dispatchEvent(new Event('hashchange'))
   await poll(() => expect(document.activeElement).toBe(root.querySelectorAll('.details h2')[1]))
   expect(document.activeElement?.textContent).toContain('Fennec')
-  const hidden = await deviceAnchor(fixtureDid, 'private-0')
-  history.replaceState(history.state, '', `#${hidden}`)
+  await arrive('private-0')
   window.dispatchEvent(new Event('hashchange'))
   await poll(() => expect(root.innerText).toContain('filters hide the linked device'))
   expect(input.value).toBe('mobile')
@@ -142,16 +141,12 @@ test('the device header toggles tabs without covering the menu or search', async
 test('opens matching tabs locally and respects pinning, order and safe current URLs', async () => {
   const { root } = mount(true)
   const search = root.querySelector('input')!
-  search.value = 'zen garden'
-  search.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(search, 'zen garden')
   expect(root.querySelector('.tab-count')?.getAttribute('aria-expanded')).toBe('true')
   expect(root.querySelectorAll('.tabs a')).toHaveLength(1)
   expect(root.querySelector('.tabs input')).toBeNull()
   expect(root.innerText).toContain('Seeds')
-  search.value = ''
-  search.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(search, '')
   root.querySelector<HTMLButtonElement>('.tab-count')!.click()
   await nextTick()
   const links = () => [...root.querySelectorAll<HTMLAnchorElement>('.tabs a')].map((a) => a.href)
@@ -160,14 +155,10 @@ test('opens matching tabs locally and respects pinning, order and safe current U
   expect(root.querySelector('.tabs strong')?.textContent).toBe('Pinned')
   expect(root.querySelector('.tab-count')?.textContent?.trim()).toBe('2 open tabs')
   const local = root.querySelector<HTMLInputElement>('.tabs input')!
-  local.value = 'GARDEN shop'
-  local.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(local, 'GARDEN shop')
   expect(links()).toEqual(['https://shop.example/'])
   expect(search.value).toBe('')
-  local.value = 'missing'
-  local.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(local, 'missing')
   expect(root.innerText).toContain('No matching tabs.')
   local.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   await nextTick()
@@ -179,8 +170,37 @@ test('opens matching tabs locally and respects pinning, order and safe current U
   expect(document.activeElement).toBe(root.querySelector('.tab-count'))
 })
 
-test('expanded tab links include metadata, with a gap and a single keyboard target', async () => {
-  await page.viewport(360, 800)
+test('sharing a device tab reviews only the current URL and validates edits', async () => {
+  const { root } = mount(true)
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  onTestFinished(() => open.mockRestore())
+  root.querySelector<HTMLButtonElement>('.tab-count')!.click()
+  await nextTick()
+  await userEvent.click(root.querySelector('[aria-label="Share tab: Reading list"]')!)
+  const dialog = root.querySelector<HTMLDialogElement>('dialog[open]')!
+  const input = dialog.querySelector('input')!
+  expect(input.value).toBe('https://example.org/')
+  const kipclip = [...dialog.querySelectorAll('button')].find((b) =>
+    b.textContent.includes('Kipclip'),
+  )!
+  await enter(input, 'https://user:password@example.org/')
+  kipclip.click()
+  await nextTick()
+  expect(dialog.querySelector('[role=alert]')).toBeVisible()
+  expect(open).not.toHaveBeenCalled()
+  const url = 'https://example.org/?a=1&b=2#here'
+  await enter(input, url)
+  kipclip.click()
+  expect(open).toHaveBeenCalledWith(
+    'https://kipclip.com/save?url=' + encodeURIComponent(url),
+    '_blank',
+    expect.stringContaining('noopener,noreferrer'),
+  )
+  expect(dialog.open).toBe(false)
+})
+
+test('expanded tab links include metadata and a separate keyboard target for sharing', async () => {
+  await viewport(360, 800)
   const theme = document.documentElement.dataset.theme
   document.documentElement.dataset.theme = 'dark'
   onTestFinished(() => {
@@ -204,6 +224,12 @@ test('expanded tab links include metadata, with a gap and a single keyboard targ
   await userEvent.keyboard('{Tab}')
   expect(first).toHaveFocus()
   expect(getComputedStyle(first).outlineStyle).toBe('solid')
+  await userEvent.keyboard('{Tab}')
+  expect(root.querySelector('.tabs .share')).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await poll(() => expect(root.querySelector('dialog[open]')).toBeVisible())
+  await userEvent.keyboard('{Escape}')
+  await poll(() => expect(root.querySelector('.tabs .share')).toHaveFocus())
   await userEvent.keyboard('{Tab}')
   expect(second).toHaveFocus()
   const title = second.querySelector(':scope > bdi')!
@@ -243,9 +269,7 @@ test('distinguishes browsers sharing a name and filters mobile clients locally',
   await nextTick()
   expect(root.querySelectorAll('li')).toHaveLength(2)
   const input = root.querySelector('input')!
-  input.value = 'firefox'
-  input.dispatchEvent(new Event('input'))
-  await nextTick()
+  await enter(input, 'firefox')
   expect(root.querySelectorAll('li')).toHaveLength(1)
   expect(root.innerText).toContain('iPhone')
   expect(root.querySelector('.summary')?.textContent).toContain('1 device matched')
@@ -275,20 +299,16 @@ test('places the device menu next to its own trigger', () => {
 })
 
 test('renames the selected record only, with a nonempty changed name', async () => {
-  const { root, rename } = mount()
+  const { root, rename, choose } = mount()
   const trigger = root.querySelectorAll<HTMLButtonElement>('.more')[1]
   expect(root.innerText).not.toContain('Rename')
   expect(root.innerText).not.toContain('Delete')
-  trigger.click()
-  root.querySelector<HTMLButtonElement>(':popover-open .rename')!.click()
-  await nextTick()
+  await choose(trigger, 'rename')
   const input = root.querySelector('form input') as HTMLInputElement
   const save = root.querySelector('button[type=submit]') as HTMLButtonElement
   expect(save.disabled).toBe(true)
   for (const value of [' ', 'x'.repeat(81), ' Home ']) {
-    input.value = value
-    input.dispatchEvent(new Event('input'))
-    await nextTick()
+    await enter(input, value)
     expect(save.disabled).toBe(value !== ' Home ')
   }
   save.click()
@@ -297,11 +317,9 @@ test('renames the selected record only, with a nonempty changed name', async () 
 })
 
 test('delete requires confirmation and targets only the chosen client', async () => {
-  const { root, remove, rename } = mount()
+  const { root, remove, rename, choose } = mount()
   const button = root.querySelectorAll<HTMLButtonElement>('.more')[1]
-  button.click()
-  root.querySelector<HTMLButtonElement>(':popover-open .delete')!.click()
-  await nextTick()
+  await choose(button, 'delete')
   const cancel = root.querySelector<HTMLButtonElement>('form button')!
   expect(document.activeElement).toBe(cancel)
   expect(root.innerText).toContain('may reappear')
@@ -310,9 +328,7 @@ test('delete requires confirmation and targets only the chosen client', async ()
   expect(remove).not.toHaveBeenCalled()
   const restored = root.querySelectorAll<HTMLButtonElement>('.more')[1]
   expect(document.activeElement).toBe(restored)
-  restored.click()
-  root.querySelector<HTMLButtonElement>(':popover-open .delete')!.click()
-  await nextTick()
+  await choose(restored, 'delete')
   root.querySelector<HTMLButtonElement>('form button[type=submit]')!.click()
   await poll(() => expect(root.innerText).toContain('Device record deleted'))
   expect(remove).toHaveBeenCalledExactlyOnceWith('private-1')

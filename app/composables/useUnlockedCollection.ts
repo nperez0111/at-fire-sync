@@ -4,12 +4,12 @@ import type { PreparedUnlock } from '../../src/client/library-unlock'
 type Invalidate = (message: string) => void
 type AfterWrite = (write: Promise<void>) => Promise<void>
 
+// Only the view reload failed. Retrying the write could apply it twice.
+export class CollectionRefreshError extends Error {}
+
 export function useUnlockedCollection<T extends object>(
   load: (prepared: PreparedUnlock, signal: AbortSignal, invalidate: Invalidate) => Promise<T>,
-  writes?: {
-    refreshError: new () => Error
-    bind: (session: T, afterWrite: AfterWrite) => Partial<T>
-  },
+  bindWrites?: (session: T, afterWrite: AfterWrite) => Partial<T>,
 ) {
   const view = shallowRef<T>()
 
@@ -20,17 +20,17 @@ export function useUnlockedCollection<T extends object>(
         if (!signal.aborted) invalidate(message)
       })
       signal.throwIfAborted()
-      if (!writes) {
+      if (!bindWrites) {
         view.value = session
         return
       }
-      const actions = writes.bind(session, async (write) => {
+      const actions = bindWrites(session, async (write) => {
         await write
         try {
           await refresh()
         } catch {
           signal.throwIfAborted()
-          throw new writes.refreshError()
+          throw new CollectionRefreshError()
         }
       })
       view.value = { ...session, ...actions }

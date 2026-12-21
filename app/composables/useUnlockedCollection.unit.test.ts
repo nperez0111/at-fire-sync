@@ -1,8 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { PreparedUnlock } from '../../src/client/library-unlock'
-import { useUnlockedCollection } from './useUnlockedCollection'
-
-class RefreshError extends Error {}
+import { CollectionRefreshError, useUnlockedCollection } from './useUnlockedCollection'
 
 function fixture() {
   const controller = new AbortController()
@@ -14,10 +12,9 @@ function fixture() {
       lock,
     }),
   )
-  const session = useUnlockedCollection(load, {
-    refreshError: RefreshError,
-    bind: (current, afterWrite) => ({ save: () => afterWrite(current.save()) }),
-  })
+  const session = useUnlockedCollection(load, (current, afterWrite) => ({
+    save: () => afterWrite(current.save()),
+  }))
   const open = () => session.open({} as PreparedUnlock, controller.signal, invalidate)
   return { ...session, open, controller, invalidate, load, save }
 }
@@ -43,7 +40,7 @@ test('only a failed reload after a successful write reports a refresh error', as
   await expect(view.value!.save()).rejects.toBe(failure)
   expect(load).toHaveBeenCalledTimes(2)
   load.mockRejectedValueOnce(failure)
-  await expect(view.value!.save()).rejects.toBeInstanceOf(RefreshError)
+  await expect(view.value!.save()).rejects.toBeInstanceOf(CollectionRefreshError)
 })
 
 test('a late refresh cannot publish or invalidate after lock', async () => {

@@ -1,13 +1,12 @@
-import { SyncConflictError } from '../../packages/client/index.ts'
-import { commitEncrypted } from '../../packages/client/batch.ts'
 import { fitsEncryptedPayload } from '../../packages/client/crypto.ts'
 import { parseInspectorJson } from '../../packages/client/inspector-json.ts'
 import { openCollection } from './collections/access.ts'
+import { commitRecord, scanEditable } from './collections/edit.ts'
+import { scanPages } from './collections/scan.ts'
 import type { PreparedUnlock } from './library-unlock.ts'
 import { deviceType, label } from './device-identity.ts'
 import { readTabs, type SyncedTab } from './device-tabs.ts'
 
-export class DeviceRefreshError extends Error {}
 export class DeviceDeleteError extends Error {}
 export type DeviceRecord = ReturnType<typeof describeDevice> & {
   id: string
@@ -41,6 +40,10 @@ export function validDeviceName(name: string) {
   return !!name && name === label(name)
 }
 
+function modifiedTime(value: number) {
+  return value > 0 && value <= 8.64e12 ? value : 0
+}
+
 export async function openDevices(
   prepared: PreparedUnlock,
   signal: AbortSignal,
@@ -53,32 +56,15 @@ export async function openDevices(
     lock,
     'Sync Firefox first, then reopen Devices.',
   )
-  const originals = new Map<string, Record<string, unknown>>()
-  const devices: DeviceRecord[] = []
-  let skipped = 0
-  let cursor: string | undefined
-  do {
-    const page = await snapshot.page('clients', { cursor, limit: 25, signal })
-    for (const row of page.items) {
-      signal.throwIfAborted()
-      try {
-        const value = await keys.decrypt('clients', row, parseInspectorJson)
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
-        const raw = value as Record<string, unknown>
-        if (raw.id !== row.id) throw new Error()
-        if (raw.deleted === true) continue
-        const device = describeDevice(raw)
-        if (!device.name || (raw.deleted !== undefined && raw.deleted !== false)) throw new Error()
-        originals.set(row.id, raw)
-        const modified = row.modified > 0 && row.modified <= 8.64e12 ? row.modified : 0
-        devices.push({ ...device, id: row.id, modified })
-      } catch {
-        skipped++
-      }
-    }
-    signal.throwIfAborted()
-    cursor = page.next
-  } while (cursor)
+  const editor = await scanEditable<DeviceRecord>(snapshot, keys, 'clients', signal, (row, raw) => {
+    if (raw.id !== row.id) throw new Error()
+    if (raw.deleted === true) return
+    const device = describeDevice(raw)
+    if (!device.name || (raw.deleted !== undefined && raw.deleted !== false)) throw new Error()
+    return { ...device, id: row.id, modified: modifiedTime(row.modified) }
+  })
+  const { originals, records: devices, commit } = editor
+  let skipped = editor.skipped
 
   const byId = new Map(devices.map((device) => [device.id, device]))
   async function loadTabs() {
@@ -90,10 +76,8 @@ export async function openDevices(
       'Missing tab keys',
     )
     const active = new Set<string>()
-    do {
-      const page = await tabs.page('tabs', { cursor, limit: 25, signal })
-      signal.throwIfAborted()
-      for (const row of page.items) {
+    for await (const items of scanPages(tabs, 'tabs', signal)) {
+      for (const row of items) {
         const device = byId.get(row.id)
         if (!device) continue
         const value = await tabKeys.decrypt('tabs', row, parseInspectorJson).catch(() => undefined)
@@ -105,12 +89,10 @@ export async function openDevices(
           skipped++
           continue
         }
-        const modified = row.modified > 0 && row.modified <= 8.64e12 ? row.modified : 0
         device.session = { tabs: session.tabs, hidden: session.hidden }
-        device.modified = Math.max(device.modified, modified)
+        device.modified = Math.max(device.modified, modifiedTime(row.modified))
       }
-      cursor = page.next
-    } while (cursor)
+    }
     return async (id: string) => {
       if (!active.has(id)) {
         // A session may have appeared since the list was opened.
@@ -119,11 +101,14 @@ export async function openDevices(
       }
       // Check the client revision before the first of two collection-scoped writes.
       await snapshot.page('clients', { limit: 1, signal })
-      const result = await commitEncrypted(tabs, tabKeys, 'tabs', [{ id, deleted: true }], {
+      await commitRecord(
+        tabs,
+        tabKeys,
+        'tabs',
+        { id, deleted: true },
         signal,
-      })
-      if (result.status === 'conflict') throw new SyncConflictError()
-      if (result.status !== 'committed') throw new Error('Tab deletion unconfirmed')
+        () => new Error('Tab deletion unconfirmed'),
+      )
       return true
     }
   }
@@ -132,14 +117,6 @@ export async function openDevices(
     return undefined
   })
   devices.sort((a, b) => b.modified - a.modified)
-
-  async function commit(draft: { id: string; [key: string]: unknown }) {
-    const result = await commitEncrypted(snapshot, keys, 'clients', [draft], { signal })
-    signal.throwIfAborted()
-    if (result.status === 'conflict') throw new SyncConflictError()
-    if (result.status !== 'committed') throw new Error('Save unconfirmed')
-    originals.clear()
-  }
 
   return {
     devices,

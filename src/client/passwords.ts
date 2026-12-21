@@ -1,12 +1,8 @@
-import { SyncConflictError } from '../../packages/client/index.ts'
-import { commitEncrypted } from '../../packages/client/batch.ts'
 import { fitsEncryptedPayload } from '../../packages/client/crypto.ts'
-import { parseInspectorJson } from '../../packages/client/inspector-json.ts'
 import { passwordFormat } from '../../packages/client/records.ts'
 import { openCollection } from './collections/access.ts'
+import { scanEditable } from './collections/edit.ts'
 import type { PreparedUnlock } from './library-unlock.ts'
-
-export class PasswordRefreshError extends Error {}
 
 export type Login = {
   id: string
@@ -71,31 +67,12 @@ export async function openPasswords(
     lock,
     'Sync Firefox first, then reopen Passwords.',
   )
-  const originals = new Map<string, Record<string, unknown>>()
-  const logins: Login[] = []
-  let skipped = 0
-  let cursor: string | undefined
-  do {
-    const page = await snapshot.page('passwords', { cursor, limit: 25, signal })
-    await Promise.all(
-      page.items.map(async (row) => {
-        try {
-          const value = await keys.decrypt('passwords', row, parseInspectorJson)
-          if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error()
-          const raw = value as Record<string, unknown>
-          const login = readLogin(row.id, raw)
-          if (login) {
-            originals.set(row.id, raw)
-            logins.push(login)
-          }
-        } catch {
-          skipped++
-        }
-      }),
-    )
-    signal.throwIfAborted()
-    cursor = page.next
-  } while (cursor)
+  const {
+    originals,
+    records: logins,
+    skipped,
+    commit,
+  } = await scanEditable(snapshot, keys, 'passwords', signal, (row, raw) => readLogin(row.id, raw))
 
   return {
     logins,
@@ -106,11 +83,7 @@ export async function openPasswords(
       if (!previous) throw new Error('Unknown login')
       const draft = { ...passwordFormat.merge({ username, password }, previous), id }
       if (!fitsEncryptedPayload(draft)) throw new Error('Login too large')
-      const result = await commitEncrypted(snapshot, keys, 'passwords', [draft], { signal })
-      signal.throwIfAborted()
-      if (result.status === 'conflict') throw new SyncConflictError()
-      if (result.status !== 'committed') throw new Error('Save unconfirmed')
-      originals.clear()
+      await commit(draft)
     },
   }
 }

@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SyncConflictError } from '../../../packages/client/index'
-import {
-  DeviceDeleteError,
-  DeviceRefreshError,
-  validDeviceName,
-  type DeviceRecord,
-} from '../../../src/client/devices'
+import { DeviceDeleteError, validDeviceName, type DeviceRecord } from '../../../src/client/devices'
+import { CollectionRefreshError } from '../../composables/useUnlockedCollection'
+import CollectionTools from '../CollectionTools.vue'
+import ResultSummary from '../ResultSummary.vue'
+import CollectionSearch from '../CollectionSearch.vue'
 import LocalSearchHeading from '../LocalSearchHeading.vue'
 import { deviceAnchor } from '../../../src/client/device-identity'
-import { elapsed } from '../settings/elapsed'
+import EmptyResults from '../EmptyResults.vue'
+import ResultCount from '../ResultCount.vue'
+import { recordedDate } from '../settings/elapsed'
+import UpdatedTime from '../settings/UpdatedTime.vue'
+import { useClock } from '../settings/useClock'
 import DeviceMark from './DeviceMark.vue'
 import Tabs from './Tabs.vue'
 
@@ -30,11 +33,10 @@ const saving = ref(false)
 const message = ref('')
 const failure = ref('')
 const list = ref<HTMLElement>()
-const search = ref<HTMLInputElement>()
+const search = ref<InstanceType<typeof CollectionSearch>>()
 const name = computed(() => draft.value.trim().replace(/ +/g, ' '))
 const types = computed(() => ['All', ...new Set(props.devices.map((device) => device.type))])
-const now = ref(Date.now())
-let timer: number
+const now = useClock(60_000)
 const matches = computed(() => {
   const terms = query.value.toLowerCase().split(/\s+/).filter(Boolean)
   return props.devices.flatMap((device) => {
@@ -48,7 +50,6 @@ const matches = computed(() => {
       ? tabs.filter((tab) => remaining.every((term) => tab.search.includes(term)))
       : tabs
     if (remaining.length && !results.length) return []
-    const updated = new Date(device.modified * 1000)
     const identity = [
       device.browser === 'Unknown browser' ? '' : device.browser,
       device.type === 'Unknown' ? '' : device.type,
@@ -59,7 +60,7 @@ const matches = computed(() => {
       {
         ...device,
         identity: identity || 'Unknown browser',
-        updated: device.modified && Number.isFinite(updated.getTime()) ? updated : undefined,
+        updated: recordedDate(device.modified),
         results,
         searching: !!remaining.length,
       },
@@ -107,12 +108,10 @@ async function followDevice() {
   row?.scrollIntoView({ block: 'center' })
 }
 onMounted(() => {
-  timer = window.setInterval(() => (now.value = Date.now()), 60_000)
   window.addEventListener('hashchange', followDevice)
   void followDevice()
 })
 onBeforeUnmount(() => {
-  window.clearInterval(timer)
   arrival++
   window.removeEventListener('hashchange', followDevice)
 })
@@ -138,11 +137,6 @@ async function close() {
   else search.value?.focus()
 }
 
-function clearSearch() {
-  query.value = ''
-  search.value?.focus()
-}
-
 function firstDevice(event: KeyboardEvent) {
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const first = list.value?.querySelector<HTMLButtonElement>('button.tab-count, .more:enabled')
@@ -153,7 +147,7 @@ function firstDevice(event: KeyboardEvent) {
 
 function reset() {
   filter.value = 'All'
-  clearSearch()
+  search.value?.clear()
 }
 
 async function save() {
@@ -176,7 +170,7 @@ async function save() {
     failure.value =
       error instanceof DeviceDeleteError
         ? 'Synced tabs deleted. Couldn’t confirm device deletion. Reload to check the device.'
-        : error instanceof DeviceRefreshError
+        : error instanceof CollectionRefreshError
           ? 'Change saved. Reload to see the updated list.'
           : error instanceof SyncConflictError
             ? 'Sync changed. Reload before editing this device.'
@@ -189,40 +183,19 @@ async function save() {
 </script>
 
 <template>
-  <section class="devices" aria-labelledby="devices-title">
+  <section class="devices collection" aria-labelledby="devices-title">
     <LocalSearchHeading heading-id="devices-title" title="Devices" />
-    <div v-if="devices.length" class="tools" role="search">
-      <div class="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" />
-          <path d="m15 15 6 6" />
-        </svg>
-        <input
-          ref="search"
-          v-model="query"
-          type="search"
-          aria-label="Search devices, tabs or sites"
-          placeholder="Devices or tabs"
-          aria-describedby="devices-title-privacy"
-          autocomplete="off"
-          autocapitalize="off"
-          autocorrect="off"
-          spellcheck="false"
-          :disabled="!!editing"
-          @keydown.down="firstDevice"
-          @keydown.esc="!$event.isComposing && clearSearch()"
-        />
-        <button
-          v-if="query"
-          class="erase"
-          type="button"
-          aria-label="Clear search"
-          :disabled="!!editing"
-          @click="clearSearch"
-        >
-          ×
-        </button>
-      </div>
+    <CollectionTools v-if="devices.length" role="search">
+      <CollectionSearch
+        ref="search"
+        v-model="query"
+        aria-label="Search devices, tabs or sites"
+        placeholder="Devices or tabs"
+        aria-describedby="devices-title-privacy"
+        :disabled="!!editing"
+        @keydown.down="firstDevice"
+        @keydown.esc="!$event.isComposing && search?.clear()"
+      />
       <select
         v-if="types.length > 2"
         v-model="filter"
@@ -235,15 +208,17 @@ async function save() {
           {{ type === 'All' ? 'All types' : type }}
         </option>
       </select>
-    </div>
-    <div class="summary">
-      <span role="status">
-        {{ matches.length.toLocaleString() }} {{ matches.length === 1 ? 'device' : 'devices' }}
-        {{ query.trim() || filter !== 'All' ? 'matched' : 'in your Space' }}
+    </CollectionTools>
+    <ResultSummary>
+      <ResultCount
+        :count="matches.length"
+        unit="device"
+        :suffix="query.trim() || filter !== 'All' ? 'matched' : 'in your Space'"
+      >
         <span v-if="matches.length > 1" class="order"> · Most recent first</span>
-      </span>
+      </ResultCount>
       <a href="/settings/clients" aria-describedby="device-access">Manage device access</a>
-    </div>
+    </ResultSummary>
     <p v-if="skipped">Skipped {{ skipped }} unreadable or unsupported records.</p>
     <p v-if="tabsUnavailable" role="alert">
       Some tabs couldn’t load. <a href="/devices">Reload devices</a> before deleting.
@@ -260,12 +235,14 @@ async function save() {
     <p v-if="!devices.length" role="status">
       No devices to show yet. Sync your browser and reload this page.
     </p>
-    <div v-else-if="!matches.length" class="empty">
-      <h2>No matching devices</h2>
-      <button type="button" @click="reset">
-        {{ filter === 'All' ? 'Clear search' : 'Clear filters' }}
-      </button>
-    </div>
+    <EmptyResults
+      v-else-if="!matches.length"
+      class="outlined"
+      title="No matching devices"
+      clear
+      :filters="filter !== 'All'"
+      @reset="reset"
+    />
     <template v-else>
       <ul ref="list">
         <li v-for="(device, index) in matches" :key="device.id">
@@ -278,14 +255,7 @@ async function save() {
               <template v-if="device.os"> · <bdi>{{ device.os }}</bdi></template>
             </p>
             <p v-if="device.updated">
-              Updated
-              <time
-                :datetime="device.updated.toISOString()"
-                :title="device.updated.toLocaleString()"
-              >
-                {{ elapsed(device.updated, now) }}
-                <span class="sr-only"> ({{ device.updated.toLocaleString() }})</span>
-              </time>
+              <UpdatedTime :seconds="device.modified" :now="now" />
             </p>
           </div>
           <Tabs
@@ -342,17 +312,6 @@ async function save() {
                 This removes the device and its synced tabs from your Space. It won’t close tabs in
                 the browser or disconnect it. The device and tabs may reappear on the next sync.
               </p>
-              <div class="actions">
-                <button type="button" :disabled="saving" @click="close">Cancel</button>
-                <button
-                  class="delete"
-                  type="submit"
-                  :disabled="saving"
-                  aria-describedby="delete-note"
-                >
-                  {{ saving ? 'Deleting…' : 'Delete device' }}
-                </button>
-              </div>
             </template>
             <template v-else>
               <label
@@ -372,16 +331,26 @@ async function save() {
               <p v-if="!validDeviceName(name)" role="alert">
                 Enter a name of 1–80 characters without control characters.
               </p>
-              <div class="actions">
-                <button type="button" :disabled="saving" @click="close">Cancel</button>
-                <button
-                  type="submit"
-                  :disabled="saving || !validDeviceName(name) || name === device.name"
-                >
-                  {{ saving ? 'Saving…' : 'Save name' }}
-                </button>
-              </div>
             </template>
+            <div class="actions">
+              <button type="button" :disabled="saving" @click="close">Cancel</button>
+              <button
+                v-if="deleting"
+                class="delete"
+                type="submit"
+                :disabled="saving"
+                aria-describedby="delete-note"
+              >
+                {{ saving ? 'Deleting…' : 'Delete device' }}
+              </button>
+              <button
+                v-else
+                type="submit"
+                :disabled="saving || !validDeviceName(name) || name === device.name"
+              >
+                {{ saving ? 'Saving…' : 'Save name' }}
+              </button>
+            </div>
           </form>
         </li>
       </ul>
@@ -394,5 +363,239 @@ async function save() {
   </section>
 </template>
 
-<style scoped src="../collection-search.css"></style>
-<style scoped src="./browser.css"></style>
+<style scoped>
+.collection ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.devices {
+  container-type: inline-size;
+  max-width: 58rem;
+  margin: auto;
+  padding: clamp(1rem, 2vw, 1.75rem) clamp(1rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
+}
+p {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.tools,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.access {
+  margin-block: 0.75rem;
+  font-size: 0.82rem;
+}
+.devices .tools {
+  gap: 0.5rem;
+  border: 0;
+  padding-bottom: 0;
+}
+.tools .search {
+  flex-basis: 11rem;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  --search-min-height: 44px;
+}
+.devices .summary {
+  margin-block: 0.1rem;
+  font-size: 0.82rem;
+}
+.summary a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+input,
+button {
+  color: var(--ink);
+  background: var(--panel);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  min-height: 44px;
+  padding: 0.5rem 0.85rem;
+}
+input {
+  width: 100%;
+  min-width: 0;
+}
+button {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+button:hover:enabled,
+[type='submit'] {
+  background: var(--soft);
+  color: var(--accent);
+}
+button:hover:enabled {
+  border-color: var(--accent);
+}
+ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+li {
+  position: relative;
+  isolation: isolate;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.5rem 0.8rem;
+  align-items: center;
+  padding: 0.9rem 1rem;
+}
+.menu-slot {
+  z-index: 1;
+  grid-column: 4;
+  grid-row: 1;
+}
+li:has(.details h2:focus) {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+@media (forced-colors: active) {
+  li:has(.details h2:focus) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+.details h2:focus {
+  outline: none;
+}
+h2 {
+  font-size: 1.1rem;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+strong {
+  color: var(--ink);
+}
+.details p {
+  margin-top: 0.1rem;
+  font-size: 0.82rem;
+}
+.details p + p {
+  font-size: 0.76rem;
+}
+svg {
+  width: 1.8rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+form {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: 0.55rem;
+}
+label {
+  font-weight: 600;
+}
+label input {
+  font-weight: 400;
+  margin-top: 0.3rem;
+}
+.actions {
+  justify-content: flex-end;
+}
+.more {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.more svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 3.5;
+}
+.menu-slot:has(:popover-open) .more {
+  color: var(--accent);
+  background: var(--soft);
+}
+.device-menu {
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  background: var(--panel);
+  box-shadow: 0 6px 24px #10183026;
+  width: 6.5rem;
+}
+@supports (top: anchor(bottom)) {
+  .more {
+    anchor-name: var(--device-anchor);
+  }
+  .device-menu {
+    position-anchor: var(--device-anchor);
+    margin: 0;
+    inset: anchor(bottom) anchor(right) auto auto;
+    position-try-fallbacks: flip-block;
+  }
+}
+.device-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  border-radius: 0.35rem;
+  text-align: left;
+  border-color: transparent;
+}
+button.delete,
+button.delete:hover:enabled,
+[role='alert'] {
+  color: var(--error);
+}
+button.delete:hover:enabled {
+  border-color: var(--error);
+}
+@container (max-width: 21rem) {
+  .devices .tools .control {
+    padding-inline: 0.25rem;
+  }
+  .devices .summary {
+    font-size: 0.76rem;
+  }
+}
+@container (max-width: 34rem) {
+  .order {
+    display: none;
+  }
+  li {
+    --device-mark-size: 2.5rem;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    padding: 0.9rem;
+    gap: 0.15rem 0.6rem;
+  }
+  .menu-slot {
+    grid-column: 3;
+    margin-block-start: -2px;
+  }
+  form {
+    grid-column: 1 / -1;
+  }
+}
+</style>

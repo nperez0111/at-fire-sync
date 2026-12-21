@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { SyncConflictError } from '../../../packages/client/index'
-import { PasswordRefreshError, type Login } from '../../../src/client/passwords'
+import type { Login } from '../../../src/client/passwords'
+import { CollectionRefreshError } from '../../composables/useUnlockedCollection'
+import CollectionTools from '../CollectionTools.vue'
+import ResultSummary from '../ResultSummary.vue'
+import SkippedRecords from '../SkippedRecords.vue'
+import CollectionSearch from '../CollectionSearch.vue'
 import LocalSearchHeading from '../LocalSearchHeading.vue'
+import EmptyResults from '../EmptyResults.vue'
+import ResultCount from '../ResultCount.vue'
+import ResultPagination, { useResultPages } from '../ResultPagination.vue'
 
 const props = defineProps<{
   logins: Login[]
@@ -13,9 +21,7 @@ const query = ref('')
 const order = ref<'site' | 'used' | 'changed'>('site')
 const selected = ref<string>()
 const opened = ref(false)
-const limit = ref(100)
-const list = ref<HTMLElement>()
-const search = ref<HTMLInputElement>()
+const directory = ref<HTMLElement>()
 const editButton = ref<HTMLButtonElement>()
 const usernameInput = ref<HTMLInputElement>()
 const alert = ref<HTMLElement>()
@@ -35,10 +41,10 @@ const matches = computed(() => {
         a.username.localeCompare(b.username),
     )
 })
-const unit = computed(() => {
-  if (query.value.trim()) return matches.value.length === 1 ? 'match' : 'matches'
-  return matches.value.length === 1 ? 'login' : 'logins'
-})
+const { search, list, limit, resetPages, includeRow, move, showMore, backToTop } = useResultPages(
+  matches,
+  directory,
+)
 const active = computed(
   () => matches.value.find((login) => login.id === selected.value) ?? matches.value[0],
 )
@@ -47,8 +53,10 @@ const saving = ref(false)
 const username = ref('')
 const replacement = ref('')
 const visible = ref(false)
+const credentialLabels = { username: 'Username', password: 'Password' }
+type Credential = keyof typeof credentialLabels
 const feedback = ref('')
-const copied = ref<'username' | 'password'>()
+const copied = ref<Credential>()
 let copyTimer: ReturnType<typeof setTimeout>
 let copyRequest = 0
 function resetFeedback() {
@@ -58,11 +66,16 @@ function resetFeedback() {
   feedback.value = ''
 }
 const failure = ref('')
+const dateLabels = { used: 'Last used', changed: 'Password changed', created: 'Created' }
 const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
-let timer: ReturnType<typeof setTimeout>
+let revealTimer: ReturnType<typeof setTimeout>
 function hide() {
-  clearTimeout(timer)
+  clearTimeout(revealTimer)
   visible.value = false
+}
+function resetDetails() {
+  hide()
+  resetFeedback()
 }
 watch(replacement, (value) => {
   if (!value) hide()
@@ -70,29 +83,24 @@ watch(replacement, (value) => {
 function reveal() {
   if (visible.value) return hide()
   visible.value = true
-  timer = setTimeout(hide, 30000)
+  revealTimer = setTimeout(hide, 30000)
 }
 function leaveDetails(event: FocusEvent) {
   const article = event.currentTarget as HTMLElement
   if (event.relatedTarget instanceof Node && !article.contains(event.relatedTarget)) hide()
 }
+const hideEvents = ['blur', 'pagehide', 'beforeprint']
 onMounted(() => {
   document.addEventListener('visibilitychange', hide)
-  window.addEventListener('blur', hide)
-  window.addEventListener('pagehide', hide)
-  window.addEventListener('beforeprint', hide)
+  for (const event of hideEvents) window.addEventListener(event, hide)
 })
 onUnmounted(() => {
-  resetFeedback()
-  hide()
+  resetDetails()
   document.removeEventListener('visibilitychange', hide)
-  window.removeEventListener('blur', hide)
-  window.removeEventListener('pagehide', hide)
-  window.removeEventListener('beforeprint', hide)
+  for (const event of hideEvents) window.removeEventListener(event, hide)
 })
 function select(id?: string) {
-  hide()
-  resetFeedback()
+  resetDetails()
   selected.value = id
   opened.value = !!id
   if (id) void nextTick(focusDetails)
@@ -101,59 +109,30 @@ function focusDetails() {
   if (editButton.value && !editButton.value.disabled) editButton.value.focus()
   else heading.value?.focus()
 }
-function clearSearch() {
-  query.value = ''
-  search.value?.focus()
-}
-function backToTop() {
-  if (list.value) list.value.scrollTop = 0
-  window.scrollTo({ top: 0, behavior: 'instant' })
-  search.value?.focus({ preventScroll: true })
-}
-async function focusRow(index: number) {
-  if (index >= limit.value) limit.value += 100
-  await nextTick()
-  list.value?.querySelectorAll<HTMLButtonElement>('.item')[index]?.focus()
-}
-function move(event: KeyboardEvent, step: number) {
-  if (!list.value || event.isComposing) return
-  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-  event.preventDefault()
-  const rows = Array.from(list.value.querySelectorAll<HTMLButtonElement>('.item'))
-  const index = rows.findIndex((row) => row === event.target)
-  const next = index + step
-  if (next < 0) search.value?.focus()
-  else if (next < matches.value.length) void focusRow(next)
-}
 function escape(event: KeyboardEvent) {
   if (event.isComposing || saving.value) return
   if (visible.value) {
     event.preventDefault()
     hide()
   } else if (editing.value) edit()
-  else if (event.target === search.value) clearSearch()
+  else if (event.target === search.value?.input) search.value?.clear()
   else if (opened.value) back()
 }
 function back() {
-  hide()
+  resetDetails()
   const row = list.value?.querySelector<HTMLButtonElement>('[aria-current="true"]')
   opened.value = false
-  resetFeedback()
   void nextTick(() => (row ?? search.value)?.focus())
 }
 watch(
   [query, order],
   () => {
     select()
-    limit.value = 100
-    if (list.value) list.value.scrollTop = 0
-    const directory = search.value?.closest('.directory')
-    if (directory && directory.getBoundingClientRect().top < 0)
-      directory.scrollIntoView({ block: 'start' })
+    resetPages()
   },
   { flush: 'sync' },
 )
-async function copy(login: Login, field: 'username' | 'password') {
+async function copy(login: Login, field: Credential) {
   resetFeedback()
   const request = copyRequest
   try {
@@ -161,7 +140,7 @@ async function copy(login: Login, field: 'username' | 'password') {
     if (request !== copyRequest) return
     if (field === 'password') hide()
     copied.value = field
-    feedback.value = field === 'password' ? 'Password copied.' : 'Username copied.'
+    feedback.value = `${credentialLabels[field]} copied.`
     copyTimer = setTimeout(resetFeedback, 2500)
   } catch {
     if (request === copyRequest)
@@ -172,8 +151,7 @@ async function copy(login: Login, field: 'username' | 'password') {
   }
 }
 function edit(login?: Login) {
-  hide()
-  resetFeedback()
+  resetDetails()
   username.value = login?.username ?? ''
   replacement.value = ''
   editing.value = !!login
@@ -193,12 +171,12 @@ async function submit(login: Login) {
       index = matches.value.findIndex((item) => item.id === login.id)
     }
     // Renaming can move the saved login beyond the currently rendered rows.
-    if (index >= limit.value) limit.value = Math.ceil((index + 1) / 100) * 100
+    includeRow(index)
     select(login.id)
     feedback.value = 'Changes saved.'
   } catch (error) {
     failure.value =
-      error instanceof PasswordRefreshError
+      error instanceof CollectionRefreshError
         ? 'Login saved. Reload to see the updated passwords.'
         : error instanceof SyncConflictError
           ? 'Firefox Sync changed. Reload before editing this login again.'
@@ -212,46 +190,26 @@ async function submit(login: Login) {
 </script>
 
 <template>
-  <section class="vault" aria-labelledby="password-title" @keydown.esc="escape">
+  <section class="vault collection" aria-labelledby="password-title" @keydown.esc="escape">
     <LocalSearchHeading heading-id="password-title" title="Passwords" />
     <p v-if="failure" ref="alert" role="alert" tabindex="-1">
       {{ failure }} <a href="/passwords">Reload passwords</a>
     </p>
     <div class="browser" :class="{ opened: opened && active }">
-      <div class="directory" :class="{ wide: !logins.length }">
-        <div v-if="logins.length" class="tools" role="search">
-          <div class="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="10" cy="10" r="7" />
-              <path d="m15 15 6 6" />
-            </svg>
-            <input
-              ref="search"
-              v-model="query"
-              @keydown.down="move($event, 1)"
-              @keydown.enter="!$event.isComposing && matches[0] && select(matches[0].id)"
-              type="search"
-              placeholder="Site or username"
-              aria-label="Search site or username"
-              aria-describedby="password-title-privacy"
-              autocomplete="off"
-              autocapitalize="off"
-              autocorrect="off"
-              spellcheck="false"
-              :disabled="editing"
-            />
-            <button
-              v-if="query"
-              class="erase"
-              aria-label="Clear search"
-              :disabled="editing"
-              @click="clearSearch"
-            >
-              ×
-            </button>
-          </div>
-          <div class="summary">
-            <span role="status"> {{ matches.length.toLocaleString() }} {{ unit }} </span>
+      <div ref="directory" class="directory" :class="{ wide: !logins.length }">
+        <CollectionTools v-if="logins.length" role="search">
+          <CollectionSearch
+            ref="search"
+            v-model="query"
+            placeholder="Site or username"
+            aria-label="Search site or username"
+            aria-describedby="password-title-privacy"
+            :disabled="editing"
+            @keydown.down="move($event, 1)"
+            @keydown.enter="!$event.isComposing && matches[0] && select(matches[0].id)"
+          />
+          <ResultSummary>
+            <ResultCount :count="matches.length" :unit="query.trim() ? 'match' : 'login'" />
             <select
               v-model="order"
               class="control"
@@ -263,21 +221,25 @@ async function submit(login: Login) {
               <option value="used">Last used</option>
               <option value="changed">Last changed</option>
             </select>
-          </div>
-        </div>
-        <p v-if="skipped" class="skipped">
+          </ResultSummary>
+        </CollectionTools>
+        <SkippedRecords v-if="skipped">
           {{ skipped.toLocaleString() }} synced {{ skipped === 1 ? 'record is' : 'records are' }}
           unavailable and excluded from search.
-        </p>
-        <div v-if="!logins.length" class="empty">
-          <h2>{{ skipped ? 'No logins to show' : 'No saved logins here yet' }}</h2>
-          <p v-if="!skipped">Turn on password sync in Firefox and sync again.</p>
-        </div>
-        <div v-else-if="!matches.length" class="empty">
-          <h2>No matching logins</h2>
-          <p>Try a different site or username.</p>
-          <button @click="clearSearch">Clear search</button>
-        </div>
+        </SkippedRecords>
+        <EmptyResults
+          v-if="!logins.length"
+          :title="skipped ? 'No logins to show' : 'No saved logins here yet'"
+          :detail="skipped ? undefined : 'Turn on password sync in Firefox and sync again.'"
+        />
+        <EmptyResults
+          v-else-if="!matches.length"
+          class="padded"
+          title="No matching logins"
+          detail="Try a different site or username."
+          clear
+          @reset="search?.clear()"
+        />
         <div v-else ref="list" class="list item-row-group item-row-divided">
           <button
             v-for="login in matches.slice(0, limit)"
@@ -299,17 +261,16 @@ async function submit(login: Login) {
               </small>
             </span>
           </button>
-          <div v-if="matches.length > 12" class="pagination">
-            <button
-              v-if="matches.length > limit"
-              class="more"
-              :disabled="editing"
-              @click="focusRow(limit)"
-            >
-              Show more logins
-            </button>
-            <button class="top" :disabled="editing" @click="backToTop">Back to top</button>
-          </div>
+          <ResultPagination
+            class="padded"
+            :count="matches.length"
+            :limit="limit"
+            :disabled="editing"
+            @more="showMore"
+            @top="backToTop"
+          >
+            Show more logins
+          </ResultPagination>
         </div>
       </div>
       <article v-if="active" @focusout="leaveDetails">
@@ -384,66 +345,59 @@ async function submit(login: Login) {
           </div>
         </form>
         <dl v-else class="credentials">
-          <dt>Username</dt>
-          <dd class="row">
-            <bdi>{{ active.username || 'No username' }}</bdi>
-            <button
-              v-if="active.username"
-              class="copy"
-              :class="{ copied: copied === 'username' }"
-              aria-label="Copy username"
-              @click="copy(active, 'username')"
-            >
-              {{ copied === 'username' ? 'Copied ✓' : 'Copy' }}
-            </button>
-          </dd>
-          <dt>Password</dt>
-          <dd class="row">
-            <code v-if="visible" dir="ltr">{{ active.password }}</code>
-            <code v-else aria-hidden="true">••••••••••••</code>
-            <button :aria-label="visible ? 'Hide password' : 'Show password'" @click="reveal">
-              {{ visible ? 'Hide' : 'Show' }}
-            </button>
-            <button
-              class="copy"
-              :class="{ copied: copied === 'password' }"
-              aria-label="Copy password"
-              @click="copy(active, 'password')"
-            >
-              {{ copied === 'password' ? 'Copied ✓' : 'Copy' }}
-            </button>
-          </dd>
+          <template v-for="(label, field) in credentialLabels" :key="field">
+            <dt>{{ label }}</dt>
+            <dd class="row">
+              <bdi v-if="field === 'username'">{{ active.username || 'No username' }}</bdi>
+              <template v-else>
+                <code v-if="visible" dir="ltr">{{ active.password }}</code>
+                <code v-else aria-hidden="true">••••••••••••</code>
+                <button :aria-label="visible ? 'Hide password' : 'Show password'" @click="reveal">
+                  {{ visible ? 'Hide' : 'Show' }}
+                </button>
+              </template>
+              <button
+                v-if="field === 'password' || active.username"
+                class="copy"
+                :class="{ copied: copied === field }"
+                :aria-label="`Copy ${field}`"
+                @click="copy(active, field)"
+              >
+                {{ copied === field ? 'Copied ✓' : 'Copy' }}
+              </button>
+            </dd>
+          </template>
         </dl>
         <p :class="copied ? 'sr-only' : 'feedback'" role="status">{{ feedback }}</p>
         <dl v-if="!editing" class="dates">
-          <template v-if="active.used"
-            ><dt>Last used</dt>
-            <dd>{{ calendar.format(active.used) }}</dd></template
-          >
-          <template v-if="active.changed"
-            ><dt>Password changed</dt>
-            <dd>{{ calendar.format(active.changed) }}</dd></template
-          >
-          <template v-if="active.created"
-            ><dt>Created</dt>
-            <dd>{{ calendar.format(active.created) }}</dd></template
-          >
-          <template v-if="active.uses != null"
-            ><dt>Times used</dt>
-            <dd>{{ active.uses }}</dd></template
-          >
+          <template v-for="(label, field) in dateLabels" :key="field">
+            <template v-if="active[field]">
+              <dt>{{ label }}</dt>
+              <dd>{{ calendar.format(active[field]) }}</dd>
+            </template>
+          </template>
+          <template v-if="active.uses != null">
+            <dt>Times used</dt>
+            <dd>{{ active.uses }}</dd>
+          </template>
         </dl>
       </article>
     </div>
   </section>
 </template>
 
-<style scoped src="../collection-search.css"></style>
 <style scoped>
-.vault {
+.collection {
   max-width: 64rem;
   margin: auto;
   padding: clamp(1rem, 2vw, 1.75rem) clamp(1rem, 4vw, 3rem);
+}
+:where(.item-row) bdi,
+:where(.item-row) small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 h2 {
   font-size: 1.45rem;
@@ -545,13 +499,6 @@ svg {
 }
 .item span:last-child {
   min-width: 0;
-}
-.item bdi,
-.item small {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .item small {
   font-weight: 400;
@@ -735,8 +682,10 @@ form p {
     top: 0;
     z-index: 1;
   }
-  .list button,
-  .empty button {
+  .directory {
+    --result-scroll-margin: 9rem;
+  }
+  .list button {
     scroll-margin-top: 9rem;
   }
 }

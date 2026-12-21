@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { SyncedTab } from '../../../src/client/device-tabs'
+import CollectionSearch from '../CollectionSearch.vue'
+import ShareUrl from '../ShareUrl.vue'
+import LibraryIcon from '../library/Icon.vue'
 import Timestamp from '../settings/Timestamp.vue'
 
 const props = defineProps<{
@@ -11,13 +14,16 @@ const props = defineProps<{
 }>()
 const multipleWindows = computed(() => new Set(props.tabs.map((tab) => tab.window)).size > 1)
 const query = ref('')
-const search = ref<HTMLInputElement>()
-function clearSearch() {
-  query.value = ''
-  search.value?.focus()
-}
+const search = ref<InstanceType<typeof CollectionSearch>>()
 const expanded = ref(props.searching)
 const toggle = ref<HTMLButtonElement>()
+const shareDialog = ref<HTMLDialogElement>()
+const shareUrl = ref('')
+async function share(tab: SyncedTab) {
+  shareUrl.value = tab.href
+  await nextTick()
+  shareDialog.value?.showModal()
+}
 function collapse() {
   expanded.value = false
   toggle.value?.focus()
@@ -57,34 +63,16 @@ const count = computed(
   </button>
   <span v-else class="tab-count">{{ count }}</span>
   <div v-if="expanded" class="tabs" @keydown.esc="collapse">
-    <div v-if="tabs.length && !searching" class="search">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="10" cy="10" r="7" />
-        <path d="m15 15 6 6" />
-      </svg>
-      <input
-        ref="search"
-        v-model="query"
-        type="search"
-        placeholder="Search tabs"
-        :aria-label="`Search tabs on ${name}`"
-        aria-describedby="devices-title-privacy"
-        autocomplete="off"
-        autocapitalize="off"
-        autocorrect="off"
-        spellcheck="false"
-        @keydown.esc.prevent.stop="!$event.isComposing && (query ? clearSearch() : collapse())"
-      />
-      <button
-        v-if="query"
-        class="erase"
-        type="button"
-        :aria-label="`Clear tab search on ${name}`"
-        @click="clearSearch"
-      >
-        ×
-      </button>
-    </div>
+    <CollectionSearch
+      v-if="tabs.length && !searching"
+      ref="search"
+      v-model="query"
+      placeholder="Search tabs"
+      :aria-label="`Search tabs on ${name}`"
+      aria-describedby="devices-title-privacy"
+      :clear-label="`Clear tab search on ${name}`"
+      @keydown.esc.prevent.stop="!$event.isComposing && (query ? search?.clear() : collapse())"
+    />
     <p v-if="query.trim()" role="status">
       {{ visible.length ? `${visible.length} of ${tabs.length} shown` : 'No matching tabs.' }}
     </p>
@@ -116,6 +104,16 @@ const count = computed(
             /></span>
           </span>
         </a>
+        <button
+          type="button"
+          class="share"
+          :aria-label="`Share tab: ${tab.title}`"
+          aria-haspopup="dialog"
+          title="Share tab"
+          @click="share(tab)"
+        >
+          <LibraryIcon name="share" />
+        </button>
       </li>
     </ul>
     <button v-if="visible.length > 8" class="collapse" type="button" @click="collapse">
@@ -132,6 +130,169 @@ const count = computed(
       </svg>
     </button>
   </div>
+  <dialog v-if="expanded" ref="shareDialog" aria-label="Share tab" @close="shareUrl = ''">
+    <ShareUrl v-if="shareUrl" title="Share tab" :url="shareUrl" @close="shareDialog?.close()" />
+  </dialog>
 </template>
-<style scoped src="../collection-search.css"></style>
-<style scoped src="./tabs.css"></style>
+
+<style scoped>
+.tabs {
+  z-index: 1;
+  grid-column: 1/-1;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 0.85rem;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.tab-count {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font: inherit;
+  font-size: 0.86rem;
+}
+span.tab-count {
+  color: var(--muted);
+}
+button.tab-count {
+  padding-inline: 0.5rem;
+  min-height: 44px;
+  font-weight: 650;
+}
+button.tab-count:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--soft);
+}
+/* Stretch the native toggle across the card, behind the menu and tab list. */
+button.tab-count::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 1rem;
+}
+button {
+  background: transparent;
+  border: none;
+  border-radius: 0.55rem;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.5rem;
+  min-height: 44px;
+}
+.collapse {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.25rem auto 0;
+  padding-inline: 0.85rem;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-weight: 600;
+}
+.collapse:hover,
+.collapse:focus-visible {
+  border-color: var(--accent);
+}
+.collapse:hover {
+  background: var(--soft);
+}
+button svg {
+  margin: 0;
+  width: 1rem;
+}
+button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+@container (max-width: 34rem) {
+  .tab-count {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+  button.tab-count {
+    margin-inline-start: -0.5rem;
+  }
+}
+.search {
+  margin-bottom: 0.75rem;
+}
+li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+}
+.share {
+  display: grid;
+  place-items: center;
+}
+.share svg {
+  width: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.share:hover {
+  background: var(--soft);
+}
+dialog {
+  width: min(92%, 460px);
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 28px);
+  background: var(--paper);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: light-dark(#0d133869, #05081a9e);
+}
+.meta {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  font: 400 0.86rem/1.5 var(--sans);
+  color: var(--muted);
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.6rem;
+  padding: 0.65rem;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+a svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: none;
+  margin-top: 0.25rem;
+}
+.group,
+strong {
+  font-weight: 600;
+  border-radius: 0.35rem;
+  background: var(--soft);
+  color: var(--accent);
+  padding: 0.05rem 0.4rem;
+}
+@container (min-width:34rem) {
+  .time {
+    margin-left: auto;
+  }
+}
+</style>
