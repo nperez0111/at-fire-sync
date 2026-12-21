@@ -1,4 +1,5 @@
 import type { Snapshot, StoredRecord } from '../../packages/client/types.ts'
+import { readBatch, scanPages } from './collections/scan.ts'
 
 interface Item {
   id: string
@@ -62,25 +63,22 @@ export async function readZen(
   after?: number,
 ) {
   const records = new Map<string, unknown>()
-  let cursor,
-    count = 0,
-    unreadable = 0
-  do {
-    const page = await snapshot.page('spaces', { cursor, limit: 100, signal, after })
-    for (let i = 0; i < page.items.length; i += 8) {
-      signal.throwIfAborted()
-      const batch = page.items.slice(i, i + 8)
-      const results = await Promise.allSettled(batch.map(async (record) => decrypt(record)))
-      signal.throwIfAborted()
-      results.forEach((result, index) => {
-        if (result.status === 'fulfilled') records.set(batch[index].id, result.value)
-        else unreadable++
-      })
+  let count = 0
+  let unreadable = 0
+  for await (const items of scanPages(snapshot, 'spaces', signal, 100, after)) {
+    const rows = await readBatch(
+      items,
+      signal,
+      async (row) => ({ id: row.id, value: await decrypt(row) }),
+      () => undefined,
+      8,
+    )
+    for (const row of rows) {
+      if (row) records.set(row.id, row.value)
+      else unreadable++
     }
-    signal.throwIfAborted()
-    progress((count += page.items.length))
-    cursor = page.next
-  } while (cursor)
+    progress((count += items.length))
+  }
   // Incremental callers build the tree only after merging the complete map.
   return {
     records,

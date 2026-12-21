@@ -1,8 +1,9 @@
-import { createSyncStorage, SyncConflictError } from '../../packages/client/index.ts'
+import { SyncConflictError } from '../../packages/client/index.ts'
 import { parseInspectorJson } from '../../packages/client/inspector-json.ts'
 import { historyPageSize } from '../../shared/collections.ts'
-import { openCollectionKeys } from './collections/access.ts'
+import { openCollectionKeys, openCountedSnapshot } from './collections/access.ts'
 import { CollectionConflictError } from './collections/errors.ts'
+import { readBatch } from './collections/scan.ts'
 import { scopedOptions, type PreparedUnlock } from './library-unlock.ts'
 import { LibraryPages, mountedReader } from './library/baseline.ts'
 
@@ -16,20 +17,14 @@ export async function openHistory(
   const reader = mountedReader('history', signal, prepared.cache)
   await reader.beforeOpen()
   const options = scopedOptions(prepared, { collection: 'history' }, signal, onUnauthorized)
-  let count: number | undefined
-  const storage = createSyncStorage({
-    ...options,
-    async request(path, init) {
-      const response = await options.request(path, init)
-      const total = response.headers.get('X-History-Count')
-      if (path === '/info/collections' && total !== null && /^\d+$/.test(total))
-        count = Number(total)
-      return response
-    },
-  })
-  const snapshot = await storage.open(prepared.root.keyId, { signal })
+  const { snapshot, count } = await openCountedSnapshot(
+    options,
+    'history',
+    prepared.root.keyId,
+    signal,
+  )
   const pages = new LibraryPages(options.request, prepared.root)
-  const { keys, bundle } = await openCollectionKeys(prepared, snapshot, signal)
+  const { keys, bundle } = await openCollectionKeys(prepared.root, snapshot, signal)
   pages.keys = bundle
 
   // Hold back deltas until verified. On a full scan the timeline can display
@@ -49,17 +44,18 @@ export async function openHistory(
         limit: historyPageSize,
         signal,
       })
-      const batch = await Promise.all(
-        items.map(async (row) => {
-          try {
-            const value = await keys.decrypt('history', row, parseInspectorJson)
-            if (value === null) throw new Error()
-            return { id: row.id, value }
-          } catch {
-            unreadable++
-            return { id: row.id, value: null }
-          }
-        }),
+      const batch = await readBatch(
+        items,
+        signal,
+        async (row) => {
+          const value = await keys.decrypt('history', row, parseInspectorJson)
+          if (value === null) throw new Error()
+          return { id: row.id, value }
+        },
+        ({ id }) => {
+          unreadable++
+          return { id, value: null }
+        },
       )
       signal.throwIfAborted()
       for (const { id, value } of batch) if (value !== null) records.set(id, value)

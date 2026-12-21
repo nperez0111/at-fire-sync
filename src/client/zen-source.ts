@@ -1,13 +1,10 @@
-import {
-  createSyncStorage,
-  SyncConflictError,
-  type ImportedRecoveryKey,
-  type SyncStorageOptions,
-} from '../../packages/client/index.ts'
+import type { ImportedRecoveryKey, SyncStorageOptions } from '../../packages/client/index.ts'
 import { commitEncrypted } from '../../packages/client/batch.ts'
+import { openCollectionKeys, openCountedSnapshot } from './collections/access.ts'
 import { readZen, zenTree } from './zen.ts'
 import { LibraryPages, mountedReader } from './library/baseline.ts'
 import type { LibraryCache } from './library-cache.ts'
+import { retryLibraryRead } from './library-read.ts'
 import { webLink } from './bookmark-links.ts'
 
 type RecordData = { id: string; kind: string; data: Record<string, unknown> }
@@ -128,33 +125,23 @@ export function zenSource(
   type Progress = (loaded: number, total?: number) => void
   const reader = mountedReader('spaces', signal, cache)
   let projection: ReturnType<typeof zenLibrary> | undefined
-  async function invalidate() {
+  function clearProjection() {
     projection = undefined
-    await reader.invalidate()
   }
-  signal.addEventListener(
-    'abort',
-    () => {
-      projection = undefined
-    },
-    { once: true },
-  )
-  async function load(progress: Progress) {
+  signal.addEventListener('abort', clearProjection, { once: true })
+  function invalidate() {
+    clearProjection()
+    return reader.invalidate()
+  }
+  async function load(progress: Progress = () => {}) {
     await reader.beforeOpen()
-    let total: number | undefined
-    const storage = createSyncStorage({
-      ...options,
-      async request(path, init) {
-        const response = await options.request(path, init)
-        if (path === '/info/collections' && response.ok) {
-          const count = response.headers.get('X-Zen-Count')
-          total = count === null ? undefined : Number(count)
-          progress(0, total)
-        }
-        return response
-      },
-    })
-    const snapshot = await storage.open(root.keyId, { signal })
+    const { snapshot, count: total } = await openCountedSnapshot(
+      options,
+      'spaces',
+      root.keyId,
+      signal,
+      progress,
+    )
     const missing = !snapshot.collections.has('spaces')
     if (missing || total === 0) {
       await invalidate()
@@ -166,17 +153,15 @@ export function zenSource(
         },
       }
     }
-    const keys = (await snapshot.getMany('crypto', ['keys'], { signal })).get('keys')
-    if (!keys) {
-      await invalidate()
-      throw Error('Missing keys')
-    }
-    const local = await root.openKeys(keys).catch(async (error) => {
-      await invalidate()
-      throw error
-    })
+    const { bundle, keys: local } = await openCollectionKeys(
+      root,
+      snapshot,
+      signal,
+      () => new Error('Missing keys'),
+      invalidate,
+    )
     const pages = new LibraryPages(options.request, root)
-    pages.keys = keys
+    pages.keys = bundle
     const { records, unreadable, baseline } = await reader.read(
       snapshot.collections,
       total,
@@ -206,12 +191,5 @@ export function zenSource(
       },
     }
   }
-  return async (progress: Progress = () => {}) => {
-    try {
-      return await load(progress)
-    } catch (error) {
-      if (!(error instanceof SyncConflictError)) throw error
-      return load(progress)
-    }
-  }
+  return retryLibraryRead(signal, load)
 }

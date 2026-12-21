@@ -1,23 +1,24 @@
 import {
   createClient,
-  createSyncStorage,
-  SyncConflictError,
   type Bookmark,
   type Client,
   type ImportedRecoveryKey,
   type Row,
+  type Snapshot,
   type StoredRecord,
   type SyncStorageOptions,
 } from '../../packages/client/index.ts'
+import { openCountedSnapshot } from './collections/access.ts'
 import { LibraryPages, mountedReader } from './library/baseline.ts'
 import type { LibraryCache } from './library-cache.ts'
+import { retryLibraryRead } from './library-read.ts'
 
 // Only locally authored messages may reach the unlock screen.
 export class BookmarkReadError extends Error {}
 class TemporaryReadError extends BookmarkReadError {}
 class KeyBundleError extends BookmarkReadError {}
 
-type Snapshot = {
+type BookmarkSnapshot = {
   client: Pick<Client, 'bookmarks' | 'collections'>
   count?: number
   pages: LibraryPages
@@ -29,10 +30,9 @@ type Snapshot = {
 // checks the session, generation and pinned revision on the conditional POST.
 export async function openBookmarkSnapshot(
   options: SyncStorageOptions,
-  recoveryKey: ImportedRecoveryKey,
+  root: ImportedRecoveryKey,
   signal: AbortSignal,
 ) {
-  let count: number | undefined
   const transport: SyncStorageOptions = {
     ...options,
     async request(path, init) {
@@ -50,22 +50,56 @@ export async function openBookmarkSnapshot(
         throw new BookmarkReadError('Sync is busy. Wait a few minutes before trying again.')
       if (temporary)
         throw new TemporaryReadError('Sync is temporarily unavailable. Try again in a minute.')
-      const total = response.headers.get('X-Bookmark-Count')
-      if (path === '/info/collections' && total !== null) count = Number(total)
       return response
     },
   }
-  const storage = createSyncStorage(transport)
+  signal.throwIfAborted()
+  const { snapshot, count } = await openCountedSnapshot(transport, 'bookmarks', root.keyId, signal)
   const records = new Map<string, StoredRecord>()
-  const pages = new LibraryPages(transport.request, recoveryKey)
+  const pages = new LibraryPages(transport.request, root)
   let budget = 8 * 1024 * 1024
   let complete = false
+  const pinned: Snapshot = {
+    ...snapshot,
+    async page(name, query) {
+      if (name !== 'bookmarks') return snapshot.page(name, query)
+      const page = await pages.page(snapshot, name, query)
+      for (const row of page.items) {
+        if (row.payload.length > budget) continue
+        budget -= row.payload.length
+        records.set(row.id, row)
+      }
+      return page
+    },
+    async getMany(name, ids, query) {
+      signal.throwIfAborted()
+      query?.signal?.throwIfAborted()
+      if (name === 'bookmarks') {
+        const result = new Map<string, StoredRecord>()
+        for (const id of ids) {
+          const row = records.get(id)
+          if (row) result.set(id, row)
+          else if (!complete) return snapshot.getMany(name, ids, query)
+        }
+        return result
+      }
+      const rows = await snapshot.getMany(name, ids, query)
+      if (name === 'crypto' && ids.includes('keys')) {
+        pages.keys = rows.get('keys')
+        if (!pages.keys)
+          throw new KeyBundleError(
+            'No Sync encryption keys found. Choose Sync Now in Firefox, then try again.',
+          )
+      }
+      return rows
+    },
+  }
   const client = await createClient({
     recoveryKey: {
-      ...recoveryKey,
+      ...root,
       async openKeys(keys) {
         try {
-          return await recoveryKey.openKeys(keys)
+          return await root.openKeys(keys)
         } catch {
           signal.throwIfAborted()
           throw new KeyBundleError('Couldn’t open the Sync encryption keys.')
@@ -73,45 +107,7 @@ export async function openBookmarkSnapshot(
       },
     },
     signal,
-    storage: {
-      async open(keyId, options) {
-        const snapshot = await storage.open(keyId, options)
-        return {
-          ...snapshot,
-          async page(name, query) {
-            if (name !== 'bookmarks') return snapshot.page(name, query)
-            const page = await pages.page(snapshot, name, query)
-            for (const row of page.items) {
-              if (row.payload.length > budget) continue
-              budget -= row.payload.length
-              records.set(row.id, row)
-            }
-            return page
-          },
-          async getMany(name, ids, query) {
-            signal.throwIfAborted()
-            query?.signal?.throwIfAborted()
-            if (name !== 'bookmarks' || (!complete && ids.some((id) => !records.has(id)))) {
-              const rows = await snapshot.getMany(name, ids, query)
-              if (name === 'crypto' && ids.includes('keys')) {
-                pages.keys = rows.get('keys')
-                if (!pages.keys)
-                  throw new KeyBundleError(
-                    'No Sync encryption keys found. Choose Sync Now in Firefox, then try again.',
-                  )
-              }
-              return rows
-            }
-            const result = new Map<string, StoredRecord>()
-            for (const id of ids) {
-              const row = records.get(id)
-              if (row) result.set(id, row)
-            }
-            return result
-          },
-        }
-      },
-    },
+    storage: { open: async () => pinned },
   })
   return {
     client,
@@ -128,28 +124,27 @@ export async function openBookmarkSnapshot(
 // the last page succeeds. A physical removal or TTL expiry won't produce a
 // tombstone, so check the live record count before trusting a delta.
 export function bookmarkSource(
-  open: () => Promise<Snapshot>,
+  open: () => Promise<BookmarkSnapshot>,
   signal: AbortSignal,
   progress: (loaded: number, total?: number) => void,
   cache?: LibraryCache,
 ) {
   const reader = mountedReader('bookmarks', signal, cache)
 
-  async function read({ client, count, scanned, pages }: Snapshot) {
+  async function read({ client, count, scanned, pages }: BookmarkSnapshot) {
     signal.throwIfAborted()
-    const times = client.collections
+    const { bookmarks: api, collections: times } = client
 
     async function scan(after?: number) {
       const rows = new Map<string, Row<Bookmark>>()
       let unreadable = 0
-      const onUnreadable = () => {
-        unreadable++
-      }
-      for await (const row of client.bookmarks.scan({
+      for await (const row of api.scan({
         signal,
         after,
-        onUnreadable,
         concurrency: 8,
+        onUnreadable() {
+          unreadable++
+        },
       })) {
         rows.set(row.id, row)
         if (after === undefined && rows.size % 100 === 0) progress(rows.size, count)
@@ -157,11 +152,7 @@ export function bookmarkSource(
       return { records: rows, unreadable }
     }
 
-    const {
-      records: rows,
-      unreadable,
-      full,
-    } = await reader.read(
+    const { records, unreadable, full } = await reader.read(
       times,
       count,
       pages,
@@ -173,7 +164,7 @@ export function bookmarkSource(
     )
     signal.throwIfAborted()
     scanned?.(full && !unreadable)
-    return { api: client.bookmarks, rows: rows.values(), unreadable, hasZen: times.has('spaces') }
+    return { api, rows: records.values(), unreadable, hasZen: times.has('spaces') }
   }
 
   async function load() {
@@ -185,15 +176,5 @@ export function bookmarkSource(
       throw error
     }
   }
-  return async () => {
-    signal.throwIfAborted()
-    try {
-      return await load()
-    } catch (error) {
-      signal.throwIfAborted()
-      if (!(error instanceof SyncConflictError || error instanceof TemporaryReadError)) throw error
-      // Reopen once so partial pages never cross revisions. Never replay a write.
-      return load()
-    }
-  }
+  return retryLibraryRead(signal, load, (error) => error instanceof TemporaryReadError)
 }

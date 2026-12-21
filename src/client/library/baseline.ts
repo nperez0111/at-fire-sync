@@ -1,4 +1,5 @@
 import { maxBytes } from './limits.ts'
+import { timestamp } from '../../../packages/client/wire.ts'
 import { SyncConflictError, type SyncRequest } from '../../../packages/client/storage.ts'
 import type { ImportedRecoveryKey, Snapshot, StoredRecord } from '../../../packages/client/types.ts'
 import type { LibraryCache } from '../library-cache.ts'
@@ -101,10 +102,6 @@ export class LibraryPages {
   }
 }
 
-function timestamp(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-}
-
 // Never promote a preview to write authority. The new snapshot supplies
 // the keys, dependencies, count and revision for every verified result.
 export function mountedReader<C extends Collection>(
@@ -190,22 +187,15 @@ export function mountedReader<C extends Collection>(
     keyPayload = keys?.payload
     restore = undefined
     let captured: Capture | undefined
-    const result = await refresh(
-      collection,
-      times,
-      count,
-      previous,
-      pages,
-      async (after) => {
-        if (persist) pages.capture = captured = new Capture()
-        try {
-          return await scan(after)
-        } finally {
-          pages.capture = undefined
-        }
-      },
-      signal,
-    )
+    async function scanPages(after?: number) {
+      if (persist) pages.capture = captured = new Capture()
+      try {
+        return await scan(after)
+      } finally {
+        pages.capture = undefined
+      }
+    }
+    const result = await refresh(collection, times, count, previous, pages, scanPages, signal)
     current()
     if (count !== undefined && result.records.size + result.unreadable !== count) {
       await invalidate()
@@ -278,29 +268,28 @@ async function refresh<T>(
   if (compatible && modified === previous.modified && count === previous.records.size)
     return { records: previous.records, unreadable: 0, baseline: previous, full: false }
 
-  let full = !compatible || modified === previous.modified
-  let data = await scan(full ? undefined : previous?.modified)
-  signal.throwIfAborted()
-  if (!full && previous) {
-    const changed = data.records.size
-    // Physical removals and TTL expiry have no tombstone. Even if a new
-    // record replaced a removed one, the union will exceed the live count.
-    if (!data.unreadable)
-      for (const [id, row] of previous.records) if (!data.records.has(id)) data.records.set(id, row)
-    if (
-      data.unreadable ||
-      data.records.size !== count ||
-      !(await pages.complete(collection, previous.modified, changed, count, signal))
-    ) {
-      full = true
-      data = await scan()
-      signal.throwIfAborted()
+  if (compatible && modified > previous.modified) {
+    const { records, unreadable } = await scan(previous.modified)
+    signal.throwIfAborted()
+    if (!unreadable) {
+      const changed = records.size
+      // Physical removals and TTL expiry have no tombstone. Even if a new
+      // record replaced a removed one, the union will exceed the live count.
+      for (const [id, row] of previous.records) {
+        if (!records.has(id)) records.set(id, row)
+      }
+      if (
+        records.size === count &&
+        (await pages.complete(collection, previous.modified, changed, count, signal))
+      )
+        return { records, unreadable, baseline: { ...previous, modified, records }, full: false }
     }
   }
-  const { records, unreadable } = data
+  const { records, unreadable } = await scan()
+  signal.throwIfAborted()
   const baseline =
     !unreadable && modified !== undefined && count !== undefined
       ? { collection, modified, crypto, meta, records }
       : undefined
-  return { records, unreadable, baseline, full }
+  return { records, unreadable, baseline, full: true }
 }
