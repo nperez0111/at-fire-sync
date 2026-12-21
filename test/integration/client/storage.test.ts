@@ -11,18 +11,14 @@ import { Store } from '../../../src/core/store.ts'
 import { testApp, testDevice } from '../../support/app.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
 import { space } from '../../support/space.ts'
+import { snapshot } from './firefox.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const keyId = '1700000000000-' + random().slice(0, 22)
 
 test('expiry cannot shift offsets under a pinned head', async () => {
   const pds = space(did, keyId)
-  await pds.seed({
-    modified: 1,
-    collections: {
-      ':tabs': { modified: 1, items: { ':a': { id: 'a', payload: 'a', modified: 1, expires: 3 } } },
-    },
-  })
+  await pds.seed(snapshot({ tabs: [{ id: 'a', payload: 'a', modified: 1, expires: 3 }] }))
   const read = (pinnedAt: number) =>
     pds.load({ collection: 'tabs', time: 4, pinnedAt, readOnly: true })
   await assert.rejects(read(2), { status: 412 })
@@ -51,20 +47,16 @@ test('signed Sync requests pin all collections, including crypto, through public
     const issue = await testDevice(db, origin, did, keyId)
     const pds = space(did, keyId)
     const app = testApp(db, origin, { getRemote: async () => pds.call })
-    await pds.seed({
-      modified: 10,
-      collections: {
-        ':crypto': { modified: 10, items: { ':keys': { id: 'keys', payload: 'k', modified: 10 } } },
-        ':bookmarks': {
-          modified: 9,
-          items: {
-            ':parent': { id: 'parent', payload: 'old', modified: 9, sortindex: 5 },
-            ':a,b': { id: 'a,b', payload: 'comma', modified: 9 },
-            ':gone': { id: 'gone', payload: 'expired', modified: 8, expires: 9 },
-          },
-        },
-      },
-    })
+    await pds.seed(
+      snapshot({
+        crypto: [{ id: 'keys', payload: 'k', modified: 10 }],
+        bookmarks: [
+          { id: 'parent', payload: 'old', modified: 9, sortindex: 5 },
+          { id: 'a,b', payload: 'comma', modified: 9 },
+          { id: 'gone', payload: 'expired', modified: 8, expires: 9 },
+        ],
+      }),
+    )
     const request: SyncRequest = async (suffix, init) => {
       const token = await issue()
       const path = `/1.5/${token.uid}${suffix}`

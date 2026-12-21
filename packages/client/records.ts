@@ -1,7 +1,6 @@
 import {
   type LocalCrypto,
   type Snapshot,
-  type WriteResult,
   type FormEntry,
   type Address,
   type CreditCard,
@@ -9,12 +8,12 @@ import {
   type Preferences,
   type CustomRecord,
 } from './types.js'
-import { commitEncrypted } from './batch.js'
+import { commitEncrypted, conditional } from './batch.js'
 import * as v from 'valibot'
-import { history, password, tabs } from './views.js'
+import { history, password, tabs, view } from './views.js'
 import { integer, nonempty, object, parse, required, text } from './validation.js'
-import { SyncConflictError } from './storage.js'
 import { newId } from './writes.js'
+import { isRecordId } from './wire.js'
 
 type Fields = Record<string, unknown>
 export type Format<T> = {
@@ -77,16 +76,17 @@ function validateJson(value: unknown): void {
 // Each operation reads only its target and publishes once against the pinned head.
 export function recordWrites<T>(snapshot: Snapshot, crypto: LocalCrypto, format: Format<T>) {
   const { name, fields, ttl } = format
-  async function write(
-    mode: 'create' | 'update' | 'delete',
-    target?: string,
-    input?: unknown,
-  ): Promise<WriteResult> {
-    try {
+  function validate(value: Fields) {
+    const view = object(format.decode(value))
+    if (fields) check(view.kind !== 'unsupported' && view.kind !== 'deleted')
+  }
+
+  const write = conditional(
+    async (mode: 'create' | 'update' | 'delete', target?: string, input?: unknown) => {
       const patch = mode === 'delete' ? {} : structuredClone(object(input))
       validateJson(patch)
       const id = mode === 'create' ? (format.id ? format.id(patch) : newId()) : text(target)
-      check(/^[ -~]{1,64}$/.test(id))
+      check(isRecordId(id))
       if (mode === 'create' && format.id && patch.id === id) delete patch.id
       check(!('id' in patch) && !('deleted' in patch))
       const keys = Object.keys(patch)
@@ -105,21 +105,14 @@ export function recordWrites<T>(snapshot: Snapshot, crypto: LocalCrypto, format:
         if (!row || row.id !== id) throw new Error('Missing Sync record')
         previous = object(await crypto.decrypt(name, row))
         check(previous.id === id && (previous.deleted === undefined || previous.deleted === false))
-        const view = object(format.decode(previous))
-        if (fields) check(view.kind !== 'unsupported' && view.kind !== 'deleted')
+        validate(previous)
       }
       const value =
         mode === 'delete' ? { id, deleted: true } : { ...format.merge(patch, previous), id }
-      if (mode !== 'delete') {
-        const view = object(format.decode(value))
-        if (fields) check(view.kind !== 'unsupported' && view.kind !== 'deleted')
-      }
-      return await commitEncrypted(snapshot, crypto, name, [value], { ttl })
-    } catch (error) {
-      if (error instanceof SyncConflictError) return { status: 'conflict' }
-      throw error
-    }
-  }
+      if (mode !== 'delete') validate(value)
+      return commitEncrypted(snapshot, crypto, name, [value], { ttl })
+    },
+  )
   return {
     create: (input: unknown) => write('create', undefined, input),
     update: (id: string, patch: unknown) => write('update', id, patch),
@@ -225,14 +218,9 @@ export const passwordFormat: Format<ReturnType<typeof password>> = {
 const form = v.object({ name: v.string(), value: v.string() })
 export const formFormat: Format<FormEntry> = {
   name: 'forms',
-  fields: ['name', 'value'],
+  fields: Object.keys(form.entries),
   ttl: 3 * 365 * 86400,
-  decode(value) {
-    const row = object(value)
-    if (row.deleted === true) return { kind: 'deleted' }
-    if (!('name' in row)) return { kind: 'unsupported' }
-    return { kind: 'form', ...parse(form, row) }
-  },
+  decode: view<FormEntry>('name', (row) => ({ kind: 'form', ...parse(form, row) })),
   merge(patch, previous) {
     const result = { ...previous, ...patch }
     required(result.name)
@@ -257,12 +245,10 @@ export const preferenceFormat: Format<Preferences> = {
   singleton: true,
   fields: ['value'],
   id: () => btoa(firefox).replaceAll('+', '-').replaceAll('/', '_'),
-  decode(value) {
-    const row = object(value)
-    if (row.deleted === true) return { kind: 'deleted' }
+  decode: view<Preferences>('value', (row) => {
     if (!row.value || Array.isArray(row.value)) return { kind: 'unsupported' }
     return { kind: 'preferences', value: parse(prefsSchema, object(row.value)) }
-  },
+  }),
   merge(patch, previous) {
     const changes = object(patch.value)
     check(Object.keys(changes).length)
@@ -279,12 +265,7 @@ const addon = v.object({
 export const extensionFormat: Format<Extension> = {
   name: 'addons',
   fields: ['addonID', 'enabled'],
-  decode(value) {
-    const row = object(value)
-    if (row.deleted === true) return { kind: 'deleted' }
-    if (!('addonID' in row)) return { kind: 'unsupported' }
-    return { kind: 'extension', ...parse(addon, row) }
-  },
+  decode: view<Extension>('addonID', (row) => ({ kind: 'extension', ...parse(addon, row) })),
   merge(patch, previous) {
     if (previous) check(!('addonID' in patch))
     return { applicationID: firefox, source: 'amo', ...previous, ...patch }
@@ -327,16 +308,26 @@ const cardPatch = v.strictObject({
   'cc-exp-year': v.optional(v.pipe(integer, v.minValue(1000), v.maxValue(9999))),
 })
 
-function autofill(version: number, fields: string[]) {
+function autofill<T>(
+  version: number,
+  fields: string[],
+  project: (entry: Fields) => T,
+  validatePatch?: (patch: Fields) => void,
+) {
   return {
     fields,
+    decode: view<T>('entry', ({ entry }) => {
+      if (!entry) return { kind: 'unsupported' }
+      const data = object(entry)
+      return data.version === version ? project(data) : { kind: 'unsupported' }
+    }),
     merge(patch: Fields, previous?: Fields) {
       check(Object.keys(patch).length)
       const now = Date.now()
       const entry = previous
         ? object(previous.entry)
         : { version, timeCreated: now, timeLastUsed: 0, timesUsed: 0 }
-      if (version === 3) parse(cardPatch, patch)
+      validatePatch?.(patch)
       return { ...previous, entry: { ...entry, ...patch, timeLastModified: now } }
     },
   }
@@ -344,37 +335,33 @@ function autofill(version: number, fields: string[]) {
 
 export const addressFormat: Format<Address> = {
   name: 'addresses',
-  ...autofill(1, addressFields),
-  decode(value) {
-    const row = object(value)
-    if (row.deleted === true) return { kind: 'deleted' }
-    if (!row.entry || object(row.entry).version !== 1) return { kind: 'unsupported' }
-    return { kind: 'address', entry: parse(addressSchema, row.entry) }
-  },
+  ...autofill<Address>(1, addressFields, (entry) => ({
+    kind: 'address',
+    entry: parse(addressSchema, entry),
+  })),
 }
+
+function creditCard(entry: Fields): CreditCard {
+  const {
+    'cc-name': name,
+    'cc-label': label,
+    'cc-type': type,
+    ...fields
+  } = parse(cardSchema, entry)
+  return {
+    kind: 'creditCard',
+    entry: {
+      ...fields,
+      ...(name != null && { 'cc-name': name }),
+      ...(label != null && { 'cc-label': label }),
+      ...(type != null && { 'cc-type': type }),
+    },
+  }
+}
+
 export const cardFormat: Format<CreditCard> = {
   name: 'creditcards',
-  ...autofill(3, Object.keys(cardPatch.entries)),
-  decode(value) {
-    const row = object(value)
-    if (row.deleted === true) return { kind: 'deleted' }
-    if (!row.entry || object(row.entry).version !== 3) return { kind: 'unsupported' }
-    const {
-      'cc-name': name,
-      'cc-label': label,
-      'cc-type': type,
-      ...fields
-    } = parse(cardSchema, row.entry)
-    return {
-      kind: 'creditCard',
-      entry: {
-        ...fields,
-        ...(name != null && { 'cc-name': name }),
-        ...(label != null && { 'cc-label': label }),
-        ...(type != null && { 'cc-type': type }),
-      },
-    }
-  },
+  ...autofill(3, Object.keys(cardPatch.entries), creditCard, (patch) => parse(cardPatch, patch)),
 }
 
 const reserved = new Set([

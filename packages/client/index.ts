@@ -1,6 +1,7 @@
 import { importRecoveryKey } from './crypto.js'
 import { bookmarkWrites } from './writes.js'
 import { bookmark } from './views.js'
+import { collectionPattern } from './wire.js'
 import {
   recordWrites,
   historyFormat,
@@ -62,7 +63,7 @@ function collection<T>(
   name: string,
   decode: (value: unknown) => T,
 ): Collection<T> {
-  if (!/^[\w.-]{1,32}$/.test(name) || ['.', '..', 'crypto', 'meta'].includes(name))
+  if (!collectionPattern.test(name) || ['.', '..', 'crypto', 'meta'].includes(name))
     throw new Error('Expected an encrypted data collection')
 
   const read = (record: StoredRecord, signal?: AbortSignal) =>

@@ -1,7 +1,10 @@
 import { deriveKeyId } from './crypto.js'
+import { boundedBytes } from './bounded.js'
+import { pagination } from './pagination.js'
 import { SyncConflictError, type SyncRequest } from './storage.js'
 import type { ReadOptions, Snapshot, StoredRecord } from './types.js'
 import { object, parse } from './validation.js'
+import { decodeBase64 } from './wire.js'
 import {
   catalog,
   check,
@@ -48,41 +51,15 @@ export async function deriveSpaceProof(recoveryKey: string) {
 
 function decode(data: unknown) {
   check(typeof data === 'string' && data.length && data.length <= 64000)
-  const binary = atob(data)
-  check(btoa(binary) === data)
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+  return decodeBase64(data, check)
 }
 
 // Bound both the HTTP body and the decompressed manifest, even without
 // Content-Length. Don't expose provider or JSON diagnostics to callers.
 async function bounded(body: ReadableStream<Uint8Array> | null, max: number, signal?: AbortSignal) {
-  check(body)
-  const reader = body.getReader()
-  const cancel = () => {
-    void reader.cancel().catch(() => {})
-  }
-  signal?.addEventListener('abort', cancel, { once: true })
-  try {
-    let bytes = 0
-    let raw = new Uint8Array(Math.min(max, 4096))
-    for (;;) {
-      signal?.throwIfAborted()
-      const { done, value } = await reader.read()
-      signal?.throwIfAborted()
-      if (done) return json(raw.subarray(0, bytes))
-      check(bytes + value.length <= max)
-      if (bytes + value.length > raw.length) {
-        const grown = new Uint8Array(Math.min(max, Math.max(bytes + value.length, 2 * raw.length)))
-        grown.set(raw)
-        raw = grown
-      }
-      raw.set(value, bytes)
-      bytes += value.length
-    }
-  } finally {
-    signal?.removeEventListener('abort', cancel)
-    cancel()
-  }
+  const bytes = await boundedBytes(body, max, signal)
+  check(bytes)
+  return json(bytes)
 }
 
 export function createSpaceStorage({
@@ -189,7 +166,7 @@ export function createSpaceStorage({
         dirs.set(key, dir)
         collections.set(key, dir.modified)
       }
-      const scope = crypto.randomUUID()
+      const pageOptions = pagination(check)
       async function select(key: string, signal?: AbortSignal) {
         parse(name, key)
         if ((await current(signal)).revision !== revision) throw new SyncConflictError()
@@ -201,15 +178,12 @@ export function createSpaceStorage({
         keyId,
         revision,
         collections,
-        async page(key, { limit = 100, after, cursor, signal } = {}) {
-          check(Number.isSafeInteger(limit) && limit > 0)
-          if (after !== undefined)
-            check(Number.isFinite(after) && after >= 0 && after <= Number.MAX_SAFE_INTEGER)
-          const prefix = `${scope}:${key}:${after ?? ''}:`
+        async page(key, options) {
+          const { cursor, prefix, limit, signal, after } = pageOptions(key, options)
           let to: Key | undefined,
             offset = 0
           if (cursor !== undefined) {
-            check(cursor.startsWith(prefix) && cursor.length <= 1024)
+            check(cursor.length <= 1024)
             const data = json(utf8.encode(cursor.slice(prefix.length)))
             check(
               Array.isArray(data) &&
@@ -230,7 +204,7 @@ export function createSpaceStorage({
           // offset. Even a long expired run yields control back to the caller.
           let budget = 16
           let upper: Key | undefined
-          for await (const [last, p] of dir.pages(index, { to, reverse: true })) {
+          for await (const [last, p] of dir.pages(index, { lte: to, reverse: true })) {
             if (to) {
               check(compare(to, last) === 0 && offset < p.count)
               to = undefined
@@ -239,14 +213,14 @@ export function createSpaceStorage({
             check(!upper || compare(last, upper) < 0)
             upper = p.first
             const more = () => ({ items, next: prefix + JSON.stringify([last, offset]) })
-            if (budget-- === 0 || items.length >= Math.min(limit, 100)) return more()
+            if (budget-- === 0 || items.length >= limit) return more()
             if (p.expires === undefined || p.expires > cutoff) {
               const rows = await readPage(load, last, p)
               for (; offset < rows.length; offset++) {
                 const { expires, ...row } = rows[rows.length - 1 - offset]
                 if (after !== undefined && row.modified <= after) return { items }
                 if (expires !== undefined && expires <= cutoff) continue
-                if (items.length >= Math.min(limit, 100)) return more()
+                if (items.length >= limit) return more()
                 items.push(row)
               }
             }
@@ -263,7 +237,7 @@ export function createSpaceStorage({
           if (!dir) return result
           const keys: Key[] = []
           for (const value of wanted) {
-            for await (const [, modified] of dir.ids(index, { from: value, to: value })) {
+            for await (const [, modified] of dir.ids(index, { gte: value, lte: value })) {
               keys.push([modified, value])
               break
             }
@@ -272,7 +246,7 @@ export function createSpaceStorage({
           keys.sort(compare)
           for (let i = 0; i < keys.length;) {
             const start = keys[i]
-            const target = await dir.pages(index, { from: start }).next()
+            const target = await dir.pages(index, { gte: start }).next()
             check(!target.done)
             const [last, p] = target.value
             check(compare(p.first, start) <= 0)

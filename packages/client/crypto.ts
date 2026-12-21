@@ -1,8 +1,8 @@
 import type { LocalCrypto, StoredRecord } from './types.js'
+import { collectionPattern, decodeBase64, isObject, isRecordId, payloadLimit } from './wire.js'
 
 const utf8 = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const maxPayload = 262144
 
 // AES-CBC always adds padding, including a full block for aligned input.
 // The envelope contains a base64 IV, base64 ciphertext and hex HMAC.
@@ -10,23 +10,15 @@ const envelopeBytes = JSON.stringify({ IV: '', ciphertext: '', hmac: '' }).lengt
 export function fitsEncryptedPayload(value: unknown) {
   const length = utf8.encode(JSON.stringify(value)).length
   const padded = (Math.floor(length / 16) + 1) * 16
-  return envelopeBytes + 4 * Math.ceil(padded / 3) <= maxPayload
+  return envelopeBytes + 4 * Math.ceil(padded / 3) <= payloadLimit
 }
 
 function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid Sync data')
 }
 
-function object(value: unknown): asserts value is Record<string, unknown> {
-  check(value !== null && typeof value === 'object' && !Array.isArray(value))
-}
-
-function recordId(id: unknown): asserts id is string {
-  check(typeof id === 'string' && /^[ -~]{1,64}$/.test(id))
-}
-
 function collectionName(name: string) {
-  check(typeof name === 'string' && /^[\w.-]{1,32}$/.test(name))
+  check(typeof name === 'string' && collectionPattern.test(name))
 }
 
 function base64(bytes: Uint8Array) {
@@ -38,10 +30,7 @@ function base64(bytes: Uint8Array) {
 
 function decode(text: unknown) {
   check(typeof text === 'string')
-  const binary = atob(text)
-  // atob also accepts whitespace, missing padding and noncanonical trailing bits.
-  check(btoa(binary) === text)
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0))
+  return decodeBase64(text, check)
 }
 
 function recovery(value: string) {
@@ -90,10 +79,10 @@ async function open(
   parse: (text: string) => unknown = JSON.parse,
 ) {
   try {
-    recordId(id)
-    check(typeof payload === 'string' && payload.length <= maxPayload)
+    check(isRecordId(id))
+    check(typeof payload === 'string' && payload.length <= payloadLimit)
     const envelope: unknown = JSON.parse(payload)
-    object(envelope)
+    check(isObject(envelope))
     const { IV, ciphertext, hmac } = envelope
     const iv = decode(IV)
     check(iv.length === 16 && (!wrapping || iv.some((byte) => byte !== 0)))
@@ -105,7 +94,7 @@ async function open(
     check(bytes.length > 0 && bytes.length % 16 === 0)
     const clear = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, pair.aes, bytes)
     const value = parse(decoder.decode(clear))
-    object(value)
+    check(isObject(value))
     check(value.id === id)
     return value
   } catch {
@@ -143,7 +132,7 @@ async function openBundle(root: Pair, keys: StoredRecord): Promise<LocalCrypto> 
   const fallback = await collectionPair(bundle.default)
   const overrides = new Map<string, Pair>()
   if (bundle.collections !== undefined) {
-    object(bundle.collections)
+    check(isObject(bundle.collections))
     for (const [name, value] of Object.entries(bundle.collections)) {
       collectionName(name)
       overrides.set(name, await collectionPair(value))
@@ -161,13 +150,13 @@ async function openBundle(root: Pair, keys: StoredRecord): Promise<LocalCrypto> 
     },
     async encrypt(collection, value) {
       const pair = select(collection)
-      object(value)
+      check(isObject(value))
       const { id } = value
-      recordId(id)
+      check(isRecordId(id))
       const json = JSON.stringify(value)
       check(JSON.parse(json)?.id === id)
       const clear = utf8.encode(json)
-      check(clear.length <= maxPayload)
+      check(clear.length <= payloadLimit)
       const iv = crypto.getRandomValues(new Uint8Array(16))
       const bytes = await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, pair.aes, clear)
       const ciphertext = base64(new Uint8Array(bytes))
@@ -176,7 +165,7 @@ async function openBundle(root: Pair, keys: StoredRecord): Promise<LocalCrypto> 
         byte.toString(16).padStart(2, '0'),
       ).join('')
       const payload = JSON.stringify({ IV: base64(iv), ciphertext, hmac })
-      check(payload.length <= maxPayload)
+      check(payload.length <= payloadLimit)
       return { id, payload }
     },
   }

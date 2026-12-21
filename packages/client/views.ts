@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import type { Bookmark, DeviceTabs, HistoryEntry, Password } from './types.js'
+import type { Bookmark, DeviceTabs, HistoryEntry, Other, Password } from './types.js'
 import { integer, object, parse } from './validation.js'
 
 const title = v.nullish(v.string(), '')
@@ -35,16 +35,24 @@ export function bookmark(value: unknown): Bookmark {
   }
 }
 
+// A missing discriminator is an unknown variant. Once present, malformed
+// fields must fail validation rather than quietly becoming unsupported.
+export function view<T>(field: string, project: (row: Record<string, unknown>) => T | Other) {
+  return (value: unknown): T | Other => {
+    const row = object(value)
+    if (row.deleted === true) return { kind: 'deleted' }
+    if (!(field in row)) return { kind: 'unsupported' }
+    return project(row)
+  }
+}
+
 const page = v.object({
   histUri: v.string(),
   title: v.nullish(v.string()),
   visits: v.array(v.object({ date: integer, type: integer })),
 })
 
-export function history(value: unknown): HistoryEntry {
-  const row = object(value)
-  if (row.deleted === true) return { kind: 'deleted' }
-  if (!('histUri' in row)) return { kind: 'unsupported' }
+export const history = view<HistoryEntry>('histUri', (row) => {
   const { histUri, title, visits } = parse(page, row)
   return {
     kind: 'history',
@@ -52,7 +60,7 @@ export function history(value: unknown): HistoryEntry {
     ...(title != null && { title }),
     visits: visits.map(({ date, type }) => ({ dateMicros: date, type })),
   }
-}
+})
 
 // Older clients may send fractional seconds or numeric strings.
 const timestamp = v.pipe(
@@ -73,10 +81,7 @@ const tab = v.object({
 })
 const device = v.object({ clientName: v.string(), tabs: v.array(tab) })
 
-export function tabs(value: unknown): DeviceTabs {
-  const row = object(value)
-  if (row.deleted === true) return { kind: 'deleted' }
-  if (!('tabs' in row)) return { kind: 'unsupported' }
+export const tabs = view<DeviceTabs>('tabs', (row) => {
   const { clientName, tabs } = parse(device, row)
   return {
     kind: 'tabs',
@@ -85,7 +90,7 @@ export function tabs(value: unknown): DeviceTabs {
       lastUsed == null ? fields : { ...fields, lastUsed },
     ),
   }
-}
+})
 
 const login = v.object({
   hostname: v.string(),
@@ -97,9 +102,7 @@ const login = v.object({
   passwordField: v.optional(v.string()),
 })
 
-export function password(value: unknown): Password {
-  const row = object(value)
-  if (row.deleted === true) return { kind: 'deleted' }
-  if (!('hostname' in row)) return { kind: 'unsupported' }
-  return { kind: 'password', ...parse(login, row) }
-}
+export const password = view<Password>('hostname', (row) => ({
+  kind: 'password',
+  ...parse(login, row),
+}))

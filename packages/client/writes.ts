@@ -4,10 +4,8 @@ import {
   type LocalCrypto,
   type Snapshot,
   type StoredRecord,
-  type WriteResult,
 } from './types.js'
-import { commitEncrypted } from './batch.js'
-import { SyncConflictError } from './storage.js'
+import { commitEncrypted, conditional } from './batch.js'
 import { bookmark } from './views.js'
 import { object, text } from './validation.js'
 
@@ -128,36 +126,22 @@ export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): Bookmar
     )
   }
 
-  // The head can change before we even finish reading the affected records.
-  function conditional<T extends unknown[]>(write: (...args: T) => Promise<WriteResult>) {
-    return async (...args: T): Promise<WriteResult> => {
-      try {
-        return await write(...args)
-      } catch (error) {
-        if (error instanceof SyncConflictError) return { status: 'conflict' }
-        throw error
-      }
-    }
-  }
-
-  const operations: BookmarkWrites = {
-    async create(input) {
-      return create(input, { type: 'bookmark', title: text(input.title), bmkUri: url(input.url) })
-    },
-    async createFolder(input) {
-      return create(input, { type: 'folder', title: text(input.title), children: [] })
-    },
-    async createSeparator(input) {
-      return create(input, { type: 'separator' })
-    },
-    async reorder(parentId, children) {
+  return {
+    create: conditional((input) =>
+      create(input, { type: 'bookmark', title: text(input.title), bmkUri: url(input.url) }),
+    ),
+    createFolder: conditional((input) =>
+      create(input, { type: 'folder', title: text(input.title), children: [] }),
+    ),
+    createSeparator: conditional((input) => create(input, { type: 'separator' })),
+    reorder: conditional(async (parentId, children) => {
       const order = [...children]
       const parent = await folder(parentId)
       if (order.length !== parent.children.size || !order.every((id) => parent.children.delete(id)))
         throw new Error('Expected each existing child exactly once')
       return commit({ ...parent.raw, children: order })
-    },
-    async move(id, { parentId, position }) {
+    }),
+    move: conditional(async (id, { parentId, position }) => {
       folderId(parentId)
       if (id === parentId) throw new Error('Cannot move a folder into itself')
       const target = await item(id)
@@ -175,10 +159,7 @@ export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): Bookmar
             { ...target.raw, id, pos: children.indexOf(id) },
             { ...source.raw, children },
           )
-        const result = await commit({
-          ...source.raw,
-          children,
-        })
+        const result = await commit({ ...source.raw, children })
         return result.status === 'committed' ? { ...result, id } : result
       }
       const destination = await folder(parentId, rows)
@@ -209,8 +190,8 @@ export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): Bookmar
         { ...source.raw, children: [...source.children] },
         { ...destination.raw, children },
       )
-    },
-    async update(id, patch) {
+    }),
+    update: conditional(async (id, patch) => {
       const changes = object(patch)
       const keys = Object.keys(changes)
       if (!keys.length || keys.some((key) => key !== 'title' && key !== 'url'))
@@ -224,22 +205,13 @@ export function bookmarkWrites(snapshot: Snapshot, crypto: LocalCrypto): Bookmar
       if (view.kind === 'folder' && keys.includes('url'))
         throw new Error('Folders cannot have URLs')
       return commit({ ...raw, id, ...fields })
-    },
-    async delete(id) {
+    }),
+    delete: conditional(async (id) => {
       const { parentId, view } = await item(id)
       if (view.kind === 'folder' && view.children.length) throw new Error('Folder is not empty')
       const { raw, children } = await folder(parentId)
       if (!children.delete(id)) throw new Error('Bookmark missing from parent')
       return commit({ id, deleted: true }, { ...raw, id: parentId, children: [...children] })
-    },
-  }
-  return {
-    create: conditional(operations.create),
-    createFolder: conditional(operations.createFolder),
-    createSeparator: conditional(operations.createSeparator),
-    reorder: conditional(operations.reorder),
-    move: conditional(operations.move),
-    update: conditional(operations.update),
-    delete: conditional(operations.delete),
+    }),
   }
 }

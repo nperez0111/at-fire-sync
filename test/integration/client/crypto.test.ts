@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto'
+import { createDecipheriv, createHmac, randomBytes } from 'node:crypto'
 import { test } from 'vitest'
 import { deriveKeyId, unlock } from '../../../packages/client/crypto.ts'
+import { pair, seal } from './firefox.ts'
 import { derive } from '../../../src/client/keys.js'
 
 const root = randomBytes(64)
@@ -9,20 +10,6 @@ const saved = '1700000000000-' + root.toString('base64url')
 const fallback = randomBytes(64)
 const bookmarks = randomBytes(64)
 const link = { id: 'example', title: '星 🌍', bmkUri: 'https://example.org/' }
-
-function pair(key: Buffer) {
-  return [key.subarray(0, 32).toString('base64'), key.subarray(32).toString('base64')]
-}
-
-// Independent Sync wire format, as in portable.test.ts and desktop-offline.ts.
-function seal(key: Buffer, id: string, value: unknown, iv = randomBytes(16)) {
-  const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv)
-  const clear = Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value))
-  const ciphertext = Buffer.concat([cipher.update(clear), cipher.final()]).toString('base64')
-  const hmac = createHmac('sha256', key.subarray(32)).update(ciphertext).digest('hex')
-  const payload = JSON.stringify({ ciphertext, IV: iv.toString('base64'), hmac })
-  return { id, modified: 1, payload }
-}
 
 const bundle = { id: 'keys', default: pair(fallback), collections: { bookmarks: pair(bookmarks) } }
 const keys = seal(root, 'keys', bundle)

@@ -1,5 +1,7 @@
 import * as v from 'valibot'
 import { integer, object, parse } from './validation.js'
+import { collectionPattern, idPattern, payloadLimit } from './wire.js'
+import { scanTree, type Link, type Row, type Range } from './space-tree.js'
 
 export function check(valid: unknown): asserts valid {
   if (!valid) throw new Error('Invalid Space snapshot')
@@ -14,15 +16,14 @@ export function json(raw: Uint8Array): unknown {
 }
 
 const ref = v.pipe(v.string(), v.regex(/^[\w-]{43}-[\w-]{22}$/))
-export const name = v.pipe(v.string(), v.regex(/^[\w.-]{1,32}$/))
-export const id = v.pipe(v.string(), v.regex(/^[ -~]{1,64}$/))
+export const name = v.pipe(v.string(), v.regex(collectionPattern))
+export const id = v.pipe(v.string(), v.regex(idPattern))
 const time = v.pipe(v.number(), v.minValue(0), v.maxValue(Number.MAX_SAFE_INTEGER / 100))
 export const position = v.strictTuple([time, id])
 export type Key = v.InferOutput<typeof position>
 export type Load = (ref: string) => Promise<Uint8Array>
 const utf8 = new TextEncoder()
 const size = v.pipe(integer, v.minValue(0))
-const payloadLimit = 262144
 const chunkSize = 48000
 const stats = { count: size, bytes: size }
 type Stats = { count: number; bytes: number }
@@ -49,10 +50,6 @@ export function compare(a: Key, b: Key) {
   return a[0] - b[0] || lexical(a[1], b[1])
 }
 
-type Link<K> = [K, K, string, number, number]
-type Entry<K, V> = [K, V] | Link<K>
-type Range<K> = { from?: K; to?: K; reverse?: boolean }
-
 // Each root is either an inline leaf or a reference to [height, entries].
 // Validate the full node and its parent bounds before exposing even one row.
 function tree<K, V>(
@@ -66,7 +63,7 @@ function tree<K, V>(
 ) {
   function inspect(raw: unknown, height: number, parent?: Link<K>) {
     check(Array.isArray(raw))
-    const rows: Entry<K, V>[] = []
+    const rows: Row<K, V>[] = []
     let previous: K | undefined
     let count = 0,
       bytes = 0
@@ -106,7 +103,7 @@ function tree<K, V>(
   }
 
   const data = object(root)
-  let inline: Entry<K, V>[] | undefined
+  let inline: Row<K, V>[] | undefined
   let top: { ref: string; height: number } | undefined
   if ('inline' in data) {
     check(Object.keys(data).length === 1 && Array.isArray(data.inline))
@@ -120,34 +117,22 @@ function tree<K, V>(
   }
   // A batch can seek the same leaf for hundreds of IDs. Reuse its validated
   // rows only while the operation's bounded byte cache still owns the bytes.
-  const parsed = new WeakMap<Uint8Array, { parent?: Link<K>; rows: Entry<K, V>[] }>()
-  async function* scan(load: Load, range: Range<K> = {}): AsyncGenerator<[K, V]> {
-    async function* visit(height: number, parent?: Link<K>): AsyncGenerator<[K, V]> {
-      let rows = inline
-      if (!rows) {
-        const bytes = await load(parent ? parent[2] : top!.ref)
-        const hit = parsed.get(bytes)
-        if (hit && hit.parent === parent) rows = hit.rows
-        else {
-          const node = json(bytes)
-          check(Array.isArray(node) && node.length === 2 && node[0] === height)
-          rows = inspect(node[1], height, parent)
-          check(rows.length)
-          parsed.set(bytes, { parent, rows })
-        }
-      }
-      for (let i = 0; i < rows.length; i++) {
-        const row = rows[range.reverse ? rows.length - i - 1 : i]
-        const last = row.length === 2 ? row[0] : row[1]
-        if (range.from !== undefined && order(last, range.from) < 0) continue
-        if (range.to !== undefined && order(row[0], range.to) > 0) continue
-        if (row.length === 2) yield row
-        else yield* visit(height - 1, row)
-      }
+  const parsed = new WeakMap<Uint8Array, { parent?: Link<K>; rows: Row<K, V>[] }>()
+  return function scan(load: Load, range: Range<K> = {}) {
+    async function read(height: number, parent?: Link<K>) {
+      if (inline) return inline
+      const bytes = await load(parent ? parent[2] : top!.ref)
+      const hit = parsed.get(bytes)
+      if (hit && hit.parent === parent) return hit.rows
+      const node = json(bytes)
+      check(Array.isArray(node) && node.length === 2 && node[0] === height)
+      const rows = inspect(node[1], height, parent)
+      check(rows.length)
+      parsed.set(bytes, { parent, rows })
+      return rows
     }
-    yield* visit(top?.height ?? 1)
+    return scanTree(top?.height ?? 1, read, order, range)
   }
-  return scan
 }
 
 function directory(raw: unknown, clock: number) {

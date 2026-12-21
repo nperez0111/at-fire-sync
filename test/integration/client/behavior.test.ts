@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createCipheriv, createHmac, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { test } from 'vitest'
 import {
   createClient,
@@ -9,24 +9,8 @@ import {
 } from '../../../packages/client/index.ts'
 import { Store } from '../../../src/core/store.ts'
 import { testApp, testDevice } from '../../support/app.ts'
+import { pair, record, snapshot, type Payload } from './firefox.ts'
 import { space } from '../../support/space.ts'
-
-type Payload = { id: string; [field: string]: unknown }
-
-// Seed wire values directly: older Firefox payloads aren't necessarily valid SDK create inputs.
-function encrypted(key: Buffer, value: Payload) {
-  const iv = randomBytes(16)
-  const cipher = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv)
-  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(value)), cipher.final()]).toString(
-    'base64',
-  )
-  const hmac = createHmac('sha256', key.subarray(32)).update(ciphertext).digest('hex')
-  return {
-    id: value.id,
-    modified: 1,
-    payload: JSON.stringify({ ciphertext, IV: iv.toString('base64'), hmac }),
-  }
-}
 
 async function withFirefox(
   name: string,
@@ -39,19 +23,13 @@ async function withFirefox(
   const recoveryKey = '1700000000000-' + root.toString('base64url')
   const kid = await deriveKeyId(recoveryKey)
   const key = randomBytes(64)
-  const keys = encrypted(root, {
+  const keys = record(root, {
     id: 'keys',
-    default: [key.subarray(0, 32).toString('base64'), key.subarray(32).toString('base64')],
+    default: pair(key),
     collections: {},
   })
   const pds = space(did, kid)
-  await pds.seed({
-    modified: 1,
-    collections: {
-      ':crypto': { modified: 1, items: { ':keys': keys } },
-      [':' + name]: { modified: 1, items: { [':' + payload.id]: encrypted(key, payload) } },
-    },
-  })
+  await pds.seed(snapshot({ crypto: [keys], [name]: [record(key, payload)] }))
   const db = new Store(':memory:')
   try {
     const issue = await testDevice(db, origin, did, kid)

@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { isObject } from './wire.js'
 
 // Valibot issues can contain plaintext passwords or other sensitive inputs.
 export function parse<T extends v.GenericSchema>(schema: T, value: unknown): v.InferOutput<T> {
@@ -8,9 +9,7 @@ export function parse<T extends v.GenericSchema>(schema: T, value: unknown): v.I
 }
 
 // Keep the full object on the write path, including unknown Firefox fields.
-const jsonObject = v.custom<Record<string, unknown>>(
-  (value) => value !== null && typeof value === 'object' && !Array.isArray(value),
-)
+const jsonObject = v.custom<Record<string, unknown>>(isObject)
 const string = v.string()
 export const nonempty = v.pipe(string, v.nonEmpty())
 export const integer = v.pipe(v.number(), v.safeInteger())

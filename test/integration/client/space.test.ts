@@ -11,6 +11,7 @@ import { hash } from '../../../src/core/crypto.ts'
 import { collection, ref } from '../../../src/space/personal.ts'
 import { marker } from '../../support/generation.ts'
 import { space } from '../../support/space.ts'
+import { snapshot } from './firefox.ts'
 
 const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 const keyId = '1700000000000-' + 'A'.repeat(22)
@@ -52,20 +53,16 @@ test('direct PDS reads use the configured Space, binding proof and format 3 wire
   const k = Buffer.alloc(64).toString('base64url')
   assert.equal(await deriveSpaceProof('1700000000000-' + k), hash('AT Firefox binding v1:' + k))
   const f = fixture('org.example.test.private')
-  await f.seed({
-    modified: 3,
-    collections: {
-      ':bookmarks': {
-        modified: 3,
-        items: {
-          ':z': { id: 'z', payload: 'z', modified: 3, sortindex: -1 },
-          ':y': { id: 'y', payload: 'y', modified: 3, expires: 1 },
-          ':x,y': { id: 'x,y', payload: 'x', modified: 3 },
-          ':a': { id: 'a', payload: 'a', modified: 1 },
-        },
-      },
-    },
-  })
+  await f.seed(
+    snapshot({
+      bookmarks: [
+        { id: 'z', payload: 'z', modified: 3, sortindex: -1 },
+        { id: 'y', payload: 'y', modified: 3, expires: 1 },
+        { id: 'x,y', payload: 'x', modified: 3 },
+        { id: 'a', payload: 'a', modified: 1 },
+      ],
+    }),
+  )
   const snap = await f.storage.open(keyId)
   assert.ok(!('commit' in snap))
   assert.deepEqual([...snap.collections], [['bookmarks', 3]])
@@ -183,12 +180,7 @@ test('policy, generation and pinned head are mandatory on each read', async () =
 
 test('rejects inconsistent directories, oversized responses and oversized raw manifests', async () => {
   const f = fixture()
-  await f.seed({
-    modified: 1,
-    collections: {
-      ':forms': { modified: 1, items: { ':a': { id: 'a', modified: 1, payload: 'data' } } },
-    },
-  })
+  await f.seed(snapshot({ forms: [{ id: 'a', modified: 1, payload: 'data' }] }))
   const head = f.records.get(f.head)
   const root = JSON.parse(inflateRawSync(Buffer.from(head.manifest, 'base64')).toString())
   root.collections.inline[0][1].ids.inline[0][1] = 0

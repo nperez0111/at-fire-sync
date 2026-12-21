@@ -1,4 +1,17 @@
-import { sealed, type LocalCrypto, type Snapshot } from './types.js'
+import { SyncConflictError } from './storage.js'
+import { sealed, type LocalCrypto, type Snapshot, type WriteResult } from './types.js'
+
+// The head can change while reading the affected records, before commit.
+export function conditional<T extends unknown[]>(write: (...args: T) => Promise<WriteResult>) {
+  return async (...args: T): Promise<WriteResult> => {
+    try {
+      return await write(...args)
+    } catch (error) {
+      if (error instanceof SyncConflictError) return { status: 'conflict' }
+      throw error
+    }
+  }
+}
 
 // The first replacement is the operation's target; related records follow in wire order.
 export async function commitEncrypted(
