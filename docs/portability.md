@@ -62,7 +62,7 @@ key allows a fresh token exchange. The test checks that the old Hawk
 credentials fail, then reads `crypto/keys` with the new credentials,
 verifies its HMAC and decrypts it using the saved key.
 
-For an optional manual Firefox recovery drill, `pnpm test:desktop` runs
+CI runs the Firefox recovery drill with `pnpm test:desktop`. The drill runs
 without external networking. It uses real Firefox ESR and the application's
 routes, with simulated AT OAuth consent, Space provider and first-host
 passkey authenticator.

@@ -93,9 +93,8 @@ pnpm exec playwright install --with-deps --only-shell chromium
 pnpm test:browser
 ```
 
-CI builds and tests the Docker image. Only reproduce this locally when
-debugging packaging. Firefox ESR is manual only, for rare cases that need
-a real Firefox profile. `pnpm test:desktop` runs Firefox ESR in the offline
+CI builds and tests the production Docker image and runs a separate Firefox
+ESR recovery drill. To reproduce the drill locally, `pnpm test:desktop` runs Firefox ESR in the offline
 `at-fire-sync-desktop` image with two populated profiles,
 local TLS, a fixed DID and an in-memory Space. It seeds data before changing the
 account server, checks encrypted storage and verifies that the receiving profile

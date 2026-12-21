@@ -5,7 +5,8 @@
 [CI](../.github/workflows/ci.yml) runs on branch and `v*` tag pushes, pull
 requests, manual dispatch and Mondays at 04:17 UTC. It runs:
 
-- `pnpm check`, `pnpm test` and a separate Chromium suite (`pnpm test:browser`).
+- `pnpm check`, `pnpm test`, the Firefox ESR recovery drill (`pnpm test:desktop`)
+  and the Chromium suite (`pnpm test:browser`).
 - The recovery drill below, `bash scripts/test-cluster.sh` and `bash scripts/cutover/test.sh`.
 - Production image builds and `bash scripts/test-image.sh <image>` on both
   architectures, including read-only runtime and temporary storage checks.
