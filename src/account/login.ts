@@ -1,6 +1,7 @@
 import { IdentityResolverError } from '@atproto-labs/identity-resolver'
 import { OAuthResolverError } from '@atproto/oauth-client-node'
 import { accountTransaction } from './transaction.ts'
+import { canSignIn } from './signups.ts'
 import { keys } from '../core/keys.ts'
 import { getCookie, type H3Event } from 'h3'
 import type { RequestContext } from '../http/context.ts'
@@ -150,12 +151,21 @@ export async function callback(ctx: RequestContext, event: H3Event) {
   check(pending && Number.isSafeInteger(pending.started), 403)
   const { started, mobile } = pending
   const target = mobile ? '/connect' : destination(pending.target)
-  const loginFlow: LoginFlow = { started }
-  const result = await authorization.run(loginFlow, () => oauth.callback(url.searchParams))
+  const loginFlow: LoginFlow = { started, signups: ctx.signups }
+  const refused = () => showPicker(ctx, event, { target, mobile, error: 'closed' })
+  let result
+  try {
+    result = await authorization.run(loginFlow, () => oauth.callback(url.searchParams))
+  } catch (error) {
+    // The provider client can wrap errors from its credential store.
+    if (loginFlow.refused) return refused()
+    throw error
+  }
   // The account isn't known at /login. Don't turn an older, still outstanding
   // OAuth flow into a new browser session after that account has been reset.
   const current = () => currentLogin(db, result.session.did, started)
   await current()
+  if (!(await canSignIn(db, ctx.signups, result.session.did))) return refused()
   // Only connection flows need a preflight. Account pages check access on use.
   if (target === '/connect' || target === '/pair') {
     const flow = mobile ? 'mobile' : target === '/pair' ? 'pair' : 'signin'

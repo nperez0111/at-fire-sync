@@ -53,7 +53,8 @@ export type SigninPage = {
   target: Destination
   picker?: string
   handle?: string
-  error?: 'handle' | 'provider' | 'denied' | 'unavailable' | 'expired'
+  closed?: boolean
+  error?: 'handle' | 'provider' | 'denied' | 'unavailable' | 'expired' | 'closed'
 }
 
 // The internal API succeeds when it supplies a retry form. The rendered
@@ -69,6 +70,7 @@ export function signinStatus(
     denied: 403,
     unavailable: 503,
     expired: 403,
+    closed: 403,
   }[error]
   if (response) {
     response.status = status

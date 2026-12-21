@@ -35,6 +35,7 @@ export const keys = {
   deletedAt: family('deleted-at'),
 
   link: family('link'),
+  member: family('member'),
   uid: family('uid'),
   session: family('session'),
   access: family('access'),

@@ -6,10 +6,21 @@ import { type Context } from '../http/context.ts'
 import { lookupHandle } from './handle.ts'
 import { continuityBinding } from './page-binding.ts'
 import { perAccount } from './pending.ts'
+import { canSignIn, type SignupPolicy } from './signups.ts'
 import { markChecked, recentlyChecked } from '../oauth/checks.ts'
 
 export const browserLifetime = 365 * 86400
 const restoreOnce = perAccount<boolean>()
+
+type BrowserConfig = Pick<Context, 'db' | 'oauth'> & { signups: SignupPolicy }
+
+// A session issued before registration closed may still be waiting for setup.
+// Treat it as signed out before renewing it or contacting the provider.
+export async function browserDid({ db, signups }: BrowserConfig, browser: string) {
+  const did = await db.get(keys.browser(browser))
+  if (did && signups && !(await canSignIn(db, signups, did))) return
+  return did
+}
 
 function cookie(event: H3Event, name: string, value: string) {
   setCookie(event, name, value, {
@@ -42,7 +53,7 @@ export async function checkBrowser(
 
 export async function renewBrowser(
   event: H3Event,
-  config: Pick<Context, 'db' | 'oauth'>,
+  config: BrowserConfig,
   sid: string,
   timings?: Context['timings'],
   signal?: AbortSignal,
@@ -50,8 +61,9 @@ export async function renewBrowser(
   // The revocation check may be shared with another request. Stop waiting
   // before renewal so its late completion cannot issue a cookie or render data.
   signal?.throwIfAborted()
-  const key = keys.browser(hash(sid))
-  const pending = config.db.get(key).then(async (did) => {
+  const browser = hash(sid)
+  const key = keys.browser(browser)
+  const pending = browserDid(config, browser).then(async (did) => {
     if (!did) return false
     await checkBrowser(config, did, event.url.pathname, timings)
     return true
@@ -66,7 +78,7 @@ export async function renewBrowser(
     : await pending
   if (checked && (await config.db.get(key))) {
     await config.db.renew(key, browserLifetime)
-    await config.db.renew(keys.continuity(hash(sid)), browserLifetime)
+    await config.db.renew(keys.continuity(browser), browserLifetime)
     cookie(event, '__Host-session', sid)
   }
 }

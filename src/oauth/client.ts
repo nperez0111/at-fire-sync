@@ -1,5 +1,6 @@
 import { accountTransaction } from '../account/transaction.ts'
 import { revokeBrowsers } from '../account/revoke.ts'
+import { canSignIn, type SignupPolicy } from '../account/signups.ts'
 import { generateKeyPairSync } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { hash, random } from '../core/crypto.ts'
@@ -13,7 +14,12 @@ import { forgetCheck } from './checks.ts'
 
 // The SDK persists tokens before returning the authenticated DID to our callback.
 // Check the flow there too, so an outstanding login cannot restore a deleted grant.
-export type LoginFlow = { started: number; issued?: string }
+export type LoginFlow = {
+  started: number
+  issued?: string
+  signups?: SignupPolicy
+  refused?: boolean
+}
 type Callback = (LoginFlow | { did: string; browser: string }) & { generation?: string }
 export const authorization = new AsyncLocalStorage<Callback>()
 
@@ -68,7 +74,14 @@ export function grantStore(db: Store) {
     if (!flow) return false
     if ('did' in flow)
       check(flow.did === did && (await db.get(keys.browser(flow.browser))) === did, 403)
-    else await currentLogin(db, did, flow.started)
+    else {
+      await currentLogin(db, did, flow.started)
+      // Check the provider's DID before the SDK can replace a local grant.
+      if (flow.signups && !(await canSignIn(db, flow.signups, did))) {
+        flow.refused = true
+        check(false, 403)
+      }
+    }
     return true
   }
   return {

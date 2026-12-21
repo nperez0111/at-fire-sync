@@ -53,6 +53,10 @@ function showTopics() {
       details, a signing secret and a key fingerprint. A secure cookie keeps you signed in across
       browser restarts.
     </p>
+    <p>
+      After you reset Sync, the server remembers that your account identifier (DID) completed setup
+      so you can reconnect if sign-ups close. Deleting your account removes this record.
+    </p>
     <p class="notice">
       <strong>On a shared device,</strong> go to <a href="/settings">Dashboard</a>, open “Menu” on
       mobile, then select your handle or “Profile” and choose “Sign out”.

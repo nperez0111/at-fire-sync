@@ -18,6 +18,8 @@ services:
       DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?Set DB_ENCRYPTION_KEY to 64 hex digits}
       ORIGIN: ${ORIGIN:?Set ORIGIN to your public HTTPS origin}
       SPACE_TYPE: ${SPACE_TYPE:-com.nickthesick.at-fire-sync.space}
+      SIGNUPS: ${SIGNUPS-open}
+      SIGNUPS_ALLOW: ${SIGNUPS_ALLOW:-}
     ports: ['127.0.0.1:8000:8000']
     volumes: ['sync:/data']
 volumes:
