@@ -1,5 +1,13 @@
 # Night Flight video
 
+For the 31-second **Your browser, unlocked** launch film, run
+`bash media/render.sh --launch` with the prerequisites below. This writes
+`media/at-fire-sync-launch.mp4` and a silent master, leaving the intro intact.
+`media/launch.cjs` contains the scene timing, copy and animated sample records.
+Preview with `bash media/render.sh --launch media/preview.png 2 5 11 15 17 20 25 30`.
+
+## Original intro
+
 From the repository root, run `bash media/render.sh` with Node.js 26, npm
 and FFmpeg with libx264 and AAC support. Set `FFMPEG` to the executable
 path if it isn't on your PATH. The script installs its drawing dependencies
