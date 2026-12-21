@@ -10,15 +10,26 @@ from recovery import check_pending_reveal
 
 origin="https://127.0.0.1:8443"
 
+def poll(check, attempts, failure=None, interval=.1):
+    for _ in range(attempts):
+        if check():
+            return
+        time.sleep(interval)
+    if failure is not None:
+        raise failure
+
+def script_waiter(m, attempts):
+    def wait(expr):
+        poll(lambda: m.execute_script("return "+expr), attempts, AssertionError(expr))
+    return wait
+
 def load_key_file(m, value, message):
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/"at-fire-sync-recovery-key.txt"
         path.write_bytes((value+"\r\n").encode())
         m.find_element("id","key-file").send_keys(str(path))
-        for _ in range(50):
-            if message in m.find_element("id","key-file-result").text:return
-            time.sleep(.1)
-        raise AssertionError("File selection did not give the expected feedback")
+        poll(lambda: message in m.find_element("id","key-file-result").text,
+             50, AssertionError("File selection did not give the expected feedback"))
 
 def chrome(m, code):
     with m.using_context("chrome"):
@@ -140,20 +151,14 @@ def pending_receipt(m,operation,submit):
     assert gate(operation)=='armed'
     try:
         submit()
-        for _ in range(100):
-            if gate('status')=='waiting':break
-            time.sleep(.05)
-        else:raise AssertionError(f'{operation} was not submitted')
+        poll(lambda: gate('status')=='waiting', 100,
+             AssertionError(f'{operation} was not submitted'), interval=.05)
         yield
     finally:
         gate('release')
 
 def check_bookmark_sync(m):
-    def wait(expr):
-        for _ in range(100):
-            if m.execute_script("return "+expr):return
-            time.sleep(.1)
-        raise AssertionError(expr)
+    wait=script_waiter(m, 100)
 
     def click(selector):
         m.find_element("css selector",selector).click()
@@ -188,21 +193,21 @@ def check_bookmark_sync(m):
             manager_row(title, pending=True)
 
     def sync():
-        for _ in range(60):
-            if chrome(m,"""
-              if (Service.locked) return false;
-              await Service.sync({why:"user"});
-              return Service.status.sync === "success.sync";
-            """):return
-            time.sleep(.5)
-        raise AssertionError("Bookmark sync did not finish")
+        poll(lambda: chrome(m,"""
+          if (Service.locked) return false;
+          await Service.sync({why:"user"});
+          return Service.status.sync === "success.sync";
+        """), 60, AssertionError("Bookmark sync did not finish"), interval=.5)
+
+    def lock_library(control):
+        click('[popovertarget="workspace-profile"]')
+        button(m,'Lock Sync data')
+        wait(f"document.querySelector('{control}:enabled')")
 
     click('nav[aria-label="Workspace"] a[href="/bookmarks"]')
     ready(m,'/bookmarks')
     wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
-    click('[popovertarget="workspace-profile"]')
-    button(m,'Lock Sync data')
-    wait("document.querySelector('#passkey:enabled')")
+    lock_library('#passkey')
     click("#passkey")
     wait("""document.querySelector('#rows button[title="Bookmarks Toolbar"]')""")
     folders=m.find_element('xpath',"//*[@id='folders']//button[normalize-space()='Firefox folders']")
@@ -283,9 +288,7 @@ def check_bookmark_sync(m):
     sync()
     assert chrome(m,"""return !(await PlacesUtils.bookmarks.fetch({
       url:"https://example.org/at-fire-sync-manager"}));""")
-    click('[popovertarget="workspace-profile"]')
-    button(m,'Lock Sync data')
-    wait("document.querySelector('#entry #backup:enabled')")
+    lock_library('#entry #backup')
     assert m.execute_script("""return !document.querySelector('#backup').value &&
       !document.querySelector('#find, #rows, #folders, #library') &&
       !document.body.textContent.includes('AT Firefox integration bookmark')""")
@@ -301,6 +304,10 @@ def check_device_access(m, *, linked):
     assert devices.is_displayed() and devices.text.startswith('Synced devices on this server')
 
 def check_handle_picker(m):
+    def unlinked_devices():
+        ready(m,'/settings/clients')
+        check_device_access(m,linked=False)
+
     check_setup(m)
     visit(m,origin+"/pair#channel_id=fixture&channel_key=example")
     ready(m,'/signin')
@@ -328,8 +335,7 @@ def check_handle_picker(m):
     wait_for(m,"document.querySelector('[role=combobox][aria-expanded=false]')?.value==='alice.example.org'",'Enter did not accept the suggestion')
     field.clear()
     field.send_keys("unlisted.example.org\ue007")
-    ready(m,'/settings/clients')
-    check_device_access(m,linked=False)
+    unlinked_devices()
     assert m.execute_async_script("""
       const done=arguments[arguments.length-1]
       fetch('/settings/clients').then(r=>r.text()).then(html=>{
@@ -344,8 +350,7 @@ def check_handle_picker(m):
     m.navigate(origin+"/narrow")
     m.switch_to_frame(m.find_element('css selector','iframe'))
     try:
-        ready(m,'/settings/clients')
-        check_device_access(m,linked=False)
+        unlinked_devices()
         def click(label):
             m.find_element('css selector',f'[aria-label^="{label}"]').click()
         click('More options for ')
@@ -385,8 +390,7 @@ def check_handle_picker(m):
         button(m,'Disconnect')
         wait_for(m,"document.body.innerText.includes('My laptop disconnected')",
                  'Expected confirmation that My laptop disconnected')
-        ready(m,'/settings/clients')
-        check_device_access(m,linked=False)
+        unlinked_devices()
         assert m.execute_script("""return !document.querySelector('#devices .af-client, [aria-label="More options for My laptop"]') &&
           !document.querySelector('#devices').textContent.includes('My laptop')"""), 'Disconnected device still listed'
         wait_for(m,"document.querySelector('#devices').innerText.includes('to set up Firefox')",
@@ -411,11 +415,7 @@ def check_handle_picker(m):
 
 def check_passkeys(m,original):
     visit(m,origin+"/settings/recovery")
-    def wait(expr):
-        for _ in range(60):
-            if m.execute_script("return "+expr):return
-            time.sleep(.1)
-        raise AssertionError(expr)
+    wait=script_waiter(m, 60)
     wait("document.querySelector('#add-passkey:not([hidden])')")
     m.find_element("css selector","#recovery-options summary").click()
     m.find_element("id","reveal-key").click()
@@ -474,6 +474,40 @@ def check_destructive_controls(m,target):
     ready(m,'/settings')
     assert encrypted_collections(m) and post_recovery_bookmark(m)
     print("PASS: account deletion and reset required explicit confirmation; cancellation preserved Sync data")
+
+def check_pairing(m, original):
+    def render_qr(expression, failure):
+        poll(lambda: m.execute_script(expression), 40, RuntimeError(failure), interval=.25)
+
+    visit(m,origin+"/pair/supp?state=fixture#channel_id=fixture&channel_key=example")
+    assert m.execute_script("return document.documentElement.dataset.cleanPairRoute === 'true'")
+    m.find_element("id","qr-action").click()
+    # The invalid channel reaches /pair/join. A lost fragment would
+    # instead prompt for a new scan without contacting the server.
+    wait_for(m, "document.querySelector('#qr-controls output').textContent.includes('Pairing expired')",
+             "The phone did not receive the captured pairing channel")
+    print("PASS: initial router URL excludes pairing credentials and the phone can claim them")
+    visit(m,origin+"/pair")
+    assert m.execute_script("return !localStorage.getItem('at-fire-sync:recovery').includes(arguments[0])",script_args=[original])
+    render_qr("""const c=document.querySelector('#qr-image');
+        return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000""",
+        "Pairing QR did not render")
+    timer = m.find_element("css selector","[role=timer]")
+    initial = timer.text
+    poll(lambda: timer.text != initial, 20,
+         RuntimeError("Pairing countdown did not advance"), interval=.15)
+    print("PASS: Firefox rendered the pairing QR and countdown without prompting")
+    m.execute_script("localStorage.setItem('at-fire-sync:recovery','invalid')")
+    visit(m,origin+"/pair")
+    poll(lambda: m.execute_script("return !!document.querySelector('#manual-key')?.offsetWidth"), 50)
+    m.find_element("css selector","#manual-key summary").click()
+    m.find_element("id","qr-action").click()
+    poll(lambda: m.execute_script("return document.querySelector('#qr-controls output').textContent.includes('saved recovery key')"),
+         20, RuntimeError("Pairing did not show a recovery key error"))
+    m.find_element("xpath","//button[normalize-space()='Unlock with passkey']").click()
+    render_qr("return document.querySelector('#qr-image').clientWidth>0",
+              "Pairing fallback did not render")
+    assert m.execute_script("return localStorage.getItem('at-fire-sync:recovery') !== 'invalid'")
 
 def run_profile(recovery=None, space=None, *, readback=False):
     target="https://127.0.0.2:8443" if space or readback else origin
@@ -559,9 +593,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
                 assert m.execute_script("return !document.querySelector('#key-saved') && !localStorage.getItem('at-fire-sync:recovery')")
                 field=m.find_element("id","recovery")
                 assert field.get_attribute("autocomplete") == "current-password"
-                for _ in range(50):
-                    if field.is_displayed():break
-                    time.sleep(.1)
+                poll(field.is_displayed, 50)
                 assert m.execute_script("return document.querySelector('#unlock-passkey').hidden && document.querySelector('#manual-key').open")
                 assert not m.find_element("id","unlock-passkey").is_displayed()
                 if readback:
@@ -570,19 +602,15 @@ def run_profile(recovery=None, space=None, *, readback=False):
                     before=space.read_bytes()
                     field.send_keys(different_key(recovery))
                     m.find_element("id","key-submit").click()
-                    for _ in range(100):
-                        if m.execute_script("return document.querySelector('output').textContent.startsWith('Recovery key does not match')"):break
-                        time.sleep(.1)
-                    else:raise RuntimeError("Expected wrong-key rejection on the new host")
+                    poll(lambda: m.execute_script("return document.querySelector('output').textContent.startsWith('Recovery key does not match')"),
+                         100, RuntimeError("Expected wrong-key rejection on the new host"))
                     assert space.read_bytes()==before
                     print("PASS: new host rejected a well-formed wrong key without changing the Space")
                     field.clear()
                     load_key_file(m,recovery,"loaded from the file")
                 m.find_element("id","key-submit").click()
             else:
-                for _ in range(50):
-                    if m.execute_script("return !document.querySelector('#unlock-passkey').hidden"):break
-                    time.sleep(.1)
+                poll(lambda: m.execute_script("return !document.querySelector('#unlock-passkey').hidden"), 50)
                 assert not m.find_element("id","recovery").is_displayed()
                 m.find_element("id","unlock-passkey").click()
             for _ in range(100):
@@ -595,45 +623,7 @@ def run_profile(recovery=None, space=None, *, readback=False):
                 assert_local_bookmark(m, "after sign-in")
             if not recovery:
                 check_passkeys(m,original)
-                visit(m,origin+"/pair/supp?state=fixture#channel_id=fixture&channel_key=example")
-                assert m.execute_script("return document.documentElement.dataset.cleanPairRoute === 'true'")
-                m.find_element("id","qr-action").click()
-                # The invalid channel reaches /pair/join. A lost fragment would
-                # instead prompt for a new scan without contacting the server.
-                wait_for(m, "document.querySelector('#qr-controls output').textContent.includes('Pairing expired')",
-                         "The phone did not receive the captured pairing channel")
-                print("PASS: initial router URL excludes pairing credentials and the phone can claim them")
-                visit(m,origin+"/pair")
-                assert m.execute_script("return !localStorage.getItem('at-fire-sync:recovery').includes(arguments[0])",script_args=[original])
-                for _ in range(40):
-                    if m.execute_script("""const c=document.querySelector('#qr-image');
-                        return c.clientWidth>0 && c.width===320 && c.toDataURL().length>2000"""):break
-                    time.sleep(.25)
-                else:raise RuntimeError("Pairing QR did not render")
-                timer = m.find_element("css selector","[role=timer]")
-                initial = timer.text
-                for _ in range(20):
-                    if timer.text != initial:break
-                    time.sleep(.15)
-                else:raise RuntimeError("Pairing countdown did not advance")
-                print("PASS: Firefox rendered the pairing QR and countdown without prompting")
-                m.execute_script("localStorage.setItem('at-fire-sync:recovery','invalid')")
-                visit(m,origin+"/pair")
-                for _ in range(50):
-                    if m.execute_script("return !!document.querySelector('#manual-key')?.offsetWidth"):break
-                    time.sleep(.1)
-                m.find_element("css selector","#manual-key summary").click()
-                m.find_element("id","qr-action").click()
-                for _ in range(20):
-                    if m.execute_script("return document.querySelector('#qr-controls output').textContent.includes('saved recovery key')"):break
-                    time.sleep(.1)
-                else:raise RuntimeError("Pairing did not show a recovery key error")
-                m.find_element("xpath","//button[normalize-space()='Unlock with passkey']").click()
-                for _ in range(40):
-                    if m.execute_script("return document.querySelector('#qr-image').clientWidth>0"):break
-                    time.sleep(.25)
-                else:raise RuntimeError("Pairing fallback did not render")
-                assert m.execute_script("return localStorage.getItem('at-fire-sync:recovery') !== 'invalid'")
+                check_pairing(m,original)
                 m.navigate(origin+"/at-fire-sync-tab")
             # Login starts a background sync. Waiting for its lock shouldn't
             # consume the manual sync attempts on a busy test host.
