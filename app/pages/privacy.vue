@@ -1,7 +1,3 @@
-<script setup lang="ts">
-import '../components/public/privacy-topics.css'
-</script>
-
 <template>
   <article class="privacy wrap">
     <h1 id="privacy" tabindex="-1">Privacy</h1>
@@ -230,5 +226,64 @@ p {
 h1 + p {
   font-size: 1.2rem;
   text-wrap: pretty;
+}
+.privacy-topics {
+  margin-block: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--panel);
+}
+:where(.privacy-topics) > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(0.5rem, 2vw, 0.8rem);
+  padding: 1rem clamp(0.75rem, 3vw, 1.1rem);
+  list-style: none;
+  border-radius: inherit;
+  cursor: pointer;
+  font: 650 1rem/1.35 var(--sans);
+  color: var(--accent);
+}
+.privacy-topics > summary::-webkit-details-marker {
+  display: none;
+}
+.privacy-topics > summary::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.2rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-20%) rotate(45deg);
+}
+.privacy-topics[open] > summary::after {
+  transform: translateY(20%) rotate(225deg);
+}
+.privacy-topics > summary:is(:hover, :focus-visible, :target),
+.privacy-topics a:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+.privacy-topics nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0.75rem;
+  font: 550 0.93rem/1.35 var(--sans);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 23rem) {
+  .privacy-topics nav {
+    grid-template-columns: 1fr;
+  }
+}
+.privacy-topics a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem;
+  border-radius: 0.5rem;
+  outline-offset: -2px;
 }
 </style>

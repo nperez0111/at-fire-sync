@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { collectionPath, signinTarget, signinStatus, type SigninPage } from '../../shared/auth'
+import {
+  collectionPath,
+  libraryPath,
+  signinTarget,
+  signinStatus,
+  type SigninPage,
+} from '../../shared/auth'
 import ActorPicker from '../components/auth/ActorPicker.vue'
 
 const { picker } = useRoute().query
@@ -18,9 +24,7 @@ if (session && page.target === '/settings' && !picker && !page.error) {
     signedIn.value = await session().catch(() => false)
   })
 }
-const library =
-  ['/bookmarks', '/zen', '/passwords', '/history', '/devices'].includes(page.target) ||
-  collectionPath(page.target)
+const library = libraryPath(page.target)
 const headings: Partial<Record<SigninPage['target'], string>> = {
   '/passwords': 'Open your Firefox passwords',
   '/devices': 'Open your synced devices',
@@ -169,11 +173,6 @@ h2 {
 }
 .alternative p {
   margin: 0.4rem 0 0.8rem;
-}
-@media (max-width: 32rem) {
-  form :deep([data-continue]) {
-    width: 100%;
-  }
 }
 .firefox {
   margin-bottom: 0.75rem;

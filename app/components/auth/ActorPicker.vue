@@ -154,6 +154,11 @@ onBeforeUnmount(() => {
 .picker {
   margin: 8px 0 18px;
 }
+@media (max-width: 32rem) {
+  [data-continue] {
+    width: 100%;
+  }
+}
 #handle {
   margin: 0;
 }

@@ -24,6 +24,15 @@ img {
   width: clamp(34px, 6vw, 44px);
   height: auto;
 }
+@media (max-width: 30rem) {
+  .brand.compact {
+    width: 44px;
+    justify-content: center;
+  }
+  .compact span {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   img {
     transition: transform 180ms ease-out;

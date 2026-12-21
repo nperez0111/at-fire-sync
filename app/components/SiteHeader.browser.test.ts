@@ -1,13 +1,12 @@
 import { expect, test, vi } from 'vitest'
-import { page } from 'vitest/browser'
 import { createSSRApp, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import { viewport } from '../../test/support/mount-browser'
 import SiteHeader from './SiteHeader.vue'
 import '../assets/css/base.css'
 
 for (const signedIn of [false, true]) {
   test(`public navigation fits one row including the 404 (signed in: ${signedIn})`, async () => {
-    const { innerWidth, innerHeight } = window
     const state = ref(false)
     vi.stubGlobal('useRequestEvent', () => ({
       context: { navigationSession: async () => signedIn },
@@ -34,7 +33,7 @@ for (const signedIn of [false, true]) {
         signedIn ? ['Dashboard', '/settings'] : ['Log in', '/signin'],
       ])
       for (const width of [320, 390, 481, 1024]) {
-        await page.viewport(width, 700)
+        await viewport(width, 700)
         await document.fonts.ready
         const bounds = links.map((a) => a.getBoundingClientRect())
         expect(
@@ -47,7 +46,6 @@ for (const signedIn of [false, true]) {
       app.unmount()
       root.remove()
       vi.unstubAllGlobals()
-      await page.viewport(innerWidth, innerHeight)
     }
   })
 }

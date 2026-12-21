@@ -1,21 +1,16 @@
 import { expect, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { createApp, h, Suspense } from 'vue'
+import { asyncPage, mountBrowser } from '../../test/support/mount-browser'
 import Connect from './connect.vue'
 
 test('a Space check can be retried, but fresh sign-in starts in Firefox', async ({
   onTestFinished,
 }) => {
   vi.stubGlobal('usePageData', async () => ({ unavailable: true, status: 503 }))
-  const root = document.createElement('div')
-  document.body.append(root)
-  const app = createApp({ render: () => h(Suspense, null, { default: () => h(Connect) }) })
   onTestFinished(() => {
-    app.unmount()
-    root.remove()
     vi.unstubAllGlobals()
   })
-  app.mount(root)
+  const root = mountBrowser(asyncPage(Connect))
   await expect
     .element(page.getByRole('link', { name: 'Try again' }))
     .toHaveAttribute('href', '/connect')

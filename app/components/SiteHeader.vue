@@ -19,7 +19,7 @@ function current(href: string) {
 
 <template>
   <header class="mast wrap">
-    <SiteBrand class="home" :aria-current="current('/')" />
+    <SiteBrand class="compact" :aria-current="current('/')" />
     <nav aria-label="Main">
       <a href="/setup" :aria-current="current('/setup')">Setup</a>
       <a href="/privacy" :aria-current="current('/privacy')">Privacy</a>
@@ -106,15 +106,6 @@ nav a[aria-current] {
   }
   .account {
     padding-inline: 0.6em;
-  }
-}
-@media (max-width: 30rem) {
-  .home {
-    width: 44px;
-    justify-content: center;
-  }
-  .home :deep(span) {
-    display: none;
   }
 }
 </style>
