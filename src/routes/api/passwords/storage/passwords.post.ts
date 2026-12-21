@@ -1,4 +1,4 @@
-import { passwordUpdate } from '../../../../account/collections.ts'
+import { protectedUpdate } from '../../../../account/collections.ts'
 import { handler } from '../../../../http/handler.ts'
 
-export default handler(passwordUpdate, { boundPostLimit: 270 * 1024 })
+export default handler((ctx) => protectedUpdate(ctx, 'passwords'), { boundPostLimit: 270 * 1024 })

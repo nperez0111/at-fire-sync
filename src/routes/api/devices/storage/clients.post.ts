@@ -1,4 +1,4 @@
-import { deviceUpdate } from '../../../../account/collections.ts'
+import { protectedUpdate } from '../../../../account/collections.ts'
 import { handler } from '../../../../http/handler.ts'
 
-export default handler(deviceUpdate, { boundPostLimit: 270 * 1024 })
+export default handler((ctx) => protectedUpdate(ctx, 'clients'), { boundPostLimit: 270 * 1024 })

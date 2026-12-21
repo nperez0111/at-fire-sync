@@ -59,10 +59,17 @@ export async function trustBinding(context: Context, link: Link | undefined, con
   )
 }
 
-export async function checkPage(context: Context) {
-  const { db, did, browser, req, origin } = context
-  check(req.headers.origin === origin, 403)
+// Checks the request snapshot. Recheck session ownership after remote work
+// or inside the lock before using it for a write.
+export function boundPage(context: Context) {
+  const { did, browser, req } = context
   checkCurrent(did && browser && req.headers['x-account-binding'] === pageBinding(context))
-  checkCurrent((await db.get(keys.browser(browser))) === did)
   return { did, browser }
+}
+
+export async function checkPage(context: Context) {
+  check(context.req.headers.origin === context.origin, 403)
+  const page = boundPage(context)
+  checkCurrent((await context.db.get(keys.browser(page.browser))) === page.did)
+  return page
 }

@@ -166,10 +166,10 @@ to that directory.
 - `account/` coordinates browser sign-in, connection, pairing, passkeys,
   settings and reset. `oauth/` owns AT client configuration, grant checks and
   preflight. Firefox client credentials are a separate trust boundary.
-- `account/browser-records.ts` checks the page binding, then verifies the
-  session, Sync proof and generation under the Sync lock. `account/bookmarks.ts` and
-  `account/collections.ts` restrict which collections and operations each
-  route permits. Keep device and password writes on their dedicated routes.
+- `account/collections.ts` selects the permitted collection and edit mode for
+  each route. `account/browser-records.ts` checks the page binding, then validates
+  the operation, session, Sync proof and generation under the Sync lock.
+  Keep device and password writes on their dedicated routes.
 - `client/collections/` opens scoped snapshots and keys in the browser.
   Settings previews use the read-only reader. Feature modules own edits,
   pagination and cache policy. History keeps the encrypted key bundle for
