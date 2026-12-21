@@ -1,5 +1,19 @@
 const base = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
 
+export function secureBootstrap(html: { head: string[]; bodyAppend: string[] }, nonce: string) {
+  // Rocket Loader recreates scripts without their CSP nonce. Exclude the whole
+  // startup sequence, including inline config, with data-cfasync before src.
+  const stamp = (chunk: string) =>
+    chunk.replace(/<(script|style)(?=[\s>])/g, (_, tag) =>
+      tag === 'script'
+        ? `<script data-cfasync="false" nonce="${nonce}"`
+        : `<style nonce="${nonce}"`,
+    )
+  // Never authorize page markup or body teleports.
+  html.head = html.head.map(stamp)
+  html.bodyAppend = html.bodyAppend.map(stamp)
+}
+
 export function pagePolicy(path: string, nonce: string) {
   const policy = `${base}; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'`
   const page = path.toLowerCase().replace(/\/+$/, '')

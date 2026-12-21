@@ -91,6 +91,8 @@ def check_setup(m):
         visit(m,origin+"/privacy")
     print("PASS: theme controls persist across server-rendered pages")
     visit(m,origin+'/setup')
+    wait_for(m, """document.querySelector('button[aria-label^="Copy "]')""",
+             "Direct /setup load did not mount the Copy controls")
     for device,path in [('Android','/setup/android'),('iPhone / iPad','/setup/ios'),('Desktop','/setup')]:
         m.find_element('link text',device).click()
         ready(m,path)

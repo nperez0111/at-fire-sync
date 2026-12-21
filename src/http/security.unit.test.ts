@@ -1,5 +1,30 @@
 import { expect, test } from 'vitest'
-import { pagePolicy, secureHeaders } from './security.ts'
+import { pagePolicy, secureBootstrap, secureHeaders } from './security.ts'
+
+test('Rocket Loader skips the entire nonce-protected Nuxt startup sequence', () => {
+  const html = {
+    head: [
+      '<script type="importmap">{}</script><script>theme()</script>',
+      '<style>body{}</style><script src="/_nuxt/app.js" type="module"></script>',
+    ],
+    bodyPrepend: ['<script>teleport()</script>'],
+    body: ['<script>page()</script>'],
+    bodyAppend: [
+      '<script>window.__NUXT__.config={}</script><script type="application/json">[]</script>',
+    ],
+  }
+  secureBootstrap(html, 'fixture')
+  const script = '<script data-cfasync="false" nonce="fixture"'
+  expect(html.head).toEqual([
+    `${script} type="importmap">{}</script>${script}>theme()</script>`,
+    `<style nonce="fixture">body{}</style>${script} src="/_nuxt/app.js" type="module"></script>`,
+  ])
+  expect(html.bodyAppend).toEqual([
+    `${script}>window.__NUXT__.config={}</script>${script} type="application/json">[]</script>`,
+  ])
+  expect(html.bodyPrepend).toEqual(['<script>teleport()</script>'])
+  expect(html.body).toEqual(['<script>page()</script>'])
+})
 
 test('only the picker may contact Bluesky; key entry cannot submit a form', () => {
   for (const path of [
