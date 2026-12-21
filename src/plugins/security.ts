@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { definePlugin } from 'nitro'
-import { pagePolicy, secureHeaders } from '../http/security.ts'
+import { pagePolicy, secureBootstrap, secureHeaders } from '../http/security.ts'
 
 export default definePlugin(({ hooks }) => {
   hooks.hook('render:html', (html, { event }) => {
@@ -12,11 +12,7 @@ export default definePlugin(({ hooks }) => {
         (chunk) => !chunk.startsWith('<script>window.__NUXT_DEV_ERROR__='),
       )
     }
-    // Only authorize Nuxt's head and bootstrap tags. Never stamp page markup.
-    const stamp = (chunk: string) =>
-      chunk.replace(/<(script|style)(?=[\s>])/g, `<$1 nonce="${nonce}"`)
-    html.head = html.head.map(stamp)
-    html.bodyAppend = html.bodyAppend.map(stamp)
+    secureBootstrap(html, nonce)
     // Vite reads the nonce from this meta element for CSS hot updates.
     if (import.meta.dev) html.head.unshift(`<meta property="csp-nonce" nonce="${nonce}">`)
     event.res.headers.set('content-security-policy', pagePolicy(event.url.pathname, nonce))

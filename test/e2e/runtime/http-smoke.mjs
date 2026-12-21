@@ -166,14 +166,25 @@ console.log('Production routing and authentication passed.')
 // HTML. Exclude speculative prefetches and scripts loaded after interaction.
 const sizes = new Map()
 for (const path of ['/', '/setup', '/privacy', '/signin', '/bookmarks?demo']) {
-  const html = await (await request(path, 200, browser)).text()
+  const response = await request(path, 200, browser)
+  const html = await response.text()
+  const policy = response.headers.get('content-security-policy')
+  const nonce = policy?.match(/script-src 'self' 'nonce-([^']+)'(?:;|$)/)?.[1]
+  assert.ok(nonce, `Missing strict script policy for ${path}`)
+  assert.ok(html.includes('window.__NUXT__.config='), `Missing runtime config for ${path}`)
+  let hasEntry = false
   const scripts = new Set()
   for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    if (tag.startsWith('<script')) {
+      assert.ok(tag.includes(` nonce="${nonce}"`), `Script nonce mismatch for ${path}`)
+      assert.ok(tag.split(/\ssrc=/)[0].includes(' data-cfasync="false"'), `Rocket Loader: ${path}`)
+      if (tag.includes(' type="module"') && tag.includes(' src="/_nuxt/')) hasEntry = true
+    }
     if (tag.startsWith('<link') && !tag.includes('rel="modulepreload"')) continue
     const src = tag.match(/\s(?:src|href)="(\/_nuxt\/[^"]+\.js)"/)?.[1]
     if (src) scripts.add(src)
   }
-  assert.ok(scripts.size, `No initial JavaScript found for ${path}`)
+  assert.ok(hasEntry && scripts.size, `No initial JavaScript entry found for ${path}`)
   let bytes = 0
   for (const src of scripts) {
     if (!sizes.has(src)) {
