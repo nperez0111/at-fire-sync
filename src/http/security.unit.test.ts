@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { pagePolicy, secureBootstrap, secureHeaders } from './security.ts'
 
-test('Rocket Loader skips the entire nonce-protected Nuxt startup sequence', () => {
+test('only Nuxt head and bootstrap scripts and styles receive the CSP nonce', () => {
   const html = {
     head: [
       '<script type="importmap">{}</script><script>theme()</script>',
@@ -14,7 +14,7 @@ test('Rocket Loader skips the entire nonce-protected Nuxt startup sequence', () 
     ],
   }
   secureBootstrap(html, 'fixture')
-  const script = '<script data-cfasync="false" nonce="fixture"'
+  const script = '<script nonce="fixture"'
   expect(html.head).toEqual([
     `${script} type="importmap">{}</script>${script}>theme()</script>`,
     `<style nonce="fixture">body{}</style>${script} src="/_nuxt/app.js" type="module"></script>`,
