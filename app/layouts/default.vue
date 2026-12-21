@@ -18,14 +18,6 @@ useHead(() => ({
     { rel: 'manifest', href: '/manifest.webmanifest' },
     { rel: 'icon', href: '/mark.svg', type: 'image/svg+xml' },
     { rel: 'apple-touch-icon', href: '/icon-192.png' },
-    {
-      rel: 'preload',
-      href: '/allo-latin.woff2',
-      as: 'font',
-      type: 'font/woff2',
-      crossorigin: 'anonymous',
-    },
-    ...(path.value === '/' ? [{ rel: 'preload', href: '/flight.svg', as: 'image' } as const] : []),
     ...(path.value ? [{ rel: 'canonical', href: canonical.value } as const] : []),
   ],
 }))

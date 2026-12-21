@@ -3,6 +3,20 @@ import PublicFAQ from '~/components/public/FAQ.vue'
 import DeviceIcon from '~/components/setup/DeviceIcon.vue'
 import { devices } from '~/components/setup/devices'
 
+// Prioritize the hero font and artwork only on the homepage.
+useHead({
+  link: [
+    {
+      rel: 'preload',
+      href: '/allo-latin.woff2',
+      as: 'font',
+      type: 'font/woff2',
+      crossorigin: 'anonymous',
+    },
+    { rel: 'preload', href: '/flight.svg', as: 'image' },
+  ],
+})
+
 // The public page middleware shares this lookup with SiteHeader. Wait for it
 // here too, since the header and page can render concurrently.
 const signedIn = useState('navigation-session', () => false)

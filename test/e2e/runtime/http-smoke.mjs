@@ -168,6 +168,14 @@ const sizes = new Map()
 for (const path of ['/', '/setup', '/privacy', '/signin', '/bookmarks?demo']) {
   const response = await request(path, 200, browser)
   const html = await response.text()
+  const fontHints = [...html.matchAll(/<link\b[^>]*href="\/allo-latin\.woff2"[^>]*>/gi)]
+  assert.equal(fontHints.length, path === '/' ? 1 : 0, `Unexpected Allo preload count for ${path}`)
+  if (path === '/') {
+    const [tag] = fontHints[0]
+    assert.match(tag, /rel="preload"/)
+    assert.match(tag, /as="font"/)
+    assert.match(tag, /crossorigin="anonymous"/)
+  }
   const policy = response.headers.get('content-security-policy')
   const nonce = policy?.match(/script-src 'self' 'nonce-([^']+)'(?:;|$)/)?.[1]
   assert.ok(nonce, `Missing strict script policy for ${path}`)
