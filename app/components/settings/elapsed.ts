@@ -1,4 +1,11 @@
 const relative = new Intl.RelativeTimeFormat('en')
+
+export function recordedDate(seconds?: number) {
+  if (!seconds) return
+  const date = new Date(seconds * 1000)
+  if (Number.isFinite(date.getTime())) return date
+}
+
 export function elapsed(date: Date, now: number) {
   const seconds = (date.getTime() - now) / 1000
   const age = Math.abs(seconds)

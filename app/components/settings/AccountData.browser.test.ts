@@ -1,12 +1,14 @@
 import { expect, onTestFinished, test, vi } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
-import { createApp, h, nextTick, Suspense } from 'vue'
+import { userEvent } from 'vitest/browser'
+import { createApp, nextTick } from 'vue'
 import CollectionPage from '../../pages/settings/collections/[collection].vue'
 import { forgetBrowser } from '../../../src/client/browser-access'
 import { derive } from '../../../src/client/keys.js'
 import { trust } from '../../../src/client/library-trust'
 import { openInspector } from '../../../src/client/inspector'
 import type { AccountPageData } from '../../../shared/settings'
+import { asyncPage, mountBrowser, viewport, visit } from '../../../test/support/mount-browser'
+import { historyTotals } from '../../../test/support/settings-browser'
 import AccountData from './AccountData.vue'
 import '../../assets/css/base.css'
 
@@ -16,15 +18,7 @@ vi.mock('../../../src/client/inspector', async (original) => ({
 }))
 
 function render(status: AccountPageData['status'], linked = true) {
-  const root = document.createElement('div')
-  document.body.append(root)
-  const app = createApp(AccountData, { status, linked })
-  app.mount(root)
-  onTestFinished(() => {
-    app.unmount()
-    root.remove()
-  })
-  return root
+  return mountBrowser(AccountData, { status, linked })
 }
 
 const types = [
@@ -52,9 +46,10 @@ const types = [
   'readinglist',
   'a'.repeat(32),
 ]
-function fixtures(names: string[]) {
+
+function collectionTotals() {
   return Object.fromEntries(
-    names.map((name, i) => [
+    types.map((name, i) => [
       name,
       {
         count: 250 - i * 10,
@@ -68,8 +63,8 @@ function fixtures(names: string[]) {
 test.each([320, 390, 1024])(
   'each collection is a single inspector target at %ipx',
   async (width) => {
-    await page.viewport(width, 800)
-    const root = render({ collections: fixtures(types) })
+    await viewport(width, 800)
+    const root = render({ collections: collectionTotals() })
     await nextTick()
     const rows = [...root.querySelectorAll<HTMLElement>('ul li')]
     expect(rows).toHaveLength(types.length)
@@ -140,7 +135,7 @@ test.each([320, 390, 1024])(
 test.each([390, 1024])(
   'navigate from Account into the inspector and back at %ipx',
   async (width) => {
-    await page.viewport(width, 800)
+    await viewport(width, 800)
     const key = '1700000000000-' + 'A'.repeat(86)
     const { kid } = await derive(key.match(/^(\d+)-(.+)$/))
     const account = {
@@ -150,19 +145,17 @@ test.each([390, 1024])(
       trustBinding: 'link',
       keyId: kid,
     }
-    const initial = { href: location.href, state: history.state }
+    visit('/settings/account#data', null)
     const host = document.createElement('div')
     document.body.append(host)
     let app: ReturnType<typeof createApp> | undefined
     onTestFinished(async () => {
       app?.unmount()
       host.remove()
-      history.replaceState(initial.state, '', initial.href)
       vi.unstubAllGlobals()
       await forgetBrowser(account.did)
     })
-    history.replaceState(null, '', '/settings/account#data')
-    const root = render({ collections: fixtures(types) })
+    const root = render({ collections: collectionTotals() })
     const list = root.querySelector('ul')!
     vi.stubGlobal(
       'fetch',
@@ -191,7 +184,7 @@ test.each([390, 1024])(
       event.preventDefault()
       history.pushState(null, '', link.href)
       root.hidden = true
-      app = createApp(() => h(Suspense, null, { default: () => h(CollectionPage) }))
+      app = createApp(asyncPage(CollectionPage))
       app.mount(host)
     })
     async function back() {
@@ -280,7 +273,7 @@ test('collections show payload share in descending byte order and link to their 
 test('rounded sizes preserve tiny shares without exposing raw byte counts', () => {
   const root = render({
     collections: {
-      history: { modified: 1, count: 18, bytes: 1572864 },
+      history: historyTotals,
       tabs: { modified: 1, count: 1, bytes: 1 },
     },
   })

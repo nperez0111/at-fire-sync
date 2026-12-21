@@ -1,6 +1,7 @@
-import { afterEach, expect, onTestFinished as cleanup, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { createApp, h, Suspense, type Component } from 'vue'
+import type { Component } from 'vue'
+import { asyncPage, mountBrowser, viewport } from '../../../test/support/mount-browser'
 import Recovery from '../../pages/settings/recovery.vue'
 import DeleteAccount from '../../pages/settings/delete.vue'
 import Reset from '../../pages/reset.vue'
@@ -9,28 +10,22 @@ import '../../assets/css/base.css'
 vi.mock('../../../src/client/passkey.js', () => ({ supported: async () => true }))
 vi.mock('../../../src/client/session.js', () => ({ recalled: async () => null }))
 
-function mount(component: Component, pending = false, unlinked = false) {
+function mount(component: Component, { pending = false, unlinked = false } = {}) {
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
   vi.stubGlobal('usePageData', async () =>
     unlinked
       ? { unlinked: true }
       : { did: 'did:plc:test', binding: 'session', checksum: 'test', csrf: 'test', pending },
   )
-  vi.stubGlobal('fetch', async () =>
+  const request = vi.fn(async () =>
     Response.json({ entries: [{ name: 'Phone', envelope: { id: 'phone' } }] }),
   )
-  const root = document.createElement('div')
-  document.body.append(root)
-  const app = createApp({ render: () => h(Suspense, null, { default: () => h(component) }) })
-  app.mount(root)
-  return () => {
-    app.unmount()
-    root.remove()
-  }
+  vi.stubGlobal('fetch', request)
+  mountBrowser(asyncPage(component))
+  return request
 }
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
 
 async function checkSecondaryLink(name: string, href: string) {
   const link = page.getByRole('link', { name, exact: true })
@@ -41,11 +36,9 @@ async function checkSecondaryLink(name: string, href: string) {
   expect(element.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
 }
 
-test('saved key checks and passkey recovery are discoverable before reset on a phone', async ({
-  onTestFinished,
-}) => {
-  await page.viewport(320, 640)
-  onTestFinished(mount(Recovery))
+test('saved key checks and passkey recovery are discoverable before reset on a phone', async () => {
+  await viewport(320, 640)
+  mount(Recovery)
   await expect.element(page.getByText('Keep your working devices signed in.')).toBeVisible()
   await expect.element(page.getByText(/does not expire.*15 minutes/)).toBeVisible()
   const key = page.getByLabelText('Saved recovery key')
@@ -60,13 +53,9 @@ test('saved key checks and passkey recovery are discoverable before reset on a p
   expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
 })
 
-test('unlinked recovery explains the server boundary without loading passkeys', async ({
-  onTestFinished,
-}) => {
-  await page.viewport(390, 740)
-  onTestFinished(mount(Recovery, false, true))
-  const request = vi.fn()
-  vi.stubGlobal('fetch', request)
+test('unlinked recovery explains the server boundary without loading passkeys', async () => {
+  await viewport(390, 740)
+  const request = mount(Recovery, { unlinked: true })
   await expect.element(page.getByText(/Firefox isn’t linked to this account/)).toBeVisible()
   await expect.element(page.getByText(/key saved in this browser can unlock/)).toBeVisible()
   await expect.element(page.getByText(/Keep your working devices signed in/)).toBeVisible()
@@ -82,8 +71,8 @@ test('unlinked recovery explains the server boundary without loading passkeys', 
   expect(request).not.toHaveBeenCalled()
 })
 
-test('reset offers recovery before reauthentication', async ({ onTestFinished }) => {
-  onTestFinished(mount(Reset))
+test('reset offers recovery before reauthentication', async () => {
+  mount(Reset)
   const recovery = page.getByRole('link', { name: 'Review recovery options' })
   await expect.element(recovery).toHaveAttribute('href', '/settings/recovery')
   expect(recovery.element()).toHaveClass('pill', 'primary')
@@ -95,10 +84,8 @@ test('reset offers recovery before reauthentication', async ({ onTestFinished })
   await checkSecondaryLink('Cancel', '/settings/account#reset')
 })
 
-test('an interrupted reset keeps the retry warning instead of suggesting recovery', async ({
-  onTestFinished,
-}) => {
-  onTestFinished(mount(Reset, true))
+test('an interrupted reset keeps the retry warning instead of suggesting recovery', async () => {
+  mount(Reset, { pending: true })
   await expect.element(page.getByRole('alert')).toBeVisible()
   await expect.element(page.getByText(/Sync is blocked until the reset finishes/)).toBeVisible()
   await expect
@@ -107,11 +94,9 @@ test('an interrupted reset keeps the retry warning instead of suggesting recover
   await checkSecondaryLink('Cancel', '/settings')
 })
 
-test('account deletion offers a secondary link back to account settings', async ({
-  onTestFinished,
-}) => {
-  await page.viewport(320, 640)
-  onTestFinished(mount(DeleteAccount))
+test('account deletion offers a secondary link back to account settings', async () => {
+  await viewport(320, 640)
+  mount(DeleteAccount)
   await checkSecondaryLink('Cancel', '/settings/account#reset')
   expect(document.querySelector('form')?.getAttribute('action')).toBe('/settings/delete/login')
   expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
@@ -123,7 +108,7 @@ test.each([
   { name: 'interrupted reset', component: Reset, pending: true },
   { name: 'account deletion', component: DeleteAccount, pending: false },
 ])('$name actions have equal heights and space between them', async ({ component, pending }) => {
-  cleanup(mount(component, pending, component === Recovery))
+  mount(component, { pending, unlinked: component === Recovery })
   await expect
     .element(
       page.getByRole('link', {
@@ -132,15 +117,16 @@ test.each([
     )
     .toBeVisible()
   for (const width of [320, 1024]) {
-    await page.viewport(width, 800)
-    const [first, second] = [...document.querySelectorAll('.account-actions .pill')].map(
-      (element) => element.getBoundingClientRect(),
-    )
+    await viewport(width, 800)
+    const actions = document.querySelectorAll('.account-actions .pill')
+    expect(actions).toHaveLength(2)
+    const [first, second] = [...actions].map((element) => element.getBoundingClientRect())
     expect(first.height).toBeGreaterThanOrEqual(44)
     expect(second.height).toBe(first.height)
-    expect(
-      width === 320 ? second.top - first.bottom : second.left - first.right,
-    ).toBeGreaterThanOrEqual(12)
+    // Unlinked recovery puts each action in its own section even on desktop.
+    const stacked = component === Recovery || width === 320
+    const gap = stacked ? second.top - first.bottom : second.left - first.right
+    expect(gap).toBeGreaterThanOrEqual(12)
     expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
   }
 })

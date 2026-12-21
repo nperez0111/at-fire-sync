@@ -3,6 +3,7 @@ import type { SettingsData } from '../../../shared/settings'
 import { overview } from '../../../src/client/overview'
 import { useBrowserTrust } from '../../composables/useBrowserTrust'
 import { useWorkspaceSummary } from '../../composables/useWorkspaceSummary'
+import { useClock } from './useClock'
 
 const key: InjectionKey<ReturnType<typeof provideOverview>> = Symbol('overview')
 
@@ -13,7 +14,7 @@ export function provideOverview(source: () => SettingsData) {
   const info = computed(() => overview(account.value, summary.status.value))
   // This only gates presentation. Each preview still verifies its own access.
   const unlocked = computed(() => browser.trust.value === 'automatic' && !browser.pending.value)
-  const context = { account, browser, info, unlocked, ...summary }
+  const context = { account, browser, info, unlocked, now: useClock(30_000), ...summary }
   provide(key, context)
   return context
 }

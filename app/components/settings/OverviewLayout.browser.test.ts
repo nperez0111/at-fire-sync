@@ -314,15 +314,9 @@ test('Overview icons stay compact at 900 × 620, even before styles load', async
   }
 })
 
-test('jumping opens a device beyond the first batch and focuses its disclosure', async () => {
+test('showing more devices focuses the first newly visible device', async () => {
   await page.viewport(1280, 720)
   const { root } = await mountOverview(true, true, true)
-  const picker = root.querySelector<HTMLSelectElement>('.tabs-tile select')!
-  picker.selectedIndex = 7
-  picker.dispatchEvent(new Event('change'))
-  await expect.element(page.getByRole('button', { name: /Browser 6/ })).toHaveFocus()
-  expect(document.activeElement).toHaveAttribute('aria-expanded', 'true')
-  expect(picker.selectedIndex).toBe(0)
   const more = root.querySelector<HTMLButtonElement>('.devices-tile .more')!
   more.focus()
   await userEvent.keyboard('{Enter}')
@@ -341,13 +335,13 @@ test('local tab search opens matches and restores browsing state on clear', asyn
   await search.fill('calendar')
   await expect.element(page.getByText('Found 6 tabs · 6 devices on this page')).toBeVisible()
   expect(tile.querySelectorAll('li a')).toHaveLength(6)
-  expect(tile.querySelectorAll('select option')).toHaveLength(7)
+  expect(tile.querySelectorAll('.toggle[aria-expanded=true]')).toHaveLength(6)
   await search.fill('books.example')
   await expect.element(page.getByText('Found 55 tabs on this page')).toBeVisible()
   expect(tile.querySelectorAll('li a')).toHaveLength(6)
   await search.fill('previous.example')
   await expect.element(page.getByText('No matching tabs on this page.')).toBeVisible()
-  expect(tile.querySelector('.groups, select')).toBeNull()
+  expect(tile.querySelector('.groups')).toBeNull()
   await page.getByRole('button', { name: 'Clear tab search' }).click()
   await expect.element(search).toHaveFocus()
   expect(tile.querySelectorAll('li a')).toHaveLength(15)
@@ -369,6 +363,11 @@ test.each([1760, 880, 390, 320])('tab disclosures use page scrolling at %ipx', a
   const toggles = list.querySelectorAll<HTMLButtonElement>('.toggle')
   expect(tile.querySelector('.total')!.textContent).toBe('69 tabs · 7 devices on this page')
   expect(tile.querySelector('a[href="/devices"]')).toBeNull()
+  expect(tile.querySelector('select')).toBeNull()
+  expect(tile.querySelector('input')!.getBoundingClientRect().width).toBeCloseTo(
+    list.getBoundingClientRect().width,
+    1,
+  )
   expect(tile.scrollWidth).toBeLessThanOrEqual(tile.clientWidth)
   expect(toggles).toHaveLength(6)
   expect(toggles[0]).toHaveAttribute('aria-expanded', 'true')
@@ -379,7 +378,7 @@ test.each([1760, 880, 390, 320])('tab disclosures use page scrolling at %ipx', a
   for (const el of [list, root.querySelector('.devices-tile ul')!]) {
     expect(el.scrollHeight).toBeLessThanOrEqual(el.clientHeight + 1)
   }
-  for (const control of tile.querySelectorAll('button, a, select, input')) {
+  for (const control of tile.querySelectorAll('button, a, input')) {
     expect(control.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
   }
   rows[5].focus()
@@ -401,10 +400,12 @@ test.each([1760, 880, 390, 320])('tab disclosures use page scrolling at %ipx', a
   list.querySelector<HTMLButtonElement>(':scope > .more')!.focus()
   await userEvent.keyboard('{Enter}')
   expect(list.querySelectorAll('.toggle')[6]).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(list.querySelectorAll('.toggle')[6]).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('button', { name: 'Next', exact: true }).click()
   await expect.element(page.getByText('Page 2')).toBeVisible()
   await expect.element(page.getByText('No web tabs on this page.')).toBeVisible()
-  expect(tile.querySelector('.toggle, select, li a')).toBeNull()
+  expect(tile.querySelector('.toggle, li a')).toBeNull()
   await page.getByRole('button', { name: 'Previous', exact: true }).click()
   await expect.element(page.getByText('Page 1')).toBeVisible()
   expect(tile.querySelectorAll('[aria-expanded=true]')).toHaveLength(1)

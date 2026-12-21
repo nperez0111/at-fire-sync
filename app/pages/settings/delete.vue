@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import type { ResetData } from '../../../shared/settings'
-import Confirmation from '../../components/settings/Confirmation.vue'
-import AccountBack from '../../components/settings/AccountBack.vue'
+import ResetForm from '../../components/settings/ResetForm.vue'
+import AccountSheet from '../../components/settings/AccountSheet.vue'
 
-const { confirming, did, originalBinding, pending, erase, csrf } =
-  await usePageData<ResetData>('/api/settings/delete')
+const data = await usePageData<ResetData>('/api/settings/delete')
+const { confirming, did, pending, erase } = data
 </script>
 
 <template>
-  <section class="sheet deletion">
-    <AccountBack href="/settings/account#reset">Back to reset &amp; deletion</AccountBack>
-    <h1>
-      {{ confirming ? 'Confirm AT Fire Sync account deletion' : 'Delete AT Fire Sync account' }}
-    </h1>
-    <p>Atmosphere account ID <code>{{ did }}</code></p>
+  <AccountSheet
+    class="deletion"
+    back-href="/settings/account#reset"
+    back-label="Back to reset &amp; deletion"
+    :heading="confirming ? 'Confirm AT Fire Sync account deletion' : 'Delete AT Fire Sync account'"
+    :did="did"
+  >
     <p v-if="pending" role="alert">
       Space deletion is incomplete. Some records may already be gone. Your devices are disconnected
       and Sync is blocked until you finish erasing the data.
@@ -24,8 +25,7 @@ const { confirming, did, originalBinding, pending, erase, csrf } =
       AT Fire Sync.
     </p>
     <p>Your Atmosphere account, other AT collections and local copies on your devices are kept.</p>
-    <form method="post" :action="confirming ? '/settings/delete' : '/settings/delete/login'">
-      <input type="hidden" name="csrf" :value="csrf" />
+    <ResetForm action="/settings/delete" :data="data">
       <div class="space-choice" :class="{ erasing: erase || pending }">
         <strong v-if="confirming || pending">
           {{
@@ -58,27 +58,10 @@ const { confirming, did, originalBinding, pending, erase, csrf } =
           Save your recovery key so you can reconnect later.
         </p>
       </div>
-      <Confirmation
-        v-if="confirming"
-        :did="did"
-        :original-binding="originalBinding"
-        :label="erase ? 'Delete account and erase Sync data' : 'Delete account only'"
-      />
-      <template v-else>
-        <p>
-          Sign in again with the same Atmosphere account to review your choice. This clears saved
-          access in this browser even if you cancel at confirmation.
-        </p>
-        <div class="account-actions">
-          <button class="pill primary">Sign in again to continue</button>
-          <a class="pill" href="/settings/account#reset">Cancel</a>
-        </div>
-      </template>
-    </form>
-  </section>
+    </ResetForm>
+  </AccountSheet>
 </template>
 
-<style scoped src="../../components/settings/account-actions.css"></style>
 <style scoped>
 .space-choice.erasing,
 .space-choice:has(:checked) {

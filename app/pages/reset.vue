@@ -1,19 +1,20 @@
 <script setup lang="ts">
 import type { ResetData } from '../../shared/settings'
-import Confirmation from '../components/settings/Confirmation.vue'
-import AccountBack from '../components/settings/AccountBack.vue'
+import ResetForm from '../components/settings/ResetForm.vue'
+import AccountSheet from '../components/settings/AccountSheet.vue'
 
-const { confirming, did, originalBinding, pending, csrf } =
-  await usePageData<ResetData>('/api/reset')
+const data = await usePageData<ResetData>('/api/reset')
+const { confirming, did, pending } = data
 </script>
 
 <template>
-  <section class="sheet reset">
-    <AccountBack href="/settings/account#reset">Back to reset &amp; deletion</AccountBack>
-    <h1>
-      {{ confirming ? 'Permanently delete Firefox Sync data?' : 'Reset Firefox Sync' }}
-    </h1>
-    <p>Atmosphere account ID <code>{{ did }}</code></p>
+  <AccountSheet
+    class="reset"
+    back-href="/settings/account#reset"
+    back-label="Back to reset &amp; deletion"
+    :heading="confirming ? 'Permanently delete Firefox Sync data?' : 'Reset Firefox Sync'"
+    :did="did"
+  >
     <p v-if="pending" role="alert">
       Reset is incomplete. Devices are disconnected and some data may already be gone. Check your
       provider’s Space permissions and retry. Sync is blocked until the reset finishes.
@@ -38,38 +39,11 @@ const { confirming, did, originalBinding, pending, csrf } =
       Back up your devices first. Local copies stay on your devices and can sync again when you
       reconnect. Stop any other Sync servers using this Space.
     </p>
-    <form method="post" :action="confirming ? '/reset' : '/reset/login'">
-      <input type="hidden" name="csrf" :value="csrf" />
-      <Confirmation
-        v-if="confirming"
-        :did="did"
-        :original-binding="originalBinding"
-        label="Delete Sync data and disconnect all devices"
-      />
-      <template v-else>
-        <p>
-          Sign in again with the same Atmosphere account to review the reset. This clears saved
-          access in this browser even if you cancel at confirmation.
-        </p>
-        <div class="account-actions">
-          <button class="pill" :class="{ primary: pending }">Sign in again to reset Sync</button>
-          <a class="pill" :href="pending ? '/settings' : '/settings/account#reset'">Cancel</a>
-        </div>
-      </template>
-    </form>
-  </section>
+    <ResetForm action="/reset" :data="data" />
+  </AccountSheet>
 </template>
 
-<style scoped src="../components/settings/account-actions.css"></style>
 <style scoped>
-.reset form button.pill {
-  border: 1px solid currentColor;
-  background: transparent;
-  color: var(--error);
-}
-.reset form button.pill:hover {
-  background: color-mix(in srgb, var(--error) 10%, var(--paper));
-}
 .reset h2 {
   font-size: 1.35rem;
   line-height: 1.2;

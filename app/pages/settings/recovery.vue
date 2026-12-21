@@ -2,7 +2,8 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import KeyEntry from '../../components/KeyEntry.vue'
 import PasskeyPanel from '../../components/PasskeyPanel.vue'
-import AccountBack from '../../components/settings/AccountBack.vue'
+import AccountActions from '../../components/settings/AccountActions.vue'
+import AccountSheet from '../../components/settings/AccountSheet.vue'
 import { validateKey } from '../../../src/client/verify.ts'
 
 const data = await usePageData<{ unlinked: true } | { checksum: string; binding: string }>(
@@ -43,12 +44,12 @@ async function verify() {
 }
 </script>
 <template>
-  <section class="sheet security">
-    <AccountBack v-if="linked" href="/settings/account#security">
-      Back to account security
-    </AccountBack>
-    <AccountBack v-else href="/settings">Back to overview</AccountBack>
-    <h1>Passkeys &amp; recovery</h1>
+  <AccountSheet
+    class="security"
+    :back-href="linked ? '/settings/account#security' : '/settings'"
+    :back-label="linked ? 'Back to account security' : 'Back to overview'"
+    heading="Passkeys &amp; recovery"
+  >
     <template v-if="!linked">
       <section class="unlinked">
         <h2>Firefox isn’t linked to this account on this server</h2>
@@ -56,9 +57,9 @@ async function verify() {
           A key saved in this browser can unlock data in your Space. Saving it doesn’t connect
           Firefox to this server.
         </p>
-        <div class="account-actions">
+        <AccountActions>
           <a class="pill primary" href="/settings/account#data">View Space collections</a>
-        </div>
+        </AccountActions>
       </section>
       <section class="unlinked">
         <h2>Find your recovery key</h2>
@@ -78,9 +79,9 @@ async function verify() {
           <strong>Expecting existing data?</strong> If you see a new key, stop and check your
           account and server address.
         </p>
-        <div class="account-actions">
+        <AccountActions>
           <a class="pill" href="/setup">Firefox setup instructions</a>
-        </div>
+        </AccountActions>
       </section>
     </template>
     <p v-else class="guidance">
@@ -116,9 +117,8 @@ async function verify() {
       </p>
       <a class="pill" href="/reset">Review reset options</a>
     </section>
-  </section>
+  </AccountSheet>
 </template>
-<style scoped src="../../components/settings/account-actions.css"></style>
 <style scoped>
 .security :deep(:is(section, dialog)) {
   color: var(--ink);

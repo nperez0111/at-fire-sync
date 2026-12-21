@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { forgetBrowser } from '../../../src/client/browser-access'
+import AccountActions from './AccountActions.vue'
 
 const props = defineProps<{ label: string; did: string; originalBinding?: string }>()
 
@@ -27,10 +28,10 @@ onMounted(() => {
       autocomplete="off"
       spellcheck="false"
     />
-    <div class="account-actions">
+    <AccountActions>
       <button class="pill primary destructive">{{ label }}</button>
       <button class="pill" name="cancel" value="yes" formnovalidate>Cancel</button>
-    </div>
+    </AccountActions>
   </div>
 </template>
 
@@ -54,8 +55,6 @@ onMounted(() => {
 .pill.primary.destructive {
   background: #ad2438;
   color: white;
-  white-space: normal;
-  font-size: 1rem;
 }
 .pill.primary.destructive:hover {
   background: #90192c;

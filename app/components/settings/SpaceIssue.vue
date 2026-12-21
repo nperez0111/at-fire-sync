@@ -35,6 +35,7 @@ defineEmits<{ retry: [] }>()
   margin: 0.75rem 0;
 }
 .space-issue .pill {
+  min-height: 44px;
   padding: 0.55rem 0.85rem;
   font-size: 0.88rem;
   border-color: var(--border);

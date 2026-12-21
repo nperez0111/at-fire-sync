@@ -1,8 +1,8 @@
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import { createApp } from 'vue'
+import { mountBrowser, viewport, visit } from '../../../test/support/mount-browser'
+import { historyTotals } from '../../../test/support/settings-browser'
 import type { AccountPageData } from '../../../shared/settings'
-import { type BrowserTrustState } from '../../../src/client/browser-access'
 import AccountPanel from './AccountPanel.vue'
 import '../../assets/css/base.css'
 
@@ -18,32 +18,21 @@ const account = {
   binding: 'session',
   keyId: 'generation',
   trustBinding: 'browser',
-  linked: true,
-  status: {},
 }
 
-function render(
-  state: BrowserTrustState = 'automatic',
-  linked = true,
-  status: AccountPageData['status'] = {},
-) {
-  void state
-  const root = document.createElement('div')
-  document.body.append(root)
-  const app = createApp(AccountPanel, { account: { ...account, linked, status } })
-  app.mount(root)
+function render(status: AccountPageData['status'] = {}, linked = true) {
   onTestFinished(() => {
-    app.unmount()
-    root.remove()
     vi.resetAllMocks()
     vi.unstubAllGlobals()
   })
-  return root
+  return mountBrowser(AccountPanel, { account: { ...account, linked, status } })
 }
 
 test('identity links to recovery and the protected reset and deletion pages', async () => {
-  const root = render('none')
-  await expect.element(page.getByText(account.name)).toBeVisible()
+  const root = render()
+  await expect
+    .element(page.getByRole('heading', { name: `@${account.name}`, exact: true }))
+    .toBeVisible()
   await expect.element(page.getByText(account.did)).not.toBeVisible()
   root.querySelector('summary')!.click()
   await expect.element(page.getByText(account.did)).toBeVisible()
@@ -58,7 +47,7 @@ test('identity links to recovery and the protected reset and deletion pages', as
 })
 
 test('Security links to recovery and device access without showing browser key state', async () => {
-  const root = render('none')
+  const root = render()
   await expect.element(page.getByRole('link', { name: 'Passkeys & recovery' })).toBeVisible()
   const section = root.querySelector('#security')!
   expect(section.querySelector('button, [role=status]')).toBeNull()
@@ -69,7 +58,7 @@ test('Security links to recovery and device access without showing browser key s
 test.each(['missing', 'uninitialized'] as const)(
   'without a link or saved access the security fragment lands on setup (%s)',
   async (spaceIssue) => {
-    const root = render('none', false, { spaceIssue })
+    const root = render({ spaceIssue }, false)
     await expect.element(page.getByRole('heading', { name: 'Security' })).not.toBeInTheDocument()
     expect(root.querySelectorAll('#security')).toHaveLength(1)
     expect(root.querySelector<HTMLAnchorElement>('#security a')?.pathname).toBe('/setup')
@@ -77,7 +66,7 @@ test.each(['missing', 'uninitialized'] as const)(
 )
 
 test('a failed Space lookup offers recovery instead of first-time setup', () => {
-  const root = render('none', false, { spaceIssue: 'authorization' })
+  const root = render({ spaceIssue: 'authorization' }, false)
   expect(root.querySelector('a[href="/setup"]')).toBeNull()
   expect(root.querySelector('#security')?.textContent).toBe('Data')
   expect(root.querySelector('#data a')?.getAttribute('href')).toBe(
@@ -90,7 +79,7 @@ test('Account retries unavailable data once, then lets the user retry in place',
   const second = Promise.withResolvers<Response>()
   const read = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
   vi.stubGlobal('fetch', read)
-  const root = render('none', false, { spaceIssue: 'unavailable' })
+  const root = render({ spaceIssue: 'unavailable' }, false)
   await expect.element(page.getByText('Loading totals from your Space…')).toBeVisible()
   expect(read).toHaveBeenCalledOnce()
   expect(read).toHaveBeenCalledWith(
@@ -124,14 +113,11 @@ test.each([
   { width: 360, id: 'data' },
   { width: 360, id: 'reset' },
 ])('initial #$id survives mobile layout changes at $width px', async ({ width, id }) => {
-  await page.viewport(width, 640)
-  const initial = location.href
-  history.replaceState(history.state, '', `/settings/account#${id}`)
-  onTestFinished(() => history.replaceState(history.state, '', initial))
-  const row = { modified: 1, count: 18, bytes: 1572864 }
-  const root = render('none', false, {
-    collections: { history: row, prefs: row, tabs: row, bookmarks: row },
-  })
+  await viewport(width, 640)
+  visit(`/settings/account#${id}`)
+  const row = historyTotals
+  const collections = { history: row, prefs: row, tabs: row, bookmarks: row }
+  const root = render({ collections }, false)
   const target = root.querySelector<HTMLElement>(`#${id}`)!
   // Simulate the stale offset left when the full navigation collapses on hydration.
   window.scrollTo(0, id === 'data' ? target.offsetTop + 300 : 0)
@@ -151,10 +137,9 @@ test.each([
 })
 
 test('mobile section links skip the collection table and focus each destination', async () => {
-  await page.viewport(320, 640)
-  const root = render('none', true, {
-    collections: { history: { modified: 1, count: 18, bytes: 1572864 } },
-  })
+  await viewport(320, 640)
+  visit('/settings/account')
+  const root = render({ collections: { history: historyTotals } })
   for (const id of ['data', 'security', 'reset']) {
     const section = document.getElementById(id)!
     root.querySelector<HTMLAnchorElement>(`nav a[href="#${id}"]`)!.click()

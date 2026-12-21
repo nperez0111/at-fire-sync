@@ -1,3 +1,19 @@
+<script setup lang="ts">
+import AccountBack from './AccountBack.vue'
+
+defineProps<{ backHref: string; backLabel: string; heading: string; did?: string }>()
+</script>
+
+<template>
+  <section class="sheet">
+    <AccountBack :href="backHref">{{ backLabel }}</AccountBack>
+    <h1>{{ heading }}</h1>
+    <p v-if="did !== undefined">Atmosphere account ID <code>{{ did }}</code></p>
+    <slot />
+  </section>
+</template>
+
+<style scoped>
 .sheet {
   max-width: 42rem;
   width: 92%;
@@ -24,39 +40,15 @@
   color: var(--ink);
   user-select: all;
 }
-.sheet [role='alert'] {
+.sheet > :slotted([role='alert']) {
   color: var(--error);
   font-weight: 600;
 }
-.sheet .warning {
+.sheet > :slotted(.warning) {
   padding: 1rem;
   border-left: 4px solid var(--error);
   border-radius: 0.5rem;
   background: var(--panel);
   color: var(--ink);
 }
-.sheet > form {
-  margin-top: 24px;
-}
-.sheet > form > p {
-  font-size: 15px;
-}
-.sheet :deep(.account-actions) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.sheet :deep(.account-actions > .pill) {
-  min-height: 48px;
-  padding: 10px 18px;
-  white-space: normal;
-  text-align: center;
-  overflow-wrap: anywhere;
-  font-size: 16px;
-}
-@media (max-width: 540px) {
-  .sheet :deep(.account-actions) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
+</style>

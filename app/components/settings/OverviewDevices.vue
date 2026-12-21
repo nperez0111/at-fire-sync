@@ -1,20 +1,17 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { openDevices } from '../../../src/client/devices'
+import { nextTick, ref, shallowRef } from 'vue'
+import { deviceAnchor } from '../../../src/client/device-identity'
+import { openDevices, type DeviceRecord } from '../../../src/client/devices'
 import { useLibraryUnlock } from '../../composables/useLibraryUnlock'
 import DeviceMark from '../devices/DeviceMark.vue'
-import { elapsed } from './elapsed'
-import { deviceAnchor } from '../../../src/client/device-identity'
+import Icon from '../library/Icon.vue'
+import OverviewHeading from './OverviewHeading.vue'
+import PairLink from './PairLink.vue'
+import UpdatedTime from './UpdatedTime.vue'
 import { useOverview } from './useOverview'
 
-const { account, browser, unlocked } = useOverview()
-type Preview = {
-  anchor: string
-  name: string
-  browser: string
-  type: string
-  updated?: Date
-}
+const { account, browser, unlocked, now } = useOverview()
+type Preview = Pick<DeviceRecord, 'name' | 'browser' | 'type' | 'modified'> & { anchor: string }
 const result = shallowRef<{ devices: Preview[]; skipped: number; tabsUnavailable: boolean }>()
 const batch = 6
 const limit = ref(batch)
@@ -25,9 +22,13 @@ const { ready, busy, start, invalidate } = useLibraryUnlock(
     },
     collection: 'clients',
     async open(prepared, signal) {
-      const { devices, skipped, tabsUnavailable } = await openDevices(prepared, signal, (message) => {
-        if (!signal.aborted) invalidate(message)
-      })
+      const { devices, skipped, tabsUnavailable } = await openDevices(
+        prepared,
+        signal,
+        (message) => {
+          if (!signal.aborted) invalidate(message)
+        },
+      )
       signal.throwIfAborted()
       // Discard tab contents and write capabilities. Only publish the projection
       // after the unlock controller's final verification (ready).
@@ -37,7 +38,7 @@ const { ready, busy, start, invalidate } = useLibraryUnlock(
           name,
           browser,
           type,
-          updated: modified ? new Date(modified * 1000) : undefined,
+          modified,
         })),
       )
       signal.throwIfAborted()
@@ -58,25 +59,13 @@ async function showMore() {
   await nextTick()
   list.value?.querySelectorAll('a')[first]?.focus()
 }
-
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => (now.value = Date.now()), 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
 </script>
 
 <template>
   <section id="devices" class="overview-devices" aria-labelledby="overview-devices-title">
-    <h2>
-      <a class="heading" href="/devices" aria-label="Devices — show all">
-        <span id="overview-devices-title">Devices</span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-      </a>
-    </h2>
+    <OverviewHeading href="/devices" label="Devices — show all">
+      <span id="overview-devices-title">Devices</span>
+    </OverviewHeading>
     <p v-if="!unlocked" role="status">Unlock Sync data to see devices.</p>
     <p v-else-if="busy" role="status">Loading devices…</p>
     <template v-else-if="ready && result">
@@ -92,31 +81,26 @@ onBeforeUnmount(() => clearInterval(timer))
             <span>
               <strong><bdi>{{ device.name }}</bdi></strong>
               <span class="sr-only">{{ device.browser }} {{ device.type }}</span>
-              <small v-if="device.updated">
-                Updated
-                <time
-                  :datetime="device.updated.toISOString()"
-                  :title="device.updated.toLocaleString()"
-                >
-                  {{ elapsed(device.updated, now) }}
-                  <span class="sr-only"> ({{ device.updated.toLocaleString() }})</span>
-                </time>
-              </small>
-              <small v-else>Update time unavailable</small>
+              <small><UpdatedTime :seconds="device.modified" :now="now" /></small>
             </span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-              <path d="m9 6 6 6-6 6" />
-            </svg>
+            <Icon name="next" />
           </a>
         </li>
       </ul>
       <p v-else-if="!result.skipped" role="status">
         No devices yet. Choose Sync Now in Firefox, then reload this page.
       </p>
-      <button v-if="result.devices.length > limit" class="af-small more" type="button" @click="showMore">
+      <button
+        v-if="result.devices.length > limit"
+        class="af-small more"
+        type="button"
+        @click="showMore"
+      >
         Show more devices ({{ result.devices.length - limit }} left)
       </button>
-      <p v-if="result.skipped" role="status">Some records couldn’t be read. Open Devices for details.</p>
+      <p v-if="result.skipped" role="status">
+        Some records couldn’t be read. Open Devices for details.
+      </p>
       <p v-if="result.tabsUnavailable" role="status">
         Tabs couldn’t load. Update times reflect device records only.
       </p>
@@ -125,19 +109,74 @@ onBeforeUnmount(() => clearInterval(timer))
       <p role="status">Couldn’t load devices.</p>
       <button type="button" class="af-small" @click="start('auto')">Try again</button>
     </div>
-    <div class="actions">
-      <a class="pair" href="/pair">
-        <svg class="qr" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-          <path
-            fill-rule="evenodd"
-            d="M1 1h8v8H1zM3 3v4h4V3zM11 1h8v8h-8zM13 3v4h4V3zM1 11h8v8H1zM3 13v4h4v-4z"
-          />
-          <path d="M4 4h2v2H4zM14 4h2v2h-2zM4 14h2v2H4zM11 11h4v2h-2v2h-2zM17 11h2v4h-2zM15 15h2v2h-2zM11 17h4v2h-4zM17 17h2v2h-2z" />
-        </svg>
-        Pair via QR
-      </a>
-    </div>
+    <div class="actions"><PairLink /></div>
   </section>
 </template>
 
-<style scoped src="./overview-devices.css"></style>
+<style scoped>
+.overview-devices {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 14px/1.4 var(--sans);
+}
+.actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
+.overview-devices p {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.failure p {
+  margin: 0;
+}
+.failure button,
+.overview-devices .more {
+  min-height: 44px;
+}
+.overview-devices .more {
+  display: flex;
+  margin: 10px auto;
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.overview-devices .device {
+  --device-mark-size: 36px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: var(--device-mark-size) minmax(0, 1fr) 16px;
+  gap: 10px;
+  padding: 11px 8px;
+}
+strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.device > svg {
+  width: 16px;
+  color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+</style>

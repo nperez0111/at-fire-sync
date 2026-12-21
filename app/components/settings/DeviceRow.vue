@@ -6,28 +6,31 @@ const { device } = defineProps<{ device: Device }>()
 const name = computed(() =>
   typeof device.name === 'string' && device.name.trim() ? device.name : 'Firefox',
 )
-const type = computed(() =>
-  device.type === 'mobile'
-    ? 'Phone'
-    : device.type === 'tablet'
-      ? 'Tablet'
-      : device.type === 'desktop'
-        ? 'Desktop'
-        : 'Unknown type',
-)
-const description = computed(() => (device.authorized ? `${type.value} · Authorized` : type.value))
-const icons = {
-  'Unknown type': 'M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17h.01',
-  Phone: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
-  Tablet: 'M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM11 18.5h2',
-  Desktop: 'M4 3.5h16q2 0 2 2V15q0 2-2 2H4q-2 0-2-2V5.5q0-2 2-2ZM12 17v4m-4 0h8',
+const types = new Map<string, [string, string]>([
+  ['mobile', ['Phone', 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2ZM11 18.5h2']],
+  ['tablet', ['Tablet', 'M6 2h12q2 0 2 2v16q0 2-2 2H6q-2 0-2-2V4q0-2 2-2ZM11 18.5h2']],
+  ['desktop', ['Desktop', 'M4 3.5h16q2 0 2 2V15q0 2-2 2H4q-2 0-2-2V5.5q0-2 2-2ZM12 17v4m-4 0h8']],
+])
+const type = computed(() => {
+  const [label, icon] = types.get(device.type ?? '') ?? [
+    'Unknown type',
+    'M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2M12 17h.01',
+  ]
+  return { label, icon, description: device.authorized ? `${label} · Authorized` : label }
+})
+const rename = {
+  id: 'rename',
+  label: 'Rename',
+  icon: 'M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z',
 }
-const rename = ref<HTMLDetailsElement>()
-const input = ref<HTMLInputElement>()
+const disconnect = {
+  id: 'disconnect',
+  label: 'Disconnect',
+  icon: 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5',
+}
+const actions = computed(() => (device.pending ? [disconnect] : [rename, disconnect]))
 const draft = ref(name.value)
 const menu = ref<HTMLDetailsElement>()
-const confirmation = ref<HTMLDetailsElement>()
-const cancel = ref<HTMLAnchorElement>()
 const saving = ref(false)
 const error = ref('')
 const reauth = ref(false)
@@ -36,8 +39,7 @@ let request: AbortController | undefined
 function dismiss(event: Event) {
   if (
     menu.value?.open &&
-    !confirmation.value?.open &&
-    !rename.value?.open &&
+    !menu.value.querySelector('details[open]') &&
     event.target instanceof Node &&
     !menu.value.contains(event.target)
   )
@@ -57,8 +59,7 @@ onBeforeUnmount(() => {
 function toggleMenu() {
   if (!menu.value?.open) {
     stopListening()
-    if (confirmation.value) confirmation.value.open = false
-    if (rename.value) rename.value.open = false
+    for (const action of menu.value?.querySelectorAll('details') ?? []) action.open = false
     draft.value = name.value
     error.value = ''
     reauth.value = false
@@ -66,8 +67,15 @@ function toggleMenu() {
   }
   document.addEventListener('click', dismiss)
   document.addEventListener('focusin', dismiss)
-  const first = rename.value ?? confirmation.value
-  first?.querySelector('summary')?.focus()
+  menu.value.querySelector<HTMLElement>('.actions summary')?.focus()
+}
+
+function focusAction(event: Event) {
+  const action = event.currentTarget
+  if (!(action instanceof HTMLDetailsElement) || !action.open) return
+  const input = action.querySelector<HTMLInputElement>('input[name="name"]')
+  if (input) input.select()
+  else action.querySelector('a')?.focus()
 }
 
 function close() {
@@ -76,9 +84,11 @@ function close() {
   menu.value.querySelector('summary')?.focus()
 }
 
-async function save() {
-  if (saving.value || !input.value) return
-  draft.value = input.value.value
+async function save(event: Event) {
+  event.preventDefault()
+  const input = menu.value?.querySelector<HTMLInputElement>('input[name="name"]')
+  if (saving.value || !input) return
+  draft.value = input.value
   saving.value = true
   error.value = ''
   reauth.value = false
@@ -95,7 +105,7 @@ async function save() {
       reauth.value = true
     } else if (response.status === 400) {
       error.value = 'Enter a name with 1 to 80 visible characters.'
-      input.value?.focus()
+      input.focus()
     } else if (response.status === 404) {
       error.value = 'This device is no longer listed. Refresh the page to see your devices.'
     } else if (response.ok && (await response.json()).saved) {
@@ -114,13 +124,13 @@ async function save() {
 <template>
   <section class="af-client">
     <div class="device-summary">
-      <span class="device-icon" role="img" :aria-label="description" :title="description">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path :d="icons[type]" /></svg>
+      <span class="device-icon" role="img" :aria-label="type.description" :title="type.description">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path :d="type.icon" /></svg>
       </span>
       <div>
         <h3><bdi>{{ name }}</bdi></h3>
         <p class="af-updated">
-          {{ type }}
+          {{ type.label }}
           <template v-if="device.authorized === false"> · Session inactive</template>
           · Last sync: <Timestamp v-if="device.activity" :seconds="device.activity" />
           <template v-else>Unavailable</template>
@@ -141,38 +151,42 @@ async function save() {
         </summary>
         <div class="actions">
           <details
-            v-if="!device.pending"
-            ref="rename"
-            class="af-rename"
+            v-for="action in actions"
+            :key="action.id"
+            :class="`af-${action.id}`"
             :name="`edit-${device.id}`"
-            @toggle="rename?.open && input?.select()"
+            @toggle="focusAction"
           >
             <summary
-              :aria-label="`Rename ${name}`"
+              :aria-label="`${action.label} ${name}`"
               :aria-disabled="saving"
               @click="saving && $event.preventDefault()"
             >
               <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z" />
+                <path :d="action.icon" />
               </svg>
-              Rename…
+              {{ action.label }}…
             </summary>
-            <form action="/settings/rename" method="post" @submit.prevent="save">
+            <form
+              :action="`/settings/${action.id}`"
+              method="post"
+              @submit="action.id === 'rename' && save($event)"
+            >
               <input type="hidden" name="id" :value="device.id" />
-              <label
-                >Device name
-                <input
-                  ref="input"
-                  v-model="draft"
-                  name="name"
-                  maxlength="80"
-                  required
-                  :readonly="saving"
-                />
+              <label v-if="action.id === 'rename'">
+                Device name
+                <input v-model="draft" name="name" maxlength="80" required :readonly="saving" />
               </label>
+              <template v-else>
+                <strong>Disconnect <bdi>{{ name }}</bdi>?</strong>
+                <p>
+                  This server will immediately block new Sync requests from this device. Data on the
+                  device and in your Space will stay intact.
+                </p>
+              </template>
               <div class="af-row">
                 <button class="af-action" :disabled="saving">
-                  {{ saving ? 'Saving…' : 'Save name' }}
+                  {{ action.id === 'rename' ? (saving ? 'Saving…' : 'Save name') : action.label }}
                 </button>
                 <a
                   class="af-small"
@@ -182,37 +196,10 @@ async function save() {
                   >Cancel</a
                 >
               </div>
-              <div role="alert">
+              <div v-if="action.id === 'rename'" role="alert">
                 <span>{{ error }}</span>
                 <a href="/settings/clients" target="_blank" rel="noopener" :hidden="!reauth"
                   >Sign in again ↗</a
-                >
-              </div>
-            </form>
-          </details>
-          <details
-            ref="confirmation"
-            class="af-disconnect"
-            :name="`edit-${device.id}`"
-            @toggle="confirmation?.open && cancel?.focus()"
-          >
-            <summary :aria-label="`Disconnect ${name}`">
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5" />
-              </svg>
-              Disconnect…
-            </summary>
-            <form action="/settings/disconnect" method="post">
-              <input type="hidden" name="id" :value="device.id" />
-              <strong>Disconnect <bdi>{{ name }}</bdi>?</strong>
-              <p>
-                This server will immediately block new Sync requests from this device. Data on the
-                device and in your Space will stay intact.
-              </p>
-              <div class="af-row">
-                <button class="af-action" :disabled="saving">Disconnect</button>
-                <a ref="cancel" class="af-small" href="/settings/clients" @click.prevent="close()"
-                  >Cancel</a
                 >
               </div>
             </form>
@@ -286,7 +273,6 @@ svg {
   }
   .device-summary .af-updated {
     margin-top: 0.4rem;
-    font-size: 14px;
   }
 }
 .af-controls details {

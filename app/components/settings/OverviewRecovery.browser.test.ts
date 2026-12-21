@@ -1,7 +1,8 @@
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { createApp, shallowRef } from 'vue'
-import type { SettingsData } from '../../../shared/settings'
+import { shallowRef } from 'vue'
+import { mountBrowser, viewport } from '../../../test/support/mount-browser'
+import { settingsAccount } from '../../../test/support/settings-browser'
 import Dashboard from './Dashboard.vue'
 import '../../assets/css/base.css'
 
@@ -15,30 +16,20 @@ vi.mock('./OverviewDevices.vue', () => ({ default: () => null }))
 
 function mount(linked: boolean, issue?: 'missing' | 'format' | 'unavailable') {
   const row = { count: 4, bytes: 2048, modified: 1700000000 }
-  const account: SettingsData = {
-    name: 'test.example',
-    did: 'did:plc:test',
-    binding: 'test-binding',
+  const account = settingsAccount({
     linked,
-    welcome: false,
-    devices: [],
     status: issue ? { spaceIssue: issue } : { collections: { clients: row, tabs: row } },
-  }
-  const root = document.createElement('div')
-  const app = createApp(Dashboard, { account })
+  })
   const theme = document.documentElement.dataset.theme
   document.documentElement.dataset.theme = 'dark'
   vi.stubGlobal('fetch', vi.fn())
   vi.stubGlobal('useRoute', () => ({ path: '/settings' }))
   onTestFinished(() => {
-    app.unmount()
-    root.remove()
     if (theme) document.documentElement.dataset.theme = theme
     else delete document.documentElement.dataset.theme
     vi.unstubAllGlobals()
   })
-  document.body.append(root)
-  app.mount(root)
+  const root = mountBrowser(Dashboard, { account })
   return root.querySelector<HTMLElement>('.recovery-tile')!
 }
 
@@ -61,7 +52,7 @@ test.each([
   ['checking', true, 360],
   ['unavailable', false, 320],
 ] as const)('recovery actions: %s, linked %s at %ipx', async (state, linked, width) => {
-  await page.viewport(width, 840)
+  await viewport(width, 840)
   access.value = state
   const tile = mount(linked)
   await document.fonts.ready
@@ -112,7 +103,7 @@ test.each([
 })
 
 test('wrapped recovery labels fit the tile and leave room for the warning', async () => {
-  await page.viewport(320, 840)
+  await viewport(320, 840)
   access.value = 'automatic'
   const tile = mount(false)
   await document.fonts.ready
@@ -122,7 +113,9 @@ test('wrapped recovery labels fit the tile and leave room for the warning', asyn
   for (const action of actions) expectCentered(action)
   const [first, second] = [...actions].map((action) => action.getBoundingClientRect())
   expect(first.height).toBeGreaterThan(60)
-  expect(second.top).toBeGreaterThan(tile.querySelector('#reset-warning')!.getBoundingClientRect().bottom)
+  expect(second.top).toBeGreaterThan(
+    tile.querySelector('#reset-warning')!.getBoundingClientRect().bottom,
+  )
   expect(tile.scrollWidth).toBeLessThanOrEqual(tile.clientWidth)
 })
 

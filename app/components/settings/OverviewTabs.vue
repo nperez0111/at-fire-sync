@@ -97,19 +97,6 @@ async function expand(index?: number) {
   else group?.querySelector('button')?.focus()
 }
 
-async function jump(event: Event) {
-  const picker = event.currentTarget as HTMLSelectElement
-  const index = picker.selectedIndex - 1
-  if (index < 0) return
-  picker.selectedIndex = 0
-  list.value.count = Math.max(list.value.count, index + 1)
-  list.value.expanded[index] = true
-  await nextTick()
-  const toggle = groups.value?.querySelectorAll<HTMLButtonElement>('.toggle')[index]
-  toggle?.focus({ preventScroll: true })
-  toggle?.scrollIntoView({ block: 'start' })
-}
-
 async function move(direction: 'previous' | 'next') {
   if (!load || paging.value || !ready.value || !unlocked.value || failure.value === 'changed')
     return
@@ -146,39 +133,28 @@ async function move(direction: 'previous' | 'next') {
       <button type="button" class="af-small" @click="start('auto')">Try again</button>
     </div>
     <template v-else>
-      <div v-if="preview.groups.length" class="tools">
-        <div class="search">
+      <div v-if="preview.groups.length" class="search">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" />
+          <path d="m15 15 6 6" />
+        </svg>
+        <input
+          ref="search"
+          v-model="query"
+          type="search"
+          aria-label="Search loaded tabs by title or domain"
+          placeholder="Search title or domain"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          :disabled="paging"
+          @keydown.esc="clearSearch"
+        />
+        <button v-if="query" type="button" aria-label="Clear tab search" @click="clearSearch">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-            <circle cx="10" cy="10" r="7" />
-            <path d="m15 15 6 6" />
+            <path d="m6 6 12 12M6 18 18 6" />
           </svg>
-          <input
-            ref="search"
-            v-model="query"
-            type="search"
-            aria-label="Search loaded tabs by title or domain"
-            placeholder="Search title or domain"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            :disabled="paging"
-            @keydown.esc="clearSearch"
-          />
-          <button v-if="query" type="button" aria-label="Clear tab search" @click="clearSearch">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-              <path d="m6 6 12 12M6 18 18 6" />
-            </svg>
-          </button>
-        </div>
-        <label v-if="results.length > 2" class="jump">
-          <select aria-label="Jump to device" :disabled="paging" @change="jump">
-            <option disabled selected>Jump to device</option>
-            <option v-for="(group, index) in results" :key="index" :value="index">
-              {{ index + 1 }}. {{ group.name }} · {{ group.tabs.length }}
-              {{ group.tabs.length === 1 ? 'tab' : 'tabs' }}
-            </option>
-          </select>
-        </label>
+        </button>
       </div>
       <p role="status" class="feedback">{{ feedback }}</p>
       <div v-if="preview.number > 1 || preview.next" class="pager">
@@ -293,4 +269,270 @@ async function move(direction: 'previous' | 'next') {
   </section>
 </template>
 
-<style scoped src="./overview-tabs.css"></style>
+<style scoped>
+.overview-tabs {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.title,
+.failure,
+.toggle,
+li a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.title,
+.failure {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.title {
+  min-height: 44px;
+  gap: 4px 12px;
+  justify-content: flex-start;
+}
+@media (max-height: 540px) {
+  .title {
+    min-height: 30px;
+  }
+}
+.search {
+  position: relative;
+  display: flex;
+  margin-block: 6px 12px;
+  align-items: center;
+}
+.search > svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.search input {
+  min-width: 0;
+  min-height: 44px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  appearance: none;
+  width: 100%;
+  margin: 0;
+  padding: 8px 44px 8px 36px;
+  color: var(--ink);
+  font: 400 16px/1.4 var(--sans);
+}
+.search input:placeholder-shown {
+  padding-right: 8px;
+}
+.search input::placeholder {
+  color: var(--muted);
+}
+.search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.search button {
+  position: absolute;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+.search button:hover svg {
+  color: var(--accent);
+}
+.search input:focus,
+.search button:focus-visible,
+.toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.title h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+.total {
+  font: 650 13px/1.5 var(--sans);
+  color: var(--ink);
+  background: var(--soft);
+  border-radius: 20px;
+  padding: 4px 11px;
+}
+.overview-tabs p {
+  font-size: 14px;
+  color: var(--muted);
+  margin: 12px 0 0;
+}
+.overview-tabs .feedback:empty {
+  margin: 0;
+}
+.failure {
+  margin-top: 12px;
+}
+.failure p {
+  margin: 0;
+}
+.failure button {
+  min-height: 44px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.pager span {
+  margin-right: auto;
+}
+.count {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+.pager button,
+.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  appearance: none;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  color: var(--accent);
+  font: 650 14px/1.4 var(--sans);
+  padding: 9px 14px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.more {
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 10px auto 16px;
+}
+.more svg {
+  color: inherit;
+}
+.remaining {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pager button:disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+.pager button:enabled:hover,
+.more:hover,
+.pager button:focus-visible,
+.more:focus-visible {
+  background: var(--soft);
+  border-color: var(--accent);
+}
+.pager button:focus-visible,
+.more:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.groups,
+.device + .device {
+  margin-top: 8px;
+}
+h3 {
+  margin: 0;
+}
+.toggle {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-align: left;
+  background: var(--soft);
+  color: var(--ink);
+  font: 650 14px/1.4 var(--sans);
+  letter-spacing: normal;
+  border-radius: 8px;
+}
+.toggle:hover {
+  border-color: var(--accent);
+}
+.toggle svg {
+  color: var(--accent);
+  stroke-width: 2.4;
+}
+.toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+h3 bdi {
+  min-width: 0;
+}
+@container (max-width: 22rem) {
+  .toggle bdi {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.device li a {
+  min-height: 44px;
+  padding: 5px 8px;
+}
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--accent);
+}
+.page {
+  min-width: 0;
+  flex: 1;
+}
+bdi,
+small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+small {
+  font: 400 13px/1.5 var(--sans);
+  color: var(--muted);
+}
+svg {
+  flex: none;
+  width: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+}
+</style>

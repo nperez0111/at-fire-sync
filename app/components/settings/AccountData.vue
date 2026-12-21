@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import type { AccountPageData } from '../../../shared/settings'
 import { needsFirefoxSetup } from '../../../src/client/overview'
 import SpaceIssue from './SpaceIssue.vue'
-import { elapsed } from './elapsed'
+import UpdatedTime from './UpdatedTime.vue'
+import { useClock } from './useClock'
 import Icon from '../library/Icon.vue'
 import { collectionRows, numbers, size } from './storage'
 
@@ -11,24 +12,10 @@ const { linked, status, loading } = defineProps<
   Pick<AccountPageData, 'linked' | 'status'> & { loading?: boolean }
 >()
 defineEmits<{ retry: [] }>()
-const rows = computed(() =>
-  collectionRows(status.collections).map((row) => {
-    const date = new Date(row.modified * 1000)
-    return {
-      ...row,
-      updated: row.modified && Number.isFinite(date.getTime()) ? date : undefined,
-    }
-  }),
-)
+const rows = computed(() => collectionRows(status.collections))
 const total = computed(() => rows.value.reduce((sum, row) => sum + row.bytes, 0))
 const hasInspector = computed(() => rows.value.some((row) => row.inspector))
-const now = ref(0)
-let timer: number
-onMounted(() => {
-  now.value = Date.now()
-  timer = window.setInterval(() => (now.value = Date.now()), 60_000)
-})
-onBeforeUnmount(() => window.clearInterval(timer))
+const now = useClock(60_000)
 
 function payload(bytes: number) {
   if (bytes < 1024) return bytes ? '<1 KiB' : '0 KiB'
@@ -80,20 +67,7 @@ function share(bytes: number) {
                   >{{ numbers.format(row.count) }}
                   {{ row.count === 1 ? 'record' : 'records' }}</span
                 >
-                <span v-if="row.updated">
-                  Updated
-                  <time
-                    :datetime="row.updated.toISOString()"
-                    :title="now ? row.updated.toLocaleString() : undefined"
-                  >
-                    <template v-if="now"
-                      >{{ elapsed(row.updated, now)
-                      }}<span class="sr-only"> ({{ row.updated.toLocaleString() }})</span></template
-                    >
-                    <template v-else>{{ row.updated.toUTCString() }}</template>
-                  </time>
-                </span>
-                <span v-else>Update time unavailable</span>
+                <UpdatedTime :seconds="row.modified" :now="now" />
               </span>
               <span class="share">
                 <span><b>{{ payload(row.bytes) }}</b> · {{ share(row.bytes) }}</span>
@@ -120,4 +94,138 @@ function share(bytes: number) {
   </div>
 </template>
 
-<style scoped src="./account-data.css"></style>
+<style scoped>
+.usage {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+p,
+.meta,
+.share {
+  color: var(--muted);
+}
+strong {
+  color: var(--accent);
+  font-size: 1.25rem;
+  letter-spacing: -0.035em;
+}
+.legend {
+  margin-top: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 -8px;
+}
+.collection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%);
+  gap: 4px 16px;
+  position: relative;
+  padding: 10px 52px 10px 12px;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.name svg {
+  position: absolute;
+  right: 12px;
+  top: calc(50% - 10px);
+  width: 17px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.details {
+  display: contents;
+}
+.meta,
+.share {
+  font-size: 0.8rem;
+}
+.meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.meta > :first-child {
+  color: var(--ink);
+  font-weight: 550;
+}
+.share {
+  grid-area: 1 / 2 / 3;
+  align-self: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  text-align: right;
+}
+.share b {
+  color: var(--ink);
+  font-size: 0.87rem;
+}
+progress {
+  appearance: none;
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: 0.38rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: var(--line);
+}
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+@container (min-width: 39rem) {
+  .meta {
+    grid-template-columns: minmax(7rem, 35%) minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+@container (max-width: 32rem) {
+  .collection {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 43%);
+    gap: 6px 12px;
+    padding: 10px;
+  }
+  .name {
+    position: relative;
+    padding-right: 28px;
+    grid-column: 1 / -1;
+  }
+  .name svg {
+    right: 0;
+  }
+  .share {
+    grid-area: 2 / 2;
+  }
+}
+@container (max-width: 18rem) {
+  .collection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .share {
+    grid-area: auto;
+    text-align: left;
+    gap: 5px;
+  }
+}
+</style>

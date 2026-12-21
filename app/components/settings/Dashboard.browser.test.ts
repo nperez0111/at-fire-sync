@@ -1,9 +1,11 @@
 import type {} from '@vitest/browser-playwright'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { poll } from '../../../test/support/poll'
 import { cdp, page } from 'vitest/browser'
-import { createApp, h, shallowRef } from 'vue'
+import { h, shallowRef } from 'vue'
 import type { SettingsData } from '../../../shared/settings'
+import { mountBrowser } from '../../../test/support/mount-browser'
+import { settingsAccount } from '../../../test/support/settings-browser'
 import Dashboard from './Dashboard.vue'
 import '../../assets/css/base.css'
 
@@ -13,8 +15,8 @@ vi.mock('../../composables/useBrowserTrust', async (original) => ({
   useBrowserTrust: () => ({ trust: access, pending: shallowRef() }),
 }))
 
-const root = document.createElement('div')
-let app: ReturnType<typeof createApp>
+const read = vi.fn<(_url: string, init: RequestInit) => Promise<Response>>()
+
 const unregistered = {
   id: 'b'.repeat(32),
   name: 'Unregistered Firefox session · bbbbbb',
@@ -25,22 +27,15 @@ const unregistered = {
 }
 
 function show(overrides: Partial<SettingsData> = {}) {
-  const account: SettingsData = {
-    did: 'did:plc:test',
-    binding: 'test-binding',
-    name: 'test.example',
-    welcome: false,
+  const account = settingsAccount({
     linked: true,
-    status: {},
     devices: [
       unregistered,
       { id: 'a'.repeat(32), name: 'Office', type: 'desktop', authorized: true, activity: 100 },
     ],
     ...overrides,
-  }
-  document.body.append(root)
-  app = createApp(Dashboard, { account })
-  app.mount(root)
+  })
+  const root = mountBrowser(Dashboard, { account })
   const add = root.querySelector('header a')
   expect(add).toBeVisible()
   expect(add).toHaveAccessibleName('Set up a new device')
@@ -55,31 +50,42 @@ function show(overrides: Partial<SettingsData> = {}) {
     'Synced items',
     'Data types',
   ])
+  return root
+}
+
+function totals(root: HTMLElement) {
+  return [...root.querySelectorAll('dd')].map((el) => el.innerText)
+}
+
+function showUnlinked(status: SettingsData['status'], welcome = false) {
+  return show({ linked: false, devices: [], status, welcome })
+}
+
+function pendingRead() {
+  const response = Promise.withResolvers<Response>()
+  read.mockReturnValueOnce(response.promise)
+  return response
 }
 
 beforeEach(() => {
   access.value = 'none'
+  read.mockReset()
   vi.stubGlobal('useRoute', () => ({ path: '/settings' }))
-})
-
-afterEach(() => {
-  app.unmount()
-  root.remove()
-  root.style.removeProperty('width')
-  vi.unstubAllGlobals()
+  vi.stubGlobal('fetch', read)
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
 })
 
 test.each(['missing', 'uninitialized'] as const)(
   'a confirmed %s Space offers first-time setup',
   async (spaceIssue) => {
-    const read = vi.fn()
-    vi.stubGlobal('fetch', read)
-    show({ devices: [], linked: false, welcome: true, status: { spaceIssue } })
+    const root = showUnlinked({ spaceIssue }, true)
     expect(read).not.toHaveBeenCalled()
     expect(root.innerText).toContain('signed in to the website')
     expect(root.innerText).not.toContain('Firefox connected!')
     expect(root.querySelectorAll('a[href="/setup"]')).toHaveLength(1)
-    expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['—', '—', '—'])
+    expect(totals(root)).toEqual(['—', '—', '—'])
     expect(root.innerText).not.toContain('Storage totals are unavailable')
     const illustration = root.querySelector<HTMLImageElement>('img[alt=""]')!
     await illustration.decode()
@@ -93,25 +99,21 @@ test.each(['missing', 'uninitialized'] as const)(
 )
 
 test('only an unambiguous retry can lead to setup for an uninitialized Space', async () => {
-  const read = vi
-    .fn()
+  read
     .mockResolvedValueOnce(Response.json({ spaceIssue: 'uninitialized', collections: {} }))
     .mockResolvedValueOnce(Response.json({ spaceIssue: 'uninitialized' }))
-  vi.stubGlobal('fetch', read)
-  show({ linked: false, devices: [], status: { spaceIssue: 'unavailable' } })
+  const root = showUnlinked({ spaceIssue: 'unavailable' })
   const retry = page.getByRole('button', { name: 'Retry loading totals' })
   await expect.element(retry).toBeVisible()
   expect(root.innerText).not.toMatch(/Connect Firefox|Set up Firefox|0 B|No collections/)
   await retry.click()
   await expect.element(page.getByText('signed in to the website', { exact: false })).toBeVisible()
-  expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['—', '—', '—'])
+  expect(totals(root)).toEqual(['—', '—', '—'])
   expect(read).toHaveBeenCalledTimes(2)
 })
 
 test('conflicting initial data cannot establish zero totals or first-time setup', () => {
-  const read = vi.fn()
-  vi.stubGlobal('fetch', read)
-  show({ linked: false, devices: [], status: { spaceIssue: 'uninitialized', collections: {} } })
+  const root = showUnlinked({ spaceIssue: 'uninitialized', collections: {} })
   expect(read).not.toHaveBeenCalled()
   expect(root.innerText).not.toMatch(/Connect Firefox|Set up Firefox|0 B|No collections/)
   expect(root.innerText).toContain('Retry loading totals')
@@ -120,11 +122,9 @@ test('conflicting initial data cannot establish zero totals or first-time setup'
 test.each(['authorization', 'format', undefined] as const)(
   'an unverified Space (%s) offers a recovery action without setup or empty totals',
   (spaceIssue) => {
-    const read = vi.fn()
-    vi.stubGlobal('fetch', read)
-    show({ devices: [], linked: false, status: { spaceIssue } })
+    const root = showUnlinked({ spaceIssue })
     expect(read).not.toHaveBeenCalled()
-    expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['—', '—', '—'])
+    expect(totals(root)).toEqual(['—', '—', '—'])
     expect(root.innerText).not.toMatch(
       /Set up Firefox|Connect Firefox|empty|No collections|Sync Now/,
     )
@@ -142,25 +142,18 @@ test.each(['authorization', 'format', undefined] as const)(
 )
 
 test('leaving Overview cancels the mounted read', async () => {
-  const account: SettingsData = {
+  const account = settingsAccount({
     name: 'alice.example',
     did: 'did:plc:a',
     binding: 'session',
-    linked: false,
-    devices: [],
-    welcome: false,
     status: { spaceIssue: 'unavailable' },
-  }
-  const response = Promise.withResolvers<Response>()
-  const read = vi.fn((_url: string, _init: RequestInit) => response.promise)
-  vi.stubGlobal('fetch', read)
+  })
+  const response = pendingRead()
   const visible = shallowRef(true)
   const view = {
     render: () => (visible.value ? h(Dashboard, { account }) : h('p', 'Left Overview')),
   }
-  document.body.append(root)
-  app = createApp(view)
-  app.mount(root)
+  const root = mountBrowser(view)
   expect(root.textContent).toContain('Loading totals from your Space…')
   expect(read).toHaveBeenCalledOnce()
   const signal = read.mock.calls[0][1].signal
@@ -172,10 +165,10 @@ test('leaving Overview cancels the mounted read', async () => {
 })
 
 test('mount recovers Space totals without replacing local Firefox activity or errors', async () => {
-  const response = Promise.withResolvers<Response>()
-  const read = vi.fn(() => response.promise)
-  vi.stubGlobal('fetch', read)
-  show({ status: { spaceIssue: 'unavailable', lastSuccess: 100, lastFailure: 200, error: 'rate' } })
+  const response = pendingRead()
+  const root = show({
+    status: { spaceIssue: 'unavailable', lastSuccess: 100, lastFailure: 200, error: 'rate' },
+  })
   await expect.element(page.getByText('Loading totals from your Space…')).toBeVisible()
   expect(read).toHaveBeenCalledOnce()
   expect(root.innerText).not.toMatch(/Connect Firefox|No collections/)
@@ -192,17 +185,15 @@ test('mount recovers Space totals without replacing local Firefox activity or er
   )
   expect(root.innerText).toContain('Last sync request failed')
   expect(root.innerText).not.toContain('Office')
-  expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['1 KiB', '7', '1'])
+  expect(totals(root)).toEqual(['1 KiB', '7', '1'])
   expect(read).toHaveBeenCalledOnce()
 })
 
 test('a failed automatic read stops at manual retry and never guesses a new account', async () => {
-  const read = vi
-    .fn()
+  read
     .mockRejectedValueOnce(new Error('private provider error'))
     .mockResolvedValueOnce(Response.json({ spaceIssue: 'authorization' }))
-  vi.stubGlobal('fetch', read)
-  show({ linked: false, devices: [], status: { spaceIssue: 'unavailable' } })
+  const root = showUnlinked({ spaceIssue: 'unavailable' })
   const retry = page.getByRole('button', { name: 'Retry loading totals' })
   await expect.element(retry).toBeVisible()
   expect(root.innerText).not.toMatch(
@@ -217,24 +208,17 @@ test('a failed automatic read stops at manual retry and never guesses a new acco
 })
 
 test('switching browser sessions cancels the read and ignores a late answer', async () => {
-  const response = Promise.withResolvers<Response>()
-  let signal: AbortSignal | undefined
-  vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
-    signal = init.signal ?? undefined
-    return response.promise
-  })
-  const account = shallowRef<SettingsData>({
-    did: 'did:plc:a',
-    binding: 'first',
-    name: 'alice.example',
-    linked: false,
-    welcome: false,
-    devices: [],
-    status: { spaceIssue: 'unavailable' },
-  })
-  document.body.append(root)
-  app = createApp({ render: () => h(Dashboard, { account: account.value }) })
-  app.mount(root)
+  const response = pendingRead()
+  const account = shallowRef(
+    settingsAccount({
+      did: 'did:plc:a',
+      binding: 'first',
+      name: 'alice.example',
+      status: { spaceIssue: 'unavailable' },
+    }),
+  )
+  const root = mountBrowser({ render: () => h(Dashboard, { account: account.value }) })
+  const signal = read.mock.calls[0][1].signal
   account.value = { ...account.value, binding: 'second', status: { collections: {} } }
   await expect.element(page.getByText('0 B')).toBeVisible()
   expect(signal?.aborted).toBe(true)
@@ -250,7 +234,7 @@ test('switching browser sessions cancels the read and ignores a late answer', as
 test.each([true, false])(
   'existing data does not imply a local grant or first sync (linked: %s)',
   (linked) => {
-    show({
+    const root = show({
       devices: [],
       linked,
       welcome: true,
@@ -258,7 +242,7 @@ test.each([true, false])(
         collections: { clients: { count: 5, bytes: 2048, modified: 1700000000 } },
       },
     })
-    expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['2 KiB', '5', '1'])
+    expect(totals(root)).toEqual(['2 KiB', '5', '1'])
     expect(root.querySelectorAll('.tile')).toHaveLength(2)
     expect(root.innerText).toContain('existing recovery key')
     expect(root.querySelector('img')).toBeNull()
@@ -274,17 +258,15 @@ test.each([true, false])(
 )
 
 test('an unlinked empty snapshot shows verified zero totals', () => {
-  const read = vi.fn()
-  vi.stubGlobal('fetch', read)
-  show({ devices: [], linked: false, status: { collections: {} } })
+  const root = showUnlinked({ collections: {} })
   expect(read).not.toHaveBeenCalled()
-  expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual(['0 B', '0', '0'])
+  expect(totals(root)).toEqual(['0 B', '0', '0'])
   expect(root.innerText).toContain('empty Sync snapshot')
   expect(root.innerText).not.toMatch(/Sync Now|Waiting for Firefox|unavailable/)
 })
 
 test('waiting for Firefox gives a single refresh action after Sync Now', async () => {
-  show({ devices: [{ id: 'waiting', authorized: true, name: 'Laptop' }] })
+  const root = show({ devices: [{ id: 'waiting', authorized: true, name: 'Laptop' }] })
   expect(root.innerText).toContain('Waiting for Firefox')
   expect(root.innerText).toContain('Sync Now')
   await expect
@@ -293,21 +275,21 @@ test('waiting for Firefox gives a single refresh action after Sync Now', async (
 })
 
 test('a linked account without devices or totals does not imply a pending sync', () => {
-  show({ devices: [] })
+  const root = show({ devices: [] })
   expect(root.innerText).toContain('No synced devices on this server')
   expect(root.innerText).not.toContain('Sync Now')
   expect(root.innerText).toContain('Retry loading totals')
 })
 
 test('device activity alone does not establish an account timestamp or imply a first-sync wait', () => {
-  show()
+  const root = show()
   expect(root.innerText).not.toContain('Waiting for Firefox')
   expect(root.querySelector('img')).toBeNull()
   expect(root.innerText).not.toContain('Last successful Sync request')
 })
 
 test('only registered devices with a current grant count toward the bookmark check', () => {
-  show({
+  const root = show({
     welcome: true,
     status: { lastSuccess: 150 },
     devices: [
@@ -333,7 +315,7 @@ test.each(['checking', 'forgotten', 'paused', 'unavailable'])(
   '%s keeps previews unmounted',
   (state) => {
     access.value = state
-    show({ status: { collections: { tabs: { count: 2, bytes: 42, modified: 100 } } } })
+    const root = show({ status: { collections: { tabs: { count: 2, bytes: 42, modified: 100 } } } })
     expect(root.querySelectorAll('.tile')).toHaveLength(2)
     expect(root.querySelector('.recovery-tile')).toBeVisible()
     expect(root.querySelector('.devices-tile, .tabs-tile')).toBeNull()
@@ -344,7 +326,7 @@ test.each([
   { order: 'failure then recovery', error: undefined, failed: false },
   { order: 'success then failure', error: 'rate' as const, failed: true },
 ])('same-second $order shows the latest outcome', ({ error, failed }) => {
-  show({ welcome: true, status: { lastSuccess: 150, lastFailure: 150, error } })
+  const root = show({ welcome: true, status: { lastSuccess: 150, lastFailure: 150, error } })
   expect(root.innerText.includes('Last sync request failed')).toBe(failed)
   expect(root.innerText.includes('Firefox connected!')).toBe(!failed)
   expect(root.querySelector('header time')?.getAttribute('datetime')).toBe(
@@ -353,7 +335,7 @@ test.each([
 })
 
 test('a later failure preserves the last successful request', () => {
-  show({
+  const root = show({
     welcome: true,
     status: { lastSuccess: 200, lastFailure: 300, error: 'rate' },
     devices: [{ id: 'one', name: 'Office', activity: 100, authorized: false }],
@@ -368,7 +350,10 @@ test('a later failure preserves the last successful request', () => {
 })
 
 test('one connected device is a success and offers one next step without looping', async () => {
-  show({ welcome: true, devices: [{ id: 'one', name: 'Office', authorized: true, activity: 100 }] })
+  const root = show({
+    welcome: true,
+    devices: [{ id: 'one', name: 'Office', authorized: true, activity: 100 }],
+  })
   expect(root.innerText).toContain('Firefox connected!')
   expect(root.innerText).toContain('Your first sync has started.')
   expect(root.innerText).toContain('You can close this tab.')
@@ -392,7 +377,7 @@ test('reduced motion keeps the welcome scene still', async () => {
     await session.send('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
     })
-    show({ welcome: true })
+    const root = show({ welcome: true })
     expect(matchMedia('(prefers-reduced-motion: reduce)').matches).toBe(true)
     expect(getComputedStyle(root.querySelector('[role="status"] svg')!).animationName).toBe('none')
   } finally {
@@ -401,7 +386,7 @@ test('reduced motion keeps the welcome scene still', async () => {
 })
 
 test('multiple connected devices offer a test bookmark alongside account details', async () => {
-  show({
+  const root = show({
     welcome: true,
     devices: [
       unregistered,
@@ -416,11 +401,7 @@ test('multiple connected devices offer a test bookmark alongside account details
       },
     },
   })
-  expect([...root.querySelectorAll('dd')].map((el) => el.innerText)).toEqual([
-    '1.5 KiB',
-    '1,002',
-    '2',
-  ])
+  expect(totals(root)).toEqual(['1.5 KiB', '1,002', '2'])
   expect(root.innerText).toContain('Firefox connected!')
   expect(root.innerText).toContain('Last successful Sync request')
   await expect

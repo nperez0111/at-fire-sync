@@ -4,13 +4,14 @@ import { provideOverview } from './useOverview'
 import OverviewRecovery from './OverviewRecovery.vue'
 import OverviewTabs from './OverviewTabs.vue'
 import OverviewDevices from './OverviewDevices.vue'
+import OverviewHeading from './OverviewHeading.vue'
 import SpaceIssue from './SpaceIssue.vue'
 import Timestamp from './Timestamp.vue'
 import Icon from '../library/Icon.vue'
 import { numbers, size } from './storage'
 
 const { account } = defineProps<{ account: SettingsData }>()
-const { info, status, loading, retry, unlocked } = provideOverview(() => account)
+const { info, status, loading, retry, unlocked, now } = provideOverview(() => account)
 const shortcuts = computed(() =>
   (['bookmarks', 'history'] as const).filter((name) => status.value.collections?.[name]),
 )
@@ -26,35 +27,17 @@ let breakpoint: MediaQueryList
 function updateLayout() {
   mobile.value = breakpoint.matches
 }
-const success = computed(() => account.linked && status.value.lastSuccess)
-const updated = computed(() => success.value || info.value.latest)
-const now = ref(0)
-let timer: number
 onMounted(() => {
   breakpoint = window.matchMedia('(max-width: 780px)')
   updateLayout()
   breakpoint.addEventListener('change', updateLayout)
-  const tick = () => (now.value = Date.now() / 1000)
-  tick()
-  timer = window.setInterval(tick, 30_000)
 })
 onBeforeUnmount(() => {
   breakpoint.removeEventListener('change', updateLayout)
-  window.clearInterval(timer)
 })
-const relative = computed(() => {
-  if (!updated.value || !now.value) return
-  const age = now.value - updated.value
-  if (age < 0 || age >= 30 * 86400) return
-  if (age < 60) return 'just now'
-  const [unit, seconds] =
-    age < 3600
-      ? (['minute', 60] as const)
-      : age < 86400
-        ? (['hour', 3600] as const)
-        : (['day', 86400] as const)
-  return new Intl.RelativeTimeFormat('en').format(-Math.floor(age / seconds), unit)
-})
+
+const success = computed(() => account.linked && status.value.lastSuccess)
+const updated = computed(() => success.value || info.value.latest)
 const spark = '/flight.svg#spark'
 const astronaut = '/flight.svg#astronaut'
 
@@ -79,13 +62,7 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
         <h1>Overview</h1>
         <p v-if="updated">
           {{ success ? 'Last successful Sync request' : 'Sync data last updated' }}
-          <time
-            v-if="relative"
-            :datetime="new Date(updated * 1000).toISOString()"
-            :title="new Date(updated * 1000).toLocaleString()"
-            >{{ relative }}</time
-          >
-          <Timestamp v-else :seconds="updated" />
+          <Timestamp :seconds="updated" :now="now" />
         </p>
       </div>
       <a class="add" :href="!unlocked && account.linked ? '/setup#add' : '/setup'"
@@ -168,26 +145,13 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
       <template v-for="tile in tiles" :key="tile">
         <div v-if="tile === 'storage'" class="storage-stack">
           <section class="tile storage">
-            <h2>
-              <a
-                class="storage-heading"
-                href="/settings/account#data"
-                aria-label="Storage — view by collection"
-              >
-                Storage
-                <svg
-                  width="20"
-                  height="20"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  aria-hidden="true"
-                >
-                  <path d="m9 6 6 6-6 6" />
-                </svg>
-              </a>
-            </h2>
+            <OverviewHeading
+              compact
+              href="/settings/account#data"
+              label="Storage — view by collection"
+            >
+              Storage
+            </OverviewHeading>
             <dl class="usage">
               <div>
                 <dt>Storage used</dt>
@@ -230,4 +194,344 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
   </div>
 </template>
 
-<style scoped src="./overview.css"></style>
+<style scoped>
+.dashboard {
+  --overview-gap: clamp(16px, 1.6vw, 22px);
+  --overview-inset: clamp(16px, 2vw, 24px);
+  container-type: inline-size;
+  width: min(100%, 1376px);
+  padding: clamp(14px, 1.5vw, 20px) clamp(14px, 2.4vw, 32px);
+  margin: 0 auto;
+  font: 15px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.dashboard,
+.panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--overview-gap);
+}
+.tile,
+.shortcuts a {
+  min-width: 0;
+  padding: var(--overview-inset);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+.storage-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--overview-gap);
+  container-type: inline-size;
+}
+.tabs-tile,
+.devices-tile {
+  align-self: start;
+}
+.tabs-tile {
+  container-type: inline-size;
+}
+.shortcuts {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--overview-gap);
+  flex: 1 0 auto;
+  max-height: 84px;
+}
+.shortcuts a {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 1.5cqi, 10px);
+  padding: 6px clamp(6px, 2cqi, 14px);
+  min-height: 56px;
+  border-radius: 14px;
+  font-size: clamp(14px, 3.2cqi, 17px);
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+  text-decoration: none;
+}
+.shortcuts img {
+  width: clamp(24px, 10cqi, 50px);
+  height: auto;
+}
+.shortcuts svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+  margin-left: auto;
+  width: clamp(14px, 3.5cqi, 18px);
+  height: auto;
+}
+.shortcuts a:is(:hover, :focus-visible) {
+  background-color: var(--soft);
+  border-color: var(--accent);
+}
+.shortcuts a:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+@container (max-width: 340px) {
+  .shortcuts a {
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  .shortcuts img {
+    width: 24px;
+  }
+}
+@container (max-width: 288px) {
+  .shortcuts {
+    grid-auto-flow: row;
+    max-height: none;
+  }
+}
+.recovery-tile {
+  padding-block: 16px 10px;
+}
+.storage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  container-type: inline-size;
+}
+.usage {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.85fr;
+  align-items: start;
+  gap: 12px;
+}
+.usage div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+}
+.usage div + div {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: clamp(10px, 3cqi, 24px);
+}
+.usage dt,
+.storage p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.usage dd {
+  font-size: clamp(20px, 4.8cqi, 30px);
+  line-height: 1.2;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+@media (width > 780px) {
+  @container (min-width: 680px) {
+    .panels {
+      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+    }
+  }
+}
+@container (max-width: 410px) {
+  .usage {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .usage div:first-child {
+    grid-column: 1 / -1;
+  }
+  .usage div:nth-child(2) {
+    border: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 780px) {
+  .workspace .dashboard h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+}
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+.heading > .heading {
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 2px 16px;
+  flex: 1 1 20rem;
+}
+@media (max-width: 780px) {
+  .heading > .heading {
+    flex-basis: 7rem;
+  }
+  .heading > .heading:not(:has(p)) {
+    position: absolute;
+  }
+  .dashboard .add {
+    margin-left: auto;
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 350px) {
+  .heading:has(p) + .add {
+    flex-grow: 1;
+    justify-content: center;
+  }
+}
+.dashboard h1,
+.dashboard h2,
+.dashboard p,
+dl,
+dd {
+  margin: 0;
+}
+.dashboard h1 {
+  font-size: clamp(26px, 3vw, 36px);
+}
+@media (width > 780px) and (height <= 540px) {
+  .dashboard {
+    --overview-inset: 16px;
+    --overview-gap: 16px;
+    padding-block: 10px;
+  }
+  .dashboard h1 {
+    font-size: 28px;
+  }
+  .tabs-tile,
+  .devices-tile {
+    padding-top: 10px;
+  }
+}
+.dashboard h2 {
+  font-size: 20px;
+}
+.dashboard header p {
+  font-size: 14px;
+  color: var(--muted);
+}
+.dashboard header time {
+  display: inline-block;
+  font-weight: 600;
+}
+.device-guide {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--muted);
+}
+.device-guide img {
+  width: clamp(80px, 16vw, 140px);
+  height: auto;
+}
+.hint {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.dashboard .add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  min-height: 44px;
+  border-radius: 100px;
+  font-size: 14px;
+  font-weight: 650;
+  background: var(--action-primary);
+  color: var(--action-primary-text);
+  text-decoration: none;
+}
+.dashboard .add:hover {
+  background: var(--action-primary-hover);
+  text-decoration: none;
+}
+.add::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+    linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+}
+.dashboard > p[role='status'],
+[role='alert'] {
+  background: var(--soft);
+  border-left: 4px solid var(--accent);
+  padding: 14px 18px;
+  border-radius: 10px;
+}
+[role='alert'] {
+  border-color: var(--error);
+}
+[role='alert'] p {
+  margin-top: 6px;
+}
+.orbit-welcome {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 30%);
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid #35456d;
+  border-radius: 1.5rem;
+  background: #101733;
+  color: #fff;
+}
+.orbit-welcome > div:first-child {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+.orbit-welcome .af-action {
+  margin-top: 0.875rem;
+}
+.dashboard .orbit-welcome h2 {
+  font-size: clamp(1.3rem, 3vw, 1.7rem);
+  letter-spacing: -0.055em;
+  color: white;
+}
+.dashboard .orbit-welcome p {
+  color: #d9e2ff;
+  margin: 0.6rem 0 0;
+}
+.flight {
+  align-self: end;
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flight {
+    animation: arrive 500ms var(--motion-ease, ease-out);
+  }
+  @keyframes arrive {
+    from {
+      transform: translateY(14px);
+      opacity: 0.6;
+    }
+  }
+}
+@media (max-width: 46rem) {
+  .orbit-welcome {
+    grid-template-columns: 1fr;
+    position: relative;
+  }
+  .dashboard .orbit-welcome h2 {
+    padding-right: 5rem;
+  }
+  .flight {
+    position: absolute;
+    width: 5rem;
+    top: 0.6rem;
+    right: 0.7rem;
+  }
+}
+</style>

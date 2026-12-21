@@ -1,18 +1,20 @@
 <script setup lang="ts">
-const { seconds } = defineProps<{ seconds?: number }>()
+import { elapsed, recordedDate } from './elapsed'
+
+const { seconds, now } = defineProps<{ seconds?: number; now?: number }>()
 const local = ref(false)
 onMounted(() => {
   local.value = true
 })
-const date = computed(() => {
-  if (!seconds) return
-  const value = new Date(seconds * 1000)
-  if (Number.isFinite(value.getTime())) return value
-})
+const date = computed(() => recordedDate(seconds))
 const label = computed(() => {
   const value = date.value
   if (!value) return
   if (!local.value) return `${value.toUTCString().slice(5, 25)} UTC`
+  if (now) {
+    const age = now - value.getTime()
+    if (age >= 0 && age < 30 * 86_400_000) return elapsed(value, now)
+  }
   return value.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 })
 </script>
