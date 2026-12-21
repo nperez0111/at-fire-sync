@@ -20,6 +20,15 @@ personal Space is the source of truth for Sync data. SQL holds service state.
   skipped. Leave full suites, builds and Docker image checks to CI. Run
   Firefox ESR and load tests only on explicit request.
 
+## Vue styles
+
+- Put component styles and their media queries in a `<style scoped>` block
+  in the `.vue` file that renders the markup. Let parents handle layout and
+  children style their own internals. Use `:deep()` sparingly.
+- When several views share markup and styles, prefer a reusable component.
+  Keep separate stylesheets for genuinely shared rules, and reserve
+  `app/assets/css/base.css` for global defaults and design tokens.
+
 ## Data and privacy
 
 Keep recovery keys and decrypted records in the browser. Keep secrets and
