@@ -1,1 +1,1 @@
-export { default } from './signin.get.ts'
+export { default } from './authorization.get.ts'

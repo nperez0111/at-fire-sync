@@ -1,10 +1,6 @@
-export const select = (id) => document.querySelector(id)
-export const status = select('.af-setup output')
-export const recovery = select('#recovery')
-const binding = select('[data-account-binding]')?.dataset.accountBinding
 export class KeyMismatch extends Error {}
 
-export function saveKey(value = recovery.value) {
+export function saveKey(value) {
   const download = document.createElement('a')
   download.download = `at-fire-sync-recovery-key-${value.slice(0, 13)}.txt`
   download.href = URL.createObjectURL(new Blob([value + '\n'], { type: 'text/plain' }))
@@ -29,6 +25,8 @@ export async function lastSync() {
 }
 
 export async function post(path, data) {
+  const binding =
+    globalThis.document?.querySelector('[data-account-binding]')?.dataset.accountBinding
   const r = await fetch(path, {
     method: 'POST',
     headers: {

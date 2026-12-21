@@ -4,10 +4,11 @@ const { readFileSync, writeFileSync } = require('node:fs')
 const { once } = require('node:events')
 const { spawn } = require('node:child_process')
 const font = require('fontkit').openSync('public/allo-latin.woff2')
+const launch = process.env.AT_FIRE_FILM === 'launch' ? require('./launch.cjs') : null
 const W = 1080,
   H = 1920,
   FPS = 30,
-  seconds = 26
+  seconds = launch ? launch.cuts.at(-1) : 26
 const canvas = createCanvas(W, H),
   c = canvas.getContext('2d')
 const ink = '#292746',
@@ -50,6 +51,14 @@ async function sprites() {
   for (const [i, name] of ['bookmark', 'key', 'clock'].entries())
     await add(name, 94, 94, '<use href="#badge"/>' + badges[i].split('</g>')[0])
   await add('gold', 66, 48, badges[1].split('</g>')[0].replace('rotate(-42)', 'rotate(0)'))
+  if (launch) {
+    art.Kipclip = { w: 180, h: 180, img: await loadImage('public/share/kipclip.png') }
+    const semble = read('share/semble').replace(
+      'width="32" height="43"',
+      'width="256" height="344"',
+    )
+    art.Semble = { w: 32, h: 43, img: await loadImage(Buffer.from(semble)) }
+  }
 }
 function group(x, y, s, r, draw) {
   if (s <= 0) return
@@ -128,7 +137,7 @@ bg.fillRect(0, 0, W, H)
 function spark(x, y, r, color) {
   group(x, y, r / 12, 0, () => path('M0-12Q2-2 10 0Q2 2 0 12Q-2 2-10 0Q-2-2 0-12', color))
 }
-const cuts = [0, 4, 7.5, 11.5, 14.5, 18.5, 22, seconds]
+const cuts = launch?.cuts ?? [0, 4, 7.5, 11.5, 14.5, 18.5, 22, seconds]
 function space(t) {
   c.drawImage(sky, 0, 0)
   let drift = t * 15
@@ -326,11 +335,12 @@ function frame(t) {
     u = t - cuts[i],
     left = cuts[i + 1] - t
   const out = i === 6 ? 0 : 1 - smooth(left / 0.27)
+  const copy = launch?.titles ?? titles
   if (i < 6) {
     sprite('fox', 364, 207, 88)
     type('AT Fire Sync', 586, 231, 61, white, 319, 765)
   }
-  titles[i].forEach(([text, y, size, color], j) => {
+  copy[i].forEach(([text, y, size, color], j) => {
     const p = ease((u + (i === 0 ? 0.34 : 0) - 0.12 * j) / 0.54)
     c.globalAlpha = p * (1 - out)
     const slide = i === 1 || i === 5
@@ -354,10 +364,30 @@ function frame(t) {
     (i === 6 ? 997 : 1138) + 21 * sin(t * 2.35),
     p * (1 - 0.45 * out),
     0.48 * (1 - p) - out * 0.37,
-    () => illustration(i, t, u),
+    () =>
+      launch
+        ? launch.draw(i, t, u, {
+            c,
+            group,
+            sprite,
+            type,
+            box,
+            circle,
+            path,
+            orbit,
+            spark,
+            smooth,
+            ease,
+            pop,
+            white,
+            orange,
+            ink,
+            ice,
+          })
+        : illustration(i, t, u),
   )
   c.globalAlpha = 1
-  if (i === 4) {
+  if (!launch && i === 4) {
     c.globalAlpha = ease((u - 0.7) / 0.5) * (1 - out)
     type('Save it in your password manager.', 530, 1518, 56, white, 874, 660)
     c.globalAlpha = 1
@@ -369,7 +399,7 @@ function frame(t) {
     })
   }
   // A low orbit passes in front of the lens at the chapter changes.
-  for (const k of [7.5, 18.5, 22]) {
+  for (const k of [cuts[2], cuts[5], cuts[6]]) {
     if (Math.abs(t - k) > 0.4) continue
     group(540, 960, 1, -0.32, () => {
       const y = -(t - k) * 3700 - 85
@@ -430,7 +460,7 @@ async function main() {
       '16',
       '-movflags',
       '+faststart',
-      'media/at-fire-sync-silent.mp4',
+      launch ? 'media/at-fire-sync-launch-silent.mp4' : 'media/at-fire-sync-silent.mp4',
     ],
     { stdio: ['pipe', 'inherit', 'inherit'] },
   )

@@ -2,12 +2,11 @@
   <title>Two phones sync a sunset tab, bookmarks, passwords and history by satellite</title>
   <style>
     @media (prefers-reduced-motion: no-preference) {
-      #relay { animation: hover 5s ease-in-out infinite alternate }
-      #packet { animation: send 7s ease-in-out infinite }
-      #beacon { animation: blink 7s ease-in-out infinite }
+      #relay { animation: hover 4s ease-in-out }
+      #packet { animation: send 4s ease-in-out forwards }
+      #beacon { animation: blink 4s ease-in-out }
       @keyframes hover {
-        from { transform: translateY(4px) rotate(-2deg) }
-        to { transform: translateY(-5px) rotate(2deg) }
+        50% { transform: translateY(-5px) rotate(2deg) }
       }
       @keyframes send {
         0%, 9% { transform: translate(156px,245px) rotate(-11deg); opacity: 0 }
@@ -17,7 +16,7 @@
         91%, 100% { transform: translate(844px,245px) rotate(11deg); opacity: 0 }
       }
       @keyframes blink {
-        0%, 44%, 56%, 100% { opacity: .25 }
+        35%, 65% { opacity: .25 }
         50% { opacity: 1 }
       }
     }

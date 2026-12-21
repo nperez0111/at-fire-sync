@@ -30,8 +30,9 @@ shares account state in PostgreSQL. SQLite remains the single-process default.
 - Measure cold reads and alternating accounts with profiles larger than the server's cache.
   Avoid loading unrelated collections while preserving conditional writes,
   deletion timestamps and atomic batch visibility.
-- Reclaim abandoned uploads without racing other writers. Preserve revision
-  guards and test interrupted cleanup and delayed commit responses.
+- Measure [orphan cleanup](docs/operations.md#inspect-and-reclaim-a-format-3-space)
+  on large profiles. The maintenance command currently holds the account lock
+  while checking the entire profile in memory.
 - Test upgrades on a copy of a real Space and verify that unsupported snapshot
   formats and missing generation markers never trigger replacement writes.
 
@@ -43,7 +44,8 @@ shares account state in PostgreSQL. SQLite remains the single-process default.
 - Exercise QR pairing on physical devices, including cancellation, expiry
   and replay. Keep manual sign-in available as a fallback.
 - Run the [Mozilla SyncStorage 1.5](https://mozilla-services.github.io/syncstorage-rs/syncstorage/api-1.5.html)
-  suite against the built Nitro server as well as the current handler harness.
+  suite against the production Nuxt build as well as the current
+  [handler harness](test/e2e/mozilla/run_syncstorage.py).
   Resolve the four expected failures covering CORS, unmatched routes
   and single-record limits. Three other cases depend on Mozilla credentials
   or reproducing batch-ID collisions.

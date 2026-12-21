@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- [Manage Firefox bookmarks and Zen live tabs](docs/guide.md#manage-bookmarks)
+  in the browser. The general-purpose decrypted record viewer has been removed.
+- The website now uses Nuxt 5 alpha. Mobile setup guides have their own
+  paths: `/setup/ios` and `/setup/android`.
+- [Run multiple replicas](docs/cluster.md) with a shared PostgreSQL database.
+  SQLite remains the default for a single process.
+- **Before upgrading:** This server requires [format 3](docs/self-hosting.md#backups-upgrades-and-sessions).
+  It replaces the profile-wide limits listed for 0.1.0 with indexed pages.
+  Individual record, upload and provider limits still apply.
+
 ## [0.1.0](https://github.com/nperez0111/at-fire-sync/releases/tag/v0.1.0) — 2026-12-14
 
 ### Added

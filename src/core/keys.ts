@@ -12,6 +12,7 @@ export const keys = {
   state: family('state'),
   loginFlow: family('login-flow'),
   browser: family('browser'),
+  continuity: family('browser-continuity'),
   mobileBrowser: family('mobile-browser'),
   login: family('login'),
   onboarding: family('onboarding'),
@@ -20,6 +21,7 @@ export const keys = {
   settingsNotice: family('settings-notice'),
   display: family('display'),
   displayMiss: family('display-miss'),
+  avatar: family('avatar'),
   qr: family('qr'),
   pairTransfer: family('pair-transfer'),
 

@@ -35,9 +35,9 @@ export const item = v.strictObject({
   expires: v.optional(timestamp),
 })
 
-export function snapshotSchema<
-  T extends v.GenericSchema<{ modified: number }, { modified: number }>,
->(collection: T) {
+function snapshotSchema<T extends v.GenericSchema<{ modified: number }, { modified: number }>>(
+  collection: T,
+) {
   return v.pipe(
     v.strictObject({ modified: timestamp, collections: indexed(/^:[\w.-]{1,32}$/, collection) }),
     v.check(({ modified, collections }) =>
@@ -66,6 +66,10 @@ export type Selection = {
   collection?: string
   ids?: string[]
   time?: number
+  /** Reject if TTL expiry has shifted this collection since a pinned read. */
+  pinnedAt?: number
+  /** Browser views can pin a fixed set of interdependent collections. */
+  revisionCollections?: readonly string[]
   clear?: boolean
   readOnly?: boolean
   beforeLoad?: (modified: number, revision: string, globalModified: number) => boolean

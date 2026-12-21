@@ -32,9 +32,9 @@ export class ProtocolReply implements Reply {
   }
 }
 
-export async function readBody(request: Request, storage = false) {
+export async function readBody(request: Request, storage = false, accountLimit = 65536) {
   if (!request.body) return ''
-  const limit = storage ? 2700000 : 65536
+  const limit = storage ? 2700000 : accountLimit
   // Keep memory proportional to bytes, even for one-byte upload chunks.
   let bytes = Buffer.alloc(0)
   let size = 0

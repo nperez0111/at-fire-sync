@@ -7,6 +7,7 @@ import { forgetCheck } from '../oauth/checks.ts'
 export async function clearBrowser(db: Store, browser: string) {
   for (const key of [
     keys.browser,
+    keys.continuity,
     keys.mobileBrowser,
     keys.settingsNotice,
     keys.resetStart,
@@ -120,7 +121,7 @@ export async function revokeAccount(
   const batches = keys.batch(hash(did), '')
   await db.deleteRange(batches, batches + '~')
   if (outcome === 'delete') {
-    for (const key of [keys.at, keys.display, keys.displayMiss, keys.resetAt])
+    for (const key of [keys.at, keys.display, keys.displayMiss, keys.avatar, keys.resetAt])
       await db.del(key(did))
     // Only a short-lived hashed fence remains for outstanding OAuth requests.
     await db.set(keys.deletedAt(hash(did)), Date.now(), 1200)
