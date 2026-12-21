@@ -33,8 +33,6 @@ export default defineNuxtConfig({
   telemetry: false,
   $development: {
     vite: {
-      // src/plugins/security.ts adapts Nuxt's dev asset tags for this mode.
-      experimental: { bundledDev: true },
       // Nitro's dev worker loads external dependencies in Node. OpenTelemetry's
       // "module" entry uses directory imports that only a bundler can resolve.
       environments: { nitro: { resolve: { mainFields: ['main'] } } },
@@ -63,10 +61,6 @@ export default defineNuxtConfig({
     experimental: { tracingLogger: process.env.BUILD_TRACE === '1' },
   },
   hooks: {
-    'vite:serverCreated'(server) {
-      // Bundled dev watches the client graph. Nitro still needs server edits.
-      server.watcher.add(`${import.meta.dirname}/src`)
-    },
     ready(nuxt) {
       // The dev worker inherits its file creation mask and cannot change it.
       if (nuxt.options.dev) process.umask(0o077)
