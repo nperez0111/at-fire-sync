@@ -15,6 +15,8 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
+      // Let the native theme control the palette before Dark Reader rewrites styles.
+      meta: [{ name: 'darkreader-lock', content: 'true', tagPriority: 0 }],
       // Apply the saved scheme before first paint, even on a cold cache.
       script: [
         {
