@@ -141,35 +141,75 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <!-- Keep the list in place until the click submits the form. -->
     <button class="pill primary" :disabled="opening" data-continue @pointerdown.prevent>
-      <template v-if="opening">Opening your provider…</template>
-      <template v-else>Continue <span aria-hidden="true">→</span></template>
+      <template v-if="opening">Opening…</template>
+      <template v-else>Continue <span class="arrow" aria-hidden="true">→</span></template>
     </button>
-    <p id="search-status" role="status" :class="{ 'sr-only': !message }">{{ message || count }}</p>
+    <p
+      id="search-status"
+      role="status"
+      :class="{ 'sr-only': opening || (!message && count !== 'No suggestions') }"
+    >
+      <template v-if="opening">Opening your provider…</template>
+      <template v-else-if="count === 'No suggestions'"
+        >No suggestions. You can still enter your full handle.</template
+      >
+      <template v-else>{{ message || count }}</template>
+    </p>
   </div>
 </template>
 
 <style scoped>
-.picker {
-  margin: 8px 0 18px;
+#actor-picker {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10rem;
+  gap: 0.75rem;
+  margin-top: 8px;
+}
+#search-status:not(.sr-only) {
+  padding: 0.65rem 0.85rem;
+  color: var(--ink);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+[data-continue] {
+  padding-inline: 1rem;
+}
+[data-continue]:disabled {
+  opacity: 1;
+  background: var(--action-primary-hover);
 }
 @media (max-width: 32rem) {
-  [data-continue] {
-    width: 100%;
+  #actor-picker {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 #handle {
   margin: 0;
+  height: 100%;
+  caret-color: var(--focus);
 }
-[role='listbox'] {
+#handle:focus {
+  border-color: var(--focus);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#handle:user-invalid {
+  border-color: var(--error);
+}
+[role='listbox'],
+#search-status:not(.sr-only) {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 1;
   width: 100%;
-  margin-top: 4px;
+  margin: 8px 0 0;
   padding: 4px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: 0 6px 6px -4px #0003;
+  box-shadow: 0 8px 20px -8px #10173340;
   max-height: 40dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -186,7 +226,7 @@ onBeforeUnmount(() => {
   padding: 6px 8px;
   border: 0;
   color: inherit;
-  font: 1rem system-ui;
+  font: 500 1rem var(--sans);
   height: 2.75rem;
   gap: 12px;
   cursor: pointer;
@@ -197,9 +237,36 @@ onBeforeUnmount(() => {
   }
 }
 [aria-selected='true'] {
+  color: var(--accent);
   background: var(--soft);
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #handle,
+  [data-continue] {
+    transition:
+      border-color var(--motion-fast) var(--motion-ease),
+      background-color var(--motion-fast) var(--motion-ease);
+  }
+  .arrow {
+    transition: translate var(--motion-settle) var(--motion-ease);
+  }
+  [data-continue]:is(:focus-visible, :hover) .arrow {
+    translate: 3px;
+  }
+  [data-continue]:active .arrow {
+    translate: 0;
+  }
+  [role='listbox']:not([hidden]) {
+    animation: suggest var(--motion-fast) var(--motion-ease);
+  }
+  @keyframes suggest {
+    from {
+      opacity: 0;
+      translate: 0 -3px;
+    }
+  }
 }
 @media (forced-colors: active) {
   [aria-selected='true'] {

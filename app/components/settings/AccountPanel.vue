@@ -54,28 +54,14 @@ onBeforeUnmount(stopAligning)
   <div class="account">
     <h1>Account</h1>
     <section :id="!showSecurity && showSetup ? 'security' : undefined" tabindex="-1">
-      <div class="row identity">
-        <div>
-          <p v-if="handle" class="provider">Atmosphere account</p>
-          <h2 class="handle">
-            <bdi>{{ handle ? `@${handle.replace(/^@/, '')}` : 'Atmosphere account' }}</bdi>
-          </h2>
-          <details class="identifier">
-            <summary>
-              Account ID (DID)
-              <span v-if="!handle">…{{ account.did.slice(-8) }}</span>
-            </summary>
-            <code>{{ account.did }}</code>
-          </details>
-        </div>
+      <p v-if="handle" class="provider">Atmosphere account</p>
+      <div class="identity">
+        <h2 class="handle">
+          <bdi>{{ handle ? `@${handle.replace(/^@/, '')}` : 'Atmosphere account' }}</bdi>
+        </h2>
         <span v-if="account.linked" class="linked">Firefox linked</span>
         <a v-else-if="showSetup" class="setup" href="/setup">Set up Firefox Sync</a>
       </div>
-      <nav aria-label="Account sections">
-        <a v-if="showSecurity" href="#security">Security</a>
-        <a href="#data">Data</a>
-        <a href="#reset">Reset &amp; deletion</a>
-      </nav>
     </section>
     <section v-if="showSecurity" id="security" tabindex="-1">
       <div class="row">
@@ -83,7 +69,7 @@ onBeforeUnmount(stopAligning)
           <h2>Security</h2>
           <p>Manage passkeys, check your recovery key or download a backup.</p>
         </div>
-        <a class="pill" href="/settings/recovery">Passkeys &amp; recovery</a>
+        <a class="pill primary" href="/settings/recovery">Passkeys &amp; recovery</a>
       </div>
       <div class="row">
         <div>
@@ -97,30 +83,33 @@ onBeforeUnmount(stopAligning)
       <h2 :id="!showSecurity && !showSetup ? 'security' : undefined" tabindex="-1">Data</h2>
       <AccountData :linked="account.linked" :status="status" :loading="loading" @retry="retry" />
     </section>
-    <section id="reset" tabindex="-1" class="danger">
-      <h2>Reset &amp; deletion</h2>
-      <p>Back up your devices first. Both options require a new sign-in and confirmation.</p>
-      <div class="row">
-        <div>
-          <h3>Reset Sync</h3>
-          <p>
-            Keep your account, erase synced data and passkey backups from your Space, and disconnect
-            every device.
-          </p>
+    <div class="reset-area">
+      <section id="reset" tabindex="-1" class="danger">
+        <h2>Reset &amp; deletion</h2>
+        <a class="recover" href="/settings/recovery">Lost your key? Check recovery options first</a>
+        <p>Back up your devices first. Both options require a new sign-in and confirmation.</p>
+        <div class="row">
+          <div>
+            <h3>Reset Sync</h3>
+            <p>
+              Keep your account, erase synced data and passkey backups from your Space, and
+              disconnect every device.
+            </p>
+          </div>
+          <a class="pill" href="/reset">Review Sync reset</a>
         </div>
-        <a class="pill" href="/reset">Review Sync reset</a>
-      </div>
-      <div class="row">
-        <div>
-          <h3>Delete your AT Fire Sync account</h3>
-          <p>
-            Remove your account from this server and choose whether to keep your Sync data. Your
-            Atmosphere account stays active.
-          </p>
+        <div class="row">
+          <div>
+            <h3>Delete your AT Fire Sync account</h3>
+            <p>
+              Remove your account from this server and choose whether to keep your Sync data. Your
+              Atmosphere account stays active.
+            </p>
+          </div>
+          <a class="pill" href="/settings/delete">Review account deletion</a>
         </div>
-        <a class="pill" href="/settings/delete">Review account deletion</a>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -147,43 +136,23 @@ h1 {
     clip-path: inset(50%);
   }
 }
-nav {
-  display: flex;
-  margin: 12px 0 -8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  gap: 4px;
-  font-weight: 600;
-  font-size: 14px;
-}
-nav a {
-  display: flex;
-  justify-content: center;
-  flex: 1 1 auto;
-  align-items: center;
-  text-align: center;
-  text-wrap: balance;
-  min-height: 44px;
-  border-radius: 10px;
-  color: var(--accent);
-  text-decoration: none;
-}
-nav a:last-child {
-  color: var(--muted);
-}
-nav a:is(:hover, :focus-visible) {
-  background: var(--soft);
-  text-decoration: underline;
-}
 [tabindex='-1']:focus {
   outline: none;
 }
-section {
+section,
+h2[id] {
   scroll-margin-top: 1rem;
+}
+section {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: clamp(16px, 2vw, 24px);
+}
+section:target,
+section:has(> h2:target) {
+  border-color: var(--accent);
+  box-shadow: inset 4px 0 var(--accent);
 }
 section:focus-visible {
   border-color: var(--focus);
@@ -217,7 +186,11 @@ p {
   color: var(--muted);
 }
 .identity {
-  gap: 0 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 1rem;
 }
 .provider {
   margin: 0 0 3px;
@@ -228,46 +201,6 @@ p {
   font-size: clamp(21px, 2vw, 25px);
   letter-spacing: -0.025em;
   line-height: 1.3;
-}
-.identifier {
-  color: var(--muted);
-  font-size: 14px;
-}
-.identifier summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  list-style: none;
-  cursor: pointer;
-  padding-block: 10px;
-  min-height: 44px;
-  width: fit-content;
-}
-.identifier summary::-webkit-details-marker {
-  display: none;
-}
-.identifier summary::after {
-  content: '';
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-right: 2px solid;
-  border-bottom: 2px solid;
-  transform: translateY(-2px) rotate(45deg);
-}
-.identifier[open] summary::after {
-  transform: translateY(2px) rotate(225deg);
-}
-.identifier summary:is(:hover, :focus-visible) {
-  color: var(--accent);
-}
-.identifier code {
-  display: block;
-  background: var(--field);
-  border-radius: 8px;
-  padding: 10px;
-  font-size: 13px;
-  user-select: all;
 }
 .setup {
   display: inline-flex;
@@ -294,18 +227,59 @@ p {
   background: var(--paper);
 }
 .danger h2 {
+  margin: 0;
   font-size: 18px;
+}
+/* Leave room for the last fragment to align even on tall screens. */
+.reset-area:has(.danger:target) {
+  min-height: calc(100dvh - 2rem);
 }
 .danger > p {
   margin-bottom: 1rem;
 }
-.danger a {
+.recover {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.danger .pill {
   font-size: 14px;
   background: var(--soft);
   border-color: transparent;
 }
-.danger a:is(:hover, :focus-visible) {
-  border-color: var(--error);
-  color: var(--error);
+.danger .pill:is(:hover, :focus-visible) {
+  border-color: var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  section,
+  .danger .pill {
+    transition:
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+}
+@media (max-width: 540px) {
+  .account {
+    gap: 12px;
+  }
+  .account > section:first-of-type {
+    padding: 12px 14px;
+  }
+  .provider {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .identity {
+    column-gap: 6px;
+  }
+  .handle {
+    font-size: 18px;
+  }
+  .row .pill {
+    width: 100%;
+    white-space: normal;
+  }
 }
 </style>

@@ -33,7 +33,8 @@ defineProps<{ origin: string }>()
       Open the QR code in a new tab. If prompted, sign in with the same Atmosphere account and
       unlock Sync.
       <a class="pill primary" href="/pair" target="_blank" rel="noopener noreferrer">
-        Show QR code on this computer ↗
+        Show QR code on this computer <span aria-hidden="true">↗</span>
+        <span class="sr-only">(opens in a new tab)</span>
       </a>
     </li>
     <li>
@@ -80,8 +81,17 @@ h3 {
 }
 .pill {
   display: flex;
+  min-height: 44px;
   width: fit-content;
   margin-top: 0.8rem;
   text-align: center;
+}
+@media (max-width: 32rem) {
+  .pill {
+    width: 100%;
+    padding: 0.65rem 0.85rem;
+    gap: 0.45rem;
+    text-wrap: balance;
+  }
 }
 </style>

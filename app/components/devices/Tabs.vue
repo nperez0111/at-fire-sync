@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { SyncedTab } from '../../../src/client/device-tabs'
 import CollectionSearch from '../CollectionSearch.vue'
 import ShareUrl from '../ShareUrl.vue'
@@ -34,6 +34,31 @@ const visible = computed(() => {
     ? props.tabs.filter((tab) => terms.every((term) => tab.search.includes(term)))
     : props.tabs
 })
+const pageSize = 10
+const start = ref(0)
+const list = ref<HTMLUListElement>()
+const rows = computed(() => visible.value.slice(start.value, start.value + pageSize))
+watch([visible, expanded], () => {
+  start.value = 0
+})
+
+async function focusTab(index: number) {
+  if (index < 0) {
+    if (search.value) search.value.focus()
+    else toggle.value?.focus()
+    return
+  }
+  if (index >= visible.value.length) return
+  start.value = Math.floor(index / pageSize) * pageSize
+  await nextTick()
+  list.value?.querySelectorAll('a')[index - start.value]?.focus()
+}
+
+function navigate(event: KeyboardEvent, index: number) {
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  event.preventDefault()
+  void focusTab(index)
+}
 const count = computed(
   () =>
     `${props.tabs.length} ${props.searching ? 'matching' : 'open'} ${props.tabs.length === 1 ? 'tab' : 'tabs'}`,
@@ -71,18 +96,29 @@ const count = computed(
       :aria-label="`Search tabs on ${name}`"
       aria-describedby="devices-title-privacy"
       :clear-label="`Clear tab search on ${name}`"
+      @keydown.down="navigate($event, 0)"
       @keydown.esc.prevent.stop="!$event.isComposing && (query ? search?.clear() : collapse())"
     />
-    <p v-if="query.trim()" role="status">
+    <p v-if="visible.length > pageSize" role="status" class="range">
+      Tabs {{ start + 1 }}–{{ start + rows.length }} of {{ visible.length }}
+    </p>
+    <p v-else-if="query.trim()" role="status">
       {{ visible.length ? `${visible.length} of ${tabs.length} shown` : 'No matching tabs.' }}
     </p>
     <p v-if="hiddenCount">
       {{ hiddenCount }} unavailable or unsupported {{ hiddenCount === 1 ? 'tab' : 'tabs' }} hidden.
     </p>
     <p v-if="!tabs.length">No web tabs to show.</p>
-    <ul v-else-if="visible.length" class="item-row-group item-row-divided">
-      <li v-for="tab in visible" :key="tab.key">
-        <a class="item-row" :href="tab.href" target="_blank" rel="noopener noreferrer">
+    <ul v-else-if="visible.length" ref="list" class="item-row-group item-row-divided">
+      <li v-for="(tab, index) in rows" :key="tab.key">
+        <a
+          class="item-row"
+          :href="tab.href"
+          target="_blank"
+          rel="noopener noreferrer"
+          @keydown.up="navigate($event, start + index - 1)"
+          @keydown.down="navigate($event, start + index + 1)"
+        >
           <bdi>{{ tab.title }}</bdi>
           <svg
             width="16"
@@ -116,6 +152,23 @@ const count = computed(
         </button>
       </li>
     </ul>
+    <div
+      v-if="visible.length > pageSize"
+      class="pages"
+      role="group"
+      :aria-label="`Tabs on ${name}`"
+    >
+      <button type="button" :disabled="!start" @click="focusTab(start - pageSize)">
+        Previous tabs
+      </button>
+      <button
+        type="button"
+        :disabled="start + pageSize >= visible.length"
+        @click="focusTab(start + pageSize)"
+      >
+        Next tabs
+      </button>
+    </div>
     <button v-if="visible.length > 8" class="collapse" type="button" @click="collapse">
       Collapse tabs
       <svg
@@ -162,9 +215,12 @@ button.tab-count {
   padding-inline: 0.5rem;
   min-height: 44px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
 }
 button.tab-count:is(:hover, :focus-visible, [aria-expanded='true']) {
   background: var(--soft);
+  border-color: var(--accent);
 }
 /* Stretch the native toggle across the card, behind the menu and tab list. */
 button.tab-count::after {
@@ -193,6 +249,27 @@ button {
   font: inherit;
   font-weight: 600;
 }
+.pages {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.pages button {
+  font-size: inherit;
+}
+.pages button:disabled {
+  cursor: default;
+  color: var(--muted);
+}
+.pages button:enabled:hover {
+  background: var(--soft);
+}
+.range {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 0.65rem 0.4rem;
+}
 .collapse:hover,
 .collapse:focus-visible {
   border-color: var(--accent);
@@ -207,13 +284,27 @@ button svg {
 button[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .tab-count svg {
+    transition: transform 180ms ease-out;
+  }
+  .tabs {
+    animation: reveal-tabs 160ms ease-out;
+  }
+  @keyframes reveal-tabs {
+    from {
+      opacity: 0.6;
+      transform: translateY(-3px);
+    }
+  }
+}
 @container (max-width: 34rem) {
   .tab-count {
     grid-column: 2 / -1;
     grid-row: 2;
   }
   button.tab-count {
-    margin-inline-start: -0.5rem;
+    margin-block-start: 0.4rem;
   }
 }
 .search {
@@ -256,8 +347,8 @@ dialog::backdrop {
   grid-column: 1 / -1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem 0.75rem;
-  font: 400 0.86rem/1.5 var(--sans);
+  gap: 0.2rem 0.65rem;
+  font: 400 0.82rem/1.45 var(--sans);
   color: var(--muted);
 }
 ul {

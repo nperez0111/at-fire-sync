@@ -126,7 +126,7 @@ export interface LibraryActions {
   go(folder?: string, reveal?: string): void
   more(): void
   search(query: string): void
-  clearSearch(): void
+  clearSearch(source?: 'empty'): void
   loadSpaces(): Promise<void>
   loadDestinations(): Promise<void>
   sendToZen(item: Item): void

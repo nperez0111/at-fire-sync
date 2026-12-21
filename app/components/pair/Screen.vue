@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import KeyFile from '../keys/KeyFile.vue'
 import { android, ios } from '../setup/devices'
 import { pairingPolling } from '../../../src/client/pair-polling.js'
@@ -29,6 +29,7 @@ type Screen = {
   title?: string
   message?: string
   qr?: boolean
+  waiting?: boolean
   synced?: boolean
   number?: string
   label?: string
@@ -41,6 +42,7 @@ const screen = shallowRef<Screen>({
     : 'Unlock Sync on this computer to see your QR code.',
   label: props.phone ? 'Continue' : undefined,
 })
+const preparing = computed(() => !props.phone && screen.value.initial && backup.value === null)
 
 // Keep approval callbacks out of reactive and SSR state.
 let confirm: (() => Promise<void>) | undefined
@@ -124,7 +126,7 @@ async function scan() {
     label: 'Finish signing in',
   }
   confirm = async () => {
-    screen.value = { message: 'Finishing sign-in on this device…' }
+    screen.value = { waiting: true, message: 'Finishing sign-in on this device…' }
     const reply = (await firefox('can_link_account', account, mobile.platform)) as
       | { ok?: boolean }
       | undefined
@@ -189,7 +191,7 @@ async function show(usePasskey: boolean, cached?: string) {
   if (canvas.value) canvas.value.width = 0
   compare(number)
   confirm = async () => {
-    screen.value = { message: 'Approving this device…' }
+    screen.value = { waiting: true, message: 'Approving this device…' }
     const jwe = await encrypt(mobile, kid, k)
     if (!polling.active) return
     const { receipt } = await post('/pair/approve', { id, challenge: mobile.code_challenge, jwe })
@@ -200,6 +202,7 @@ async function show(usePasskey: boolean, cached?: string) {
 async function waitForSync(receipt: string) {
   if (!polling.active) return
   screen.value = {
+    waiting: true,
     title: props.phone ? 'Waiting for Sync' : 'Approved!',
     message: props.phone
       ? 'Keep Firefox open on this device while we check for Sync activity.'
@@ -248,7 +251,9 @@ async function run(usePasskey = false, cached?: string) {
         <section v-if="screen.synced" class="pair-success" role="status">
           <img src="/flight.svg" alt="" width="1000" height="454" />
           <h1>You’re in orbit!</h1>
-          <p>Your new device has started syncing.</p>
+          <p class="confirmed">
+            <span aria-hidden="true">✓</span> Your new device has started syncing.
+          </p>
           <p>
             Want to check? Save a bookmark on your computer, then look for it in Firefox on your
             phone.
@@ -267,16 +272,27 @@ async function run(usePasskey = false, cached?: string) {
             <code>{{ origin }}</code>
           </p>
           <div id="qr-step" aria-live="polite" aria-atomic="true">
-            <h2 v-if="screen.title">{{ screen.title }}</h2>
-            <p :class="{ safety: screen.number || (phone && screen.initial) }">
-              {{
-                !phone && screen.initial && backup === null
-                  ? 'Preparing your QR code…'
-                  : screen.message
-              }}
-            </p>
-            <strong v-if="screen.qr" class="safety">Keep this code private.</strong>
-            <strong v-if="screen.number" id="qr-number">{{ screen.number }}</strong>
+            <div :key="screen.title" :class="{ waiting: preparing || screen.waiting }">
+              <h2 v-if="screen.title">{{ screen.title }}</h2>
+              <p :class="{ safety: screen.number || (phone && screen.initial) }">
+                <svg
+                  v-if="preparing || screen.waiting"
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="8" />
+                  <path d="M10 5v5l3 2" stroke-linecap="round" />
+                </svg>
+                {{ preparing ? 'Preparing your QR code…' : screen.message }}
+              </p>
+              <strong v-if="screen.qr" class="safety">Keep this code private.</strong>
+              <strong v-if="screen.number" id="qr-number">{{ screen.number }}</strong>
+            </div>
           </div>
           <template v-if="!phone">
             <div v-if="screen.initial" :hidden="backup === null">
@@ -307,7 +323,7 @@ async function run(usePasskey = false, cached?: string) {
                   />
                   <KeyFile :field="recovery" :disabled="busy" />
                   <button type="submit" class="af-action" id="qr-action" :disabled="busy">
-                    Show QR code
+                    {{ busy ? 'Unlocking Sync…' : 'Show QR code' }}
                   </button>
                 </form>
               </details>
@@ -337,7 +353,7 @@ async function run(usePasskey = false, cached?: string) {
             :disabled="busy"
             @click="run()"
           >
-            {{ screen.label }}
+            {{ busy && screen.initial ? 'Connecting…' : screen.label }}
           </button>
           <output id="pair-error" aria-live="polite">{{ error }}</output>
         </template>
@@ -364,10 +380,12 @@ async function run(usePasskey = false, cached?: string) {
 
 <style scoped>
 .af-setup {
+  max-width: 38rem;
   margin-top: clamp(1.25rem, 4vw, 3.5rem);
 }
 .af-setup > h1 {
-  font-size: clamp(2rem, 5vw, 3.25rem);
+  font-size: clamp(1.85rem, 4vw, 3rem);
+  margin-bottom: 1rem;
   text-wrap: balance;
 }
 .pair-prerequisite {
@@ -375,6 +393,8 @@ async function run(usePasskey = false, cached?: string) {
   padding-bottom: 1rem;
   margin-top: 0;
   color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.5;
 }
 .pair-prerequisite a {
   display: inline-block;
@@ -388,6 +408,9 @@ async function run(usePasskey = false, cached?: string) {
   padding-block: 0.55rem;
   min-height: 44px;
   margin-bottom: 0.4rem;
+}
+#manual-key[open] summary {
+  color: var(--ink);
 }
 #manual-key summary:is(:hover, :focus-visible) {
   text-decoration: underline;
@@ -414,10 +437,32 @@ async function run(usePasskey = false, cached?: string) {
   background: light-dark(#fff3e9, #382937);
 }
 #qr-step h2 {
+  font-size: clamp(1.3rem, 3vw, 1.65rem);
+  letter-spacing: -0.03em;
   margin-bottom: 0.5rem;
 }
 #qr-step p {
   margin-top: 0;
+}
+.waiting p {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  background: var(--soft);
+  border-radius: 0.8rem;
+}
+.waiting svg {
+  flex: none;
+  margin-top: 0.15em;
+  color: var(--accent);
+}
+.af-action {
+  min-height: 44px;
+}
+.restart.cancel a:is(:hover, :focus-visible) {
+  background: var(--soft);
+  border-color: currentColor;
 }
 .countdown {
   text-align: center;
@@ -449,7 +494,20 @@ async function run(usePasskey = false, cached?: string) {
   padding-block: 0.55rem;
 }
 @media (max-width: 32rem) {
+  .af-setup {
+    margin-block: 1rem 2rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  #qr-screen {
+    padding: 0.9rem;
+    border-radius: 1rem;
+  }
+  .pair-prerequisite {
+    padding-bottom: 0.75rem;
+  }
   .restart {
+    margin-block: 0.6rem;
     text-align: center;
   }
   .restart.cancel a,
@@ -467,6 +525,7 @@ async function run(usePasskey = false, cached?: string) {
 #qr-image {
   border-radius: 12px;
   height: auto;
+  box-shadow: 0 0 0 1px var(--line);
 }
 #qr-number {
   text-align: center;
@@ -484,6 +543,9 @@ async function run(usePasskey = false, cached?: string) {
   font-weight: 700;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  background: var(--soft);
+  border-radius: 0.5rem;
+  padding: 0.1rem 0.45rem;
 }
 #qr-screen.synced {
   padding: 0;
@@ -510,9 +572,29 @@ async function run(usePasskey = false, cached?: string) {
   margin: 1rem auto;
   padding: 0 1.25rem;
 }
+.pair-success .confirmed {
+  color: inherit;
+  font-weight: 700;
+}
+.confirmed span {
+  color: var(--action-primary);
+}
 @media (prefers-reduced-motion: no-preference) {
+  #qr-step > div,
+  #manual-key[open] form,
+  #qr-action,
+  .pair-success .confirmed {
+    animation: arrive 160ms ease-out;
+  }
+  #manual-key summary,
+  .restart.cancel a {
+    transition:
+      color 160ms ease-out,
+      background-color 160ms ease-out,
+      border-color 160ms ease-out;
+  }
   .pair-success img {
-    animation: liftoff 420ms var(--motion-ease) both;
+    animation: liftoff 200ms ease-out both;
   }
   .pair-success h1 {
     position: relative;
@@ -526,7 +608,13 @@ async function run(usePasskey = false, cached?: string) {
     height: 1.2rem;
     background: var(--action-primary);
     clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
-    animation: spark 480ms var(--motion-ease) both;
+    animation: spark 200ms ease-out both;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0.7;
+    transform: translateY(3px);
   }
 }
 @keyframes spark {

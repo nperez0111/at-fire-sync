@@ -38,20 +38,20 @@ const selected = computed(() => {
   </div>
 </template>
 <style scoped>
-.views,
-.views nav {
+.views {
   display: flex;
   align-items: center;
   gap: 4px;
-}
-.views {
-  margin: 8px var(--gutter) 0;
+  margin: 12px var(--gutter) 0;
   flex-wrap: wrap;
 }
 .views nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
   background: var(--panel);
   border-radius: 12px;
-  padding: 3px;
+  padding: 2px;
 }
 #library .views button {
   background: transparent;
@@ -59,24 +59,28 @@ const selected = computed(() => {
   border-radius: 9px;
   color: var(--muted);
   font-size: 14px;
+  font-weight: 600;
   padding: 8px 12px;
 }
 @media (hover: hover) {
-  #library .views button:enabled:hover {
-    background: var(--soft);
+  #library .views button:enabled:where(:not([aria-current])):hover {
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
     color: var(--ink);
+  }
+  #library .views .browse:enabled:hover {
+    border-color: var(--accent);
   }
 }
 #library .views button:focus-visible {
   background: var(--soft);
   color: var(--ink);
-  outline-offset: -2px;
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
 }
 #library .views nav button[aria-current] {
-  color: var(--accent);
-  background: var(--field);
-  box-shadow: 0 1px 4px #10173320;
-  font-weight: 700;
+  color: var(--paper);
+  background: var(--accent);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 #library .views .browse {
   margin-left: auto;
@@ -88,8 +92,25 @@ const selected = computed(() => {
   background: var(--field);
   border-radius: 8px;
 }
-#library .views .browse[aria-expanded='true'] {
+#library .views .browse:is(:focus-visible, [aria-expanded='true']) {
   background: var(--soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#library .views button:active {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library .views button {
+    transition:
+      background-color 160ms var(--motion-ease),
+      border-color 160ms var(--motion-ease),
+      color 160ms var(--motion-ease),
+      transform 140ms var(--motion-ease);
+  }
+  #library .views button:active {
+    transform: scale(0.96);
+  }
 }
 .views nav button span + span {
   display: none;
@@ -116,6 +137,7 @@ const selected = computed(() => {
     margin-inline: 12px;
   }
   .views nav {
+    display: flex;
     flex: 1;
   }
   #library .views nav button {

@@ -108,12 +108,11 @@ defineExpose({ lock: close, invalidate, switchView, previewing })
     <header v-else class="intro">
       <h1 id="gate-title">{{ title }}</h1>
       <p class="destination">{{ destination }}</p>
-      <img src="/illustrations/locked-web.svg" width="96" height="64" alt="" />
     </header>
     <p v-if="storageUnavailable && !opening" class="notice" role="status">
       This browser can’t save your key. You’ll need it again after reloading.
     </p>
-    <div v-if="feedback" :class="{ loading: opening }">
+    <div v-if="feedback && (opening || !saved)" :class="{ loading: opening }">
       <div :class="{ signal: opening, automatic: opening && !submitting }">
         <FlightSignal v-if="opening" />
         <p :class="{ notice: !opening }" role="status">{{ feedback }}</p>
@@ -121,16 +120,19 @@ defineExpose({ lock: close, invalidate, switchView, previewing })
       <button v-if="opening && status" type="button" @click="close">Cancel</button>
     </div>
     <div v-if="!opening || submitting" class="credentials" :hidden="opening">
-      <button
-        v-if="saved"
-        ref="resume"
-        class="primary"
-        type="button"
-        :disabled="busy"
-        @click="submit('auto')"
-      >
-        Try again
-      </button>
+      <div v-if="saved" class="retry" :class="{ notice: feedback && !opening }">
+        <p v-if="feedback && !opening" id="retry-message" role="status">{{ feedback }}</p>
+        <button
+          ref="resume"
+          class="primary"
+          type="button"
+          :aria-describedby="feedback && !opening ? 'retry-message' : undefined"
+          :disabled="busy"
+          @click="submit('auto')"
+        >
+          Try again
+        </button>
+      </div>
       <div v-else class="methods">
         <button
           v-if="passkey"
@@ -206,10 +208,27 @@ defineExpose({ lock: close, invalidate, switchView, previewing })
   align-items: center;
   overflow-wrap: anywhere;
 }
-.intro img {
+.intro::after {
+  content: '';
   grid-area: 1 / 2 / 3;
   width: clamp(66px, 18vw, 96px);
-  height: auto;
+  aspect-ratio: 3 / 2;
+  background: url('/illustrations/locked-web.svg') center / contain no-repeat;
+}
+.retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-radius: 0 12px 12px 0;
+}
+.retry p {
+  flex: 1 1 15rem;
+  margin: 0;
+}
+.retry button {
+  width: auto;
+  padding-inline: 18px;
 }
 .loading {
   display: grid;
@@ -254,7 +273,7 @@ h1 {
   margin: 0;
 }
 @media (max-width: 480px) {
-  .intro img {
+  .intro::after {
     grid-row: 1;
   }
   .destination {
@@ -273,7 +292,7 @@ h1 {
   .intro {
     grid-template-columns: minmax(0, 1fr);
   }
-  .intro img {
+  .intro::after {
     display: none;
   }
 }

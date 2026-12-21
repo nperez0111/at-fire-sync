@@ -58,10 +58,10 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
 <template>
   <div id="overview" class="af-setup dashboard">
     <header class="heading">
-      <div class="heading">
+      <div class="heading-copy">
         <h1>Overview</h1>
         <p v-if="updated">
-          {{ success ? 'Last successful Sync request' : 'Sync data last updated' }}
+          {{ success ? 'Last successful Sync request' : 'Sync data last updated' }}:
           <Timestamp :seconds="updated" :now="now" />
         </p>
       </div>
@@ -145,11 +145,7 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
       <template v-for="tile in tiles" :key="tile">
         <div v-if="tile === 'storage'" class="storage-stack">
           <section class="tile storage">
-            <OverviewHeading
-              compact
-              href="/settings/account#data"
-              label="Storage — view by collection"
-            >
+            <OverviewHeading href="/settings/account#data" label="Storage — view by collection">
               Storage
             </OverviewHeading>
             <dl class="usage">
@@ -197,13 +193,16 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
 <style scoped>
 .dashboard {
   --overview-gap: clamp(16px, 1.6vw, 22px);
-  --overview-inset: clamp(16px, 2vw, 24px);
+  --overview-inset: clamp(16px, 1.65vw, 22px);
   container-type: inline-size;
   width: min(100%, 1376px);
   padding: clamp(14px, 1.5vw, 20px) clamp(14px, 2.4vw, 32px);
   margin: 0 auto;
   font: 15px/1.45 var(--sans);
   font-variant-numeric: tabular-nums;
+}
+.dashboard :deep(:focus) {
+  scroll-margin-block-start: var(--overview-header, 8px);
 }
 .dashboard,
 .panels {
@@ -257,6 +256,11 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
 .shortcuts img {
   width: clamp(24px, 10cqi, 50px);
   height: auto;
+  scale: 1.24;
+  filter: saturate(1.3) contrast(1.12);
+}
+.shortcuts a:is(:hover, :focus-visible) svg {
+  color: var(--accent);
 }
 .shortcuts svg {
   flex: none;
@@ -273,6 +277,10 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
 .shortcuts a:is(:hover, :focus-visible) {
   background-color: var(--soft);
   border-color: var(--accent);
+  color: var(--accent);
+}
+.shortcuts a:active {
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--panel));
 }
 .shortcuts a:focus-visible {
   outline: 3px solid var(--focus);
@@ -294,7 +302,7 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
   }
 }
 .recovery-tile {
-  padding-block: 16px 10px;
+  padding-bottom: 10px;
 }
 .storage {
   display: flex;
@@ -366,17 +374,16 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
   justify-content: space-between;
   align-items: center;
 }
-.heading > .heading {
-  align-items: baseline;
-  justify-content: flex-start;
-  gap: 2px 16px;
+.heading-copy {
+  display: grid;
+  gap: 5px;
   flex: 1 1 20rem;
 }
 @media (max-width: 780px) {
-  .heading > .heading {
+  .heading-copy {
     flex-basis: 7rem;
   }
-  .heading > .heading:not(:has(p)) {
+  .heading-copy:not(:has(p)) {
     position: absolute;
   }
   .dashboard .add {
@@ -385,7 +392,7 @@ const guidance: Record<NonNullable<SyncStatus['error']>, string> = {
   }
 }
 @media (max-width: 350px) {
-  .heading:has(p) + .add {
+  .heading-copy:has(p) + .add {
     flex-grow: 1;
     justify-content: center;
   }
@@ -424,6 +431,7 @@ dd {
 .dashboard header time {
   display: inline-block;
   font-weight: 600;
+  color: var(--ink);
 }
 .device-guide {
   display: flex;
@@ -452,7 +460,7 @@ dd {
   color: var(--action-primary-text);
   text-decoration: none;
 }
-.dashboard .add:hover {
+.dashboard .add:is(:hover, :focus-visible) {
   background: var(--action-primary-hover);
   text-decoration: none;
 }
@@ -509,6 +517,35 @@ dd {
   height: auto;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .shortcuts a,
+  .dashboard .add {
+    transition:
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      color 160ms ease-out,
+      scale 140ms ease-out;
+  }
+  .shortcuts img,
+  .shortcuts svg {
+    transition:
+      translate 180ms ease-out,
+      rotate 180ms ease-out,
+      color 160ms ease-out;
+  }
+  .bookmarks:is(:hover, :focus-visible) img {
+    translate: 0 -2px;
+    rotate: -6deg;
+  }
+  .history:is(:hover, :focus-visible) img {
+    rotate: -14deg;
+  }
+  .shortcuts a:is(:hover, :focus-visible) svg {
+    translate: 2px 0;
+  }
+  .shortcuts a:active,
+  .dashboard .add:active {
+    scale: 0.985;
+  }
   .flight {
     animation: arrive 500ms var(--motion-ease, ease-out);
   }

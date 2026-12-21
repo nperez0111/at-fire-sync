@@ -41,6 +41,10 @@ defineProps<{ backHref: string; backLabel: string; heading: string; did?: string
   user-select: all;
 }
 .sheet > :slotted([role='alert']) {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border-inline-start: 3px solid;
+  background: color-mix(in srgb, var(--error) 7%, var(--panel));
   color: var(--error);
   font-weight: 600;
 }

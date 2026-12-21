@@ -17,11 +17,24 @@ const steps = [
 const nextLink = '.af-row a:last-child'
 // Leave every step readable until hydration, including when scripting is disabled.
 const current = ref('')
+const stepNav = ref<HTMLElement | null>(null)
 const pairing = computed(() => current.value === 'add')
 
 type GuideScroll = { hash: string; y: number; nextTop?: number }
 let frame = 0
 let restoration: AbortController | undefined
+
+function backToSteps() {
+  restoration?.abort()
+  cancelAnimationFrame(frame)
+  const step = stepNav.value?.querySelector<HTMLElement>('[aria-current="step"]')
+  // Return past the sticky desktop steps without waiting for animation frames.
+  document
+    .getElementById('guide-navigation')
+    ?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  step?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  step?.focus({ preventScroll: true })
+}
 
 function followStep(event: MouseEvent) {
   if (
@@ -107,7 +120,15 @@ async function selectStep(saved?: GuideScroll) {
       // The title, device picker and step links wrap independently. Anchor to
       // their start while keeping keyboard focus on the newly revealed panel.
       const start = profile ? target : document.getElementById('guide-navigation')
-      start?.scrollIntoView({ block: 'start' })
+      if (!start) return
+      const heading = target.querySelector('h2')
+      if (
+        heading &&
+        start.getBoundingClientRect().top >= 0 &&
+        heading.getBoundingClientRect().bottom <= innerHeight
+      )
+        return
+      start.scrollIntoView({ block: 'start' })
     }
   })
 }
@@ -145,7 +166,7 @@ onUnmounted(() => {
         </a>
       </nav>
     </header>
-    <nav v-if="!pairing" class="steps" aria-label="Setup steps">
+    <nav v-if="!pairing" ref="stepNav" class="steps" aria-label="Setup steps">
       <a
         v-for="(step, i) in steps"
         :key="step.id"
@@ -186,12 +207,12 @@ onUnmounted(() => {
             <strong>Leave any option to delete local data unchecked.</strong>
           </p>
           <slot name="address" :origin="origin" />
-          <p class="prepare">
-            Use <strong>Bluesky</strong> or another Atmosphere account with personal Spaces for
-            private Sync storage. Save your <strong>recovery key</strong> somewhere safe, like a
-            password manager.
-          </p>
           <slot :origin="origin" />
+          <p class="prepare">
+            <strong>Before signing in:</strong> Choose a Bluesky or other Atmosphere account with
+            personal Spaces for private Sync storage. Save your <strong>recovery key</strong> in a
+            safe place, like a password manager.
+          </p>
         </template>
         <template v-else-if="step.id === signIn">
           <p>
@@ -206,8 +227,8 @@ onUnmounted(() => {
             <slot name="signin" />
             <li>
               On the AT Fire Sync page, look for the fox beside <strong>Firefox setup</strong> and
-              the heading <strong>Connect your account</strong>. Before entering your handle, check
-              that the part of the address before <code>/signin</code> is exactly
+              the heading <strong>Connect Firefox to Sync</strong>. Before entering your handle,
+              check that the part of the address before <code>/signin</code> is exactly
               <strong>{{ origin }}</strong>.
               <p class="safety">
                 <strong>Stop if Mozilla asks for your email or the address is different.</strong>
@@ -281,6 +302,9 @@ onUnmounted(() => {
         </div>
       </section>
       <SetupHelp :platform="platform" :sign-in="signIn" />
+      <button v-if="current" type="button" class="back-to-steps" @click="backToSteps">
+        <span aria-hidden="true">↑</span> Back to steps
+      </button>
     </div>
     <div v-if="desktop" class="pairing" :hidden="!!current && !pairing">
       <section id="add" class="af-panel" aria-labelledby="add-title">
@@ -361,13 +385,6 @@ h1 {
   display: block;
   color: var(--error);
 }
-.profile :slotted(summary) {
-  min-height: 44px;
-  padding-block: 0.65rem;
-}
-.af-panel .profile :slotted(summary::before) {
-  top: 1.1em;
-}
 .af-panel:has(.profile) > h2 {
   margin-bottom: 0.2rem;
 }
@@ -383,33 +400,53 @@ h1 {
 .guide :deep(a) {
   font-weight: 650;
 }
-.guide :deep(summary) {
+.back-to-steps {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  margin: 0.75rem 0 0 auto;
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: 2rem;
+  background: transparent;
+  color: var(--accent);
+  font: 650 0.9rem/1.4 var(--sans);
+  cursor: pointer;
+}
+.back-to-steps:is(:hover, :focus-visible) {
+  background: var(--soft);
+}
+.af-panel :deep(summary) {
   position: relative;
   display: block;
+  min-height: 44px;
+  padding-block: 0.6em;
   padding-inline-start: 1.2em;
   cursor: pointer;
   color: var(--accent);
   font-weight: 650;
 }
-.guide :deep(summary::-webkit-details-marker) {
+.af-panel :deep(summary::-webkit-details-marker) {
   display: none;
 }
-.guide :deep(summary::before) {
+.af-panel :deep(summary::before) {
   content: '';
   position: absolute;
   inset-inline-start: 0.15em;
-  top: 0.5em;
+  top: 1.1em;
   border-block: 0.3em solid transparent;
   border-inline-start: 0.45em solid currentColor;
 }
-.guide :deep(details[open] > summary::before) {
+.af-panel :deep(details[open] > summary::before) {
   transform: rotate(90deg);
 }
-.guide :deep(summary:hover) {
+.af-panel :deep(summary:hover) {
   text-decoration: underline;
 }
-.guide :deep(details[open] summary) {
-  margin-bottom: 1rem;
+.af-panel :deep(details[open] > summary) {
+  color: var(--ink);
+  margin-bottom: 0.4rem;
 }
 .guide :deep(ol),
 .guide :deep(ul) {
@@ -454,10 +491,8 @@ nav a {
   flex: none;
 }
 @media (width < 33rem) {
-  .devices a {
-    flex-direction: column;
-    gap: 0.25rem;
-    padding-block: 0.45rem;
+  .devices svg {
+    display: none;
   }
 }
 .devices a:active,
@@ -530,6 +565,51 @@ nav a:focus-visible {
   border-radius: 50%;
   transform: rotate(-28deg);
   clip-path: polygon(0 0, 29% 0, 29% 100%, 71% 100%, 71% 0, 100% 0, 100% 100%, 0 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav a,
+  .steps span:first-child,
+  .back-to-steps,
+  .af-panel :deep(summary),
+  .af-panel :deep(summary::before) {
+    transition:
+      background-color 160ms ease-out,
+      color 160ms ease-out,
+      border-color 160ms ease-out,
+      transform 160ms ease-out;
+  }
+  nav a:active {
+    transform: scale(0.98);
+  }
+  .devices [aria-current] {
+    animation: platform-in 180ms ease-out;
+  }
+  .steps [aria-current] span:first-child::before {
+    animation: orbit 200ms ease-out;
+  }
+  .af-panel:not([hidden]),
+  .af-panel :deep(details[open]::details-content) {
+    animation: reveal 160ms ease-out;
+  }
+}
+@keyframes platform-in {
+  from {
+    transform: scale(0.98);
+    opacity: 0.82;
+  }
+}
+@keyframes orbit {
+  from {
+    transform: rotate(-52deg) scale(0.85);
+  }
+  70% {
+    transform: rotate(-25deg) scale(1.04);
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0.65;
+  }
 }
 .af-panel {
   background: var(--panel);
@@ -644,6 +724,27 @@ nav a:focus-visible {
   }
 }
 @media (max-width: 42rem) {
+  .guide {
+    margin-top: 0.25rem;
+  }
+  .guide-title {
+    margin-bottom: 0.25rem;
+  }
+  .guide-title a {
+    font-size: 0.82rem;
+  }
+  .af-panel {
+    margin-top: 0.25rem;
+    padding: 0.75rem;
+    border-radius: 1rem;
+  }
+  .af-panel :deep(ol),
+  .af-panel :deep(li) {
+    margin-block: 0.7rem;
+  }
+  .af-panel :deep(ol) {
+    line-height: 1.48;
+  }
   .guide :deep(h2) {
     margin-bottom: 0.65rem;
   }
@@ -674,12 +775,6 @@ nav a:focus-visible {
   .guide {
     width: calc(100% - 1.25rem);
     margin-top: 0.35rem;
-  }
-  .guide-title {
-    margin-bottom: 0.25rem;
-  }
-  .guide-title a {
-    font-size: 0.8rem;
   }
   .steps a {
     flex-wrap: wrap;

@@ -10,7 +10,7 @@
       <a href="/#faq">FAQ</a>
       <a href="https://github.com/nperez0111/at-fire-sync" rel="noreferrer">GitHub</a>
     </nav>
-    <SiteTheme />
+    <SiteTheme class="footer-theme" />
   </footer>
 </template>
 
@@ -42,9 +42,16 @@ nav a {
   color: var(--ink);
   text-decoration: none;
 }
-nav a:hover {
+nav a:is(:hover, :focus-visible, :active) {
   color: var(--accent);
   text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.38em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav a {
+    transition: color var(--motion-fast) var(--motion-ease);
+  }
 }
 @media (max-width: 60rem) {
   .foot {

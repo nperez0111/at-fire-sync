@@ -110,9 +110,18 @@ const groups = computed(() => {
   #library .commands button:enabled:hover {
     background: var(--selection);
   }
+  #library .commands button:not(.danger):hover :deep(svg) {
+    color: var(--accent);
+  }
 }
 #library .commands button:focus-visible {
   background: var(--selection);
+}
+#library .commands button:not(.danger):focus-visible :deep(svg) {
+  color: var(--accent);
+}
+#library .commands button:enabled:active {
+  box-shadow: inset 3px 0 currentColor;
 }
 #library .commands > small {
   display: block;

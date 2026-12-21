@@ -26,13 +26,16 @@ const groups = deviceGroups(data.devices)
             : 'renamed.'
         }}
       </p>
+      <p class="scope">
+        Manage which devices can sync with this server. <a href="/devices">Browse synced tabs</a>
+      </p>
       <Devices v-bind="groups" :linked="data.linked">
         <p v-if="!data.devices.length">
           No devices connected. Choose Add a device to set up Firefox.
         </p>
         <p v-else>
-          Open the menu beside a device to rename or disconnect it. Disconnecting leaves local data
-          and your Space intact.
+          Use a device’s menu to rename or disconnect it. Disconnecting keeps local data and your
+          Space intact.
         </p>
       </Devices>
       <section class="storage af-row">
@@ -56,7 +59,7 @@ const groups = deviceGroups(data.devices)
   margin: 0;
 }
 .clients header {
-  margin: 6px 0 20px;
+  margin: 6px 0 8px;
 }
 .clients :is(header, .storage) {
   gap: 14px;
@@ -88,6 +91,13 @@ const groups = deviceGroups(data.devices)
 .clients p {
   margin: 0;
   color: var(--muted);
+}
+.clients .scope {
+  margin-bottom: 16px;
+}
+.scope a {
+  font-weight: 600;
+  text-underline-offset: 3px;
 }
 .clients [role='status'] {
   padding: 14px;

@@ -144,14 +144,31 @@ h1 + p,
 form {
   margin-top: 1.25rem;
 }
+form:focus-within label,
+.error-details[open] summary,
+.sheet a:not(.pill):is(:hover, :focus-visible, :active) {
+  color: var(--focus);
+}
+@media (prefers-reduced-motion: no-preference) {
+  label,
+  .error-details summary,
+  .sheet a {
+    transition:
+      color var(--motion-fast) var(--motion-ease),
+      background-color var(--motion-fast) var(--motion-ease);
+  }
+}
 .setup {
   text-align: center;
 }
 .notice {
   margin-top: 0.75rem;
   font-size: 0.94rem;
+  line-height: 1.5;
 }
 .notice strong {
+  display: block;
+  margin-top: 0.4rem;
   color: var(--ink);
 }
 .notice a,
@@ -207,5 +224,22 @@ h2 {
 }
 .error-details dd {
   margin: 0;
+}
+@media (max-width: 32rem) {
+  .sheet {
+    margin-block: 1rem 2rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  h1 {
+    font-size: 1.85rem;
+  }
+  .alternative {
+    margin-top: 1rem;
+    padding-top: 1rem;
+  }
+  .pill {
+    width: 100%;
+  }
 }
 </style>

@@ -68,8 +68,7 @@ const ancestors = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 14px;
-  flex-basis: 100%;
-  margin-top: 3px;
+  align-items: center;
   color: var(--muted);
   font-size: 14px;
 }

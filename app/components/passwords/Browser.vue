@@ -143,11 +143,13 @@ async function copy(login: Login, field: Credential) {
     feedback.value = `${credentialLabels[field]} copied.`
     copyTimer = setTimeout(resetFeedback, 2500)
   } catch {
-    if (request === copyRequest)
-      feedback.value =
+    if (request === copyRequest) {
+      const hint =
         field === 'password' && !visible.value
-          ? 'Clipboard unavailable. Show the password to select and copy it manually.'
-          : 'Clipboard unavailable. Select and copy the text manually.'
+          ? 'Show the password to select and copy it manually.'
+          : `Select and copy the ${field} manually.`
+      feedback.value = `Clipboard unavailable. ${hint}`
+    }
   }
 }
 function edit(login?: Login) {
@@ -245,6 +247,7 @@ async function submit(login: Login) {
             v-for="login in matches.slice(0, limit)"
             :key="login.id"
             class="item item-row"
+            :class="{ selected: selected === login.id }"
             :aria-current="active?.id === login.id"
             :disabled="editing"
             @keydown.down="move($event, 1)"
@@ -252,10 +255,10 @@ async function submit(login: Login) {
             @click="select(login.id)"
           >
             <span class="mark" aria-hidden="true">{{ login.site[0]?.toUpperCase() }}</span>
-            <span>
+            <span class="identity">
               <bdi>{{ login.site }}</bdi>
               <small dir="auto">{{ login.username || 'No username' }}</small>
-              <small v-if="order !== 'site'">
+              <small v-if="order !== 'site'" class="stamp">
                 {{ order === 'used' ? 'Used' : 'Changed' }}
                 {{ login[order] ? calendar.format(login[order]) : '—' }}
               </small>
@@ -274,7 +277,10 @@ async function submit(login: Login) {
         </div>
       </div>
       <article v-if="active" @focusout="leaveDetails">
-        <button v-if="!editing" class="back" @click="back">← All logins</button>
+        <button v-if="!editing" class="back" @click="back">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+          {{ query.trim() ? 'Search results' : 'All logins' }}
+        </button>
         <div class="row headline">
           <div>
             <h2 ref="heading" tabindex="-1"><bdi>{{ active.site }}</bdi></h2>
@@ -321,6 +327,8 @@ async function submit(login: Login) {
             />
             <button
               type="button"
+              class="reveal"
+              :class="{ revealed: visible }"
               :aria-label="visible ? 'Hide new password' : 'Show new password'"
               :disabled="saving || (!replacement && !visible)"
               @click="reveal"
@@ -352,7 +360,12 @@ async function submit(login: Login) {
               <template v-else>
                 <code v-if="visible" dir="ltr">{{ active.password }}</code>
                 <code v-else aria-hidden="true">••••••••••••</code>
-                <button :aria-label="visible ? 'Hide password' : 'Show password'" @click="reveal">
+                <button
+                  class="reveal"
+                  :class="{ revealed: visible }"
+                  :aria-label="visible ? 'Hide password' : 'Show password'"
+                  @click="reveal"
+                >
                   {{ visible ? 'Hide' : 'Show' }}
                 </button>
               </template>
@@ -363,7 +376,10 @@ async function submit(login: Login) {
                 :aria-label="`Copy ${field}`"
                 @click="copy(active, field)"
               >
-                {{ copied === field ? 'Copied ✓' : 'Copy' }}
+                <template v-if="copied === field">
+                  Copied <span aria-hidden="true">✓</span>
+                </template>
+                <template v-else>Copy</template>
               </button>
             </dd>
           </template>
@@ -412,6 +428,13 @@ dt {
   color: var(--error);
   margin-top: 1rem;
 }
+[role='alert'] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 0.5rem;
+  border-radius: 0.6rem;
+}
 .browser {
   display: grid;
   grid-template-columns: minmax(17rem, 38%) minmax(0, 1fr);
@@ -422,6 +445,10 @@ dt {
 }
 .directory.wide {
   grid-column: 1 / -1;
+}
+.summary [role='status'] {
+  color: var(--ink);
+  font-weight: 600;
 }
 .row,
 .actions,
@@ -445,8 +472,16 @@ button:where(:not(.item-row)) {
   border: 0;
   border-radius: 0.6rem;
 }
-button:not(.item-row):hover:enabled {
+button:not(.item-row, .save):is(:hover, :focus-visible):enabled,
+[role='alert'] a:is(:hover, :focus-visible) {
   background: var(--soft);
+}
+.vault button:not(.item-row, .save):enabled:active,
+[role='alert'] a:active {
+  background: var(--line);
+}
+.vault button:not(.item-row):focus-visible {
+  outline-offset: 2px;
 }
 button:disabled,
 input:disabled,
@@ -472,6 +507,7 @@ svg {
 }
 .list {
   overflow: auto;
+  scrollbar-gutter: stable;
   height: clamp(21rem, 60dvh, 42rem);
   padding-block: 0.5rem;
 }
@@ -497,12 +533,26 @@ svg {
   border-radius: 0.8rem;
   color: var(--accent);
 }
-.item span:last-child {
+.identity {
   min-width: 0;
+  line-height: 1.35;
 }
 .item small {
   font-weight: 400;
-  margin-top: 0.25rem;
+  margin-top: 0.12rem;
+}
+.item .stamp {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--accent);
+}
+.item:is(:focus-visible, :enabled:active) .mark {
+  color: var(--paper);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.vault .item:enabled:active {
+  background-color: var(--line);
 }
 article {
   padding-left: 1.5rem;
@@ -553,8 +603,15 @@ dd {
   padding: 0.6rem 0.4rem;
 }
 .credentials .copy {
-  min-width: 5rem;
+  width: 5.25rem;
+  flex: none;
+  gap: 0.2rem;
   white-space: nowrap;
+}
+.reveal {
+  flex: none;
+  min-width: 3.5rem;
+  justify-content: center;
 }
 @container (max-width: 23rem) {
   .credentials dd {
@@ -564,7 +621,8 @@ dd {
     flex: 0 0 100%;
     margin-block: 0.25rem;
   }
-  .credentials button {
+  .credentials button,
+  .credentials .copy {
     flex: 1;
   }
 }
@@ -584,6 +642,8 @@ code {
 }
 .dates dd {
   text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .feedback {
   color: var(--accent);
@@ -630,11 +690,51 @@ form p {
 .save:hover:enabled {
   background: var(--action-primary-hover);
 }
-.credentials .copy.copied {
+.credentials .copy.copied,
+.vault .reveal.revealed {
   background: var(--soft);
   border-color: var(--accent);
 }
+.credentials button:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .mark,
+  [role='alert'] a {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease),
+      box-shadow var(--motion-settle) var(--motion-ease),
+      translate var(--motion-fast) var(--motion-ease);
+  }
+  button:enabled:not(.item):active,
+  .item:enabled:active .mark,
+  [role='alert'] a:active {
+    translate: 0 1px;
+  }
+  .copied span {
+    animation: check var(--motion-settle) var(--motion-ease);
+  }
+  @keyframes check {
+    from {
+      opacity: 0;
+      scale: 0.7;
+    }
+  }
+}
 @media (max-width: 1000px) {
+  .collection {
+    padding-top: 0.5rem;
+  }
+  .directory .tools {
+    padding-block: 0.25rem;
+  }
+  .directory .summary {
+    margin-top: 0.25rem;
+    min-height: 1.65rem;
+  }
   .browser {
     display: block;
   }
@@ -645,15 +745,19 @@ form p {
   .list {
     height: auto;
     overflow: visible;
+    scrollbar-gutter: auto;
+    padding-block: 0;
   }
   .item {
-    padding-inline: 0.5rem;
+    padding: 0.65rem 0.5rem;
+    gap: 0.65rem;
   }
-  .item[aria-current='true'] {
+  .item[aria-current='true']:not(.selected, :active, :focus-visible) {
     background: transparent;
     box-shadow: none;
   }
-  .item bdi {
+  .item bdi,
+  .item:focus-visible small {
     white-space: normal;
     overflow-wrap: anywhere;
   }
@@ -672,8 +776,36 @@ form p {
     display: none;
   }
   .back {
-    display: block;
-    margin-bottom: 1rem;
+    display: flex;
+    margin: 0 0 0.5rem -0.5rem;
+  }
+  .headline {
+    align-items: flex-start;
+  }
+  .headline h2 {
+    font-size: 1.25rem;
+  }
+  .credentials {
+    margin-top: 1rem;
+  }
+}
+@media (min-width: 23rem) and (max-width: 1000px) {
+  .directory .tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.25rem 0.45rem;
+    align-items: center;
+  }
+  .directory .summary {
+    display: contents;
+  }
+  .summary [role='status'] {
+    grid-area: 2 / 1 / 3 / -1;
+    line-height: 1.65rem;
+  }
+  .summary select.control {
+    grid-area: 1 / 2;
+    padding-inline: 0.4rem;
   }
 }
 @media (max-width: 1000px) and (min-height: 600px) {

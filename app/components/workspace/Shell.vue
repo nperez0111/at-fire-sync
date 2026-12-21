@@ -8,6 +8,7 @@ import type { SyncStatus } from '../../../shared/settings'
 import SiteTheme from '../SiteTheme.vue'
 import Icon from '../library/Icon.vue'
 import { workspaceLocation, workspaceNavigation } from './routes'
+import { focusSection, requestSectionFocus } from './section-focus'
 
 const props = defineProps<{
   did: string
@@ -79,6 +80,14 @@ onMounted(() => {
 })
 
 const beginNavigation = workspaceNavigation()
+const main = ref<HTMLElement>()
+function enterSection() {
+  if (main.value) focusSection(main.value, route.path)
+}
+onMounted(enterSection)
+// Bookmarks and Zen share a mounted shell.
+watch(() => route.path, enterSection, { flush: 'post' })
+
 function isLibrary(path: string) {
   return path === '/bookmarks' || path === '/zen'
 }
@@ -87,6 +96,7 @@ function navigate(event: MouseEvent, href: string, router?: Router) {
   const push = beginNavigation(event, href)
   if (!push) return
   closeMenu()
+  requestSectionFocus(href !== section.value && workspaceLocation(href) ? href : undefined)
   // Section highlighting also covers clients and inspectors. Only the exact
   // pages with the scoped loader can cross this boundary in the same document.
   const link = currentLink.value
@@ -323,7 +333,7 @@ async function signOut() {
   <div class="workspace" :data-account-binding="binding">
     <a class="skip" href="#main">Skip to content</a>
     <span v-if="canLock" id="workspace-lock-hint" class="sr-only">{{ lockHint }}</span>
-    <header v-if="mobile" class="mobile-header">
+    <header v-if="mobile" class="mobile-header" :class="{ overview: route.path === '/settings' }">
       <div>
         <img src="/mark.svg" width="34" height="34" alt="" />
         <span>AT Fire Sync<strong>{{ destination }}</strong></span>
@@ -484,7 +494,7 @@ async function signOut() {
         </div>
       </div>
     </component>
-    <main id="main" tabindex="-1">
+    <main id="main" ref="main" tabindex="-1">
       <template v-if="waiting">
         <p v-if="!waiting.failure" role="status">
           {{ waiting.action === 'sign-out' ? 'Signing out…' : 'Locking Sync data…' }}
@@ -562,7 +572,7 @@ async function signOut() {
 .workspace {
   --workspace-footer: 0px;
   display: grid;
-  grid-template-columns: clamp(256px, 22vw, 306px) minmax(0, 1fr);
+  grid-template-columns: clamp(220px, 18.75vw, 272px) minmax(0, 1fr);
   min-height: 100dvh;
   padding-bottom: var(--workspace-footer);
 }
@@ -615,7 +625,7 @@ main {
   --focus: #aacbff;
   --rail-muted: #bdc7dc;
   --rail-hover: #1c2748;
-  --rail-active: #273457;
+  --rail-active: #2b3963;
   color: #f6f7ff;
   background: #101733;
   border-right: 1px solid #323e64;
@@ -647,7 +657,7 @@ nav > a,
   background: transparent;
 }
 .brand {
-  padding: 14px 24px;
+  padding: 14px 16px;
   font-weight: 680;
   font-size: 20px;
   letter-spacing: -0.03em;
@@ -662,19 +672,20 @@ nav > a,
   --focus: #ff985c;
 }
 nav {
-  --section-gap: 20px;
+  --section-gap: 24px;
   display: flex;
   flex-direction: column;
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
-  padding: 12px;
+  padding: 8px 12px 12px;
 }
 nav > a {
   position: relative;
   flex: none;
   color: #d3dbef;
-  gap: 11px;
+  gap: 12px;
+  padding-inline: 14px;
 }
 /* Collections and Devices may independently be absent. */
 nav > a[href='/settings'] + a,
@@ -709,9 +720,6 @@ nav > a svg {
     color: white;
     background: var(--rail-hover);
   }
-  nav > a:hover svg {
-    color: inherit;
-  }
   .mobile-header .menu:hover,
   .brand:hover {
     background: #1c2748;
@@ -728,31 +736,42 @@ nav > a svg {
     border-color: #526284;
   }
 }
-nav > a:focus-visible {
+nav > a:focus-visible,
+#workspace-profile .item-row:focus-visible {
   color: white;
   background: var(--rail-hover);
+}
+nav > a:is(:hover, :focus-visible) svg,
+#workspace-profile .item-row:not(:disabled):is(:hover, :focus-visible) svg,
+.identity:is(:hover, :focus-visible) > svg {
+  color: var(--focus);
 }
 nav > a[aria-current] {
   background: var(--rail-active);
   color: white;
-  font-weight: 640;
+  font-weight: 680;
 }
 nav > a[aria-current]::after {
   content: '';
   position: absolute;
-  inset: 11px auto 11px 0;
+  inset: 10px auto 10px 0;
   width: 3px;
   border-radius: 2px;
   background: var(--focus);
 }
 nav > a[aria-current] svg {
   color: var(--focus);
+  stroke-width: 2.2;
+}
+.rail nav > a[aria-current]:is(:hover, :focus-visible) {
+  background-color: #354366;
 }
 .workspace .menu:enabled:active,
 .rail .brand:active,
 .rail .identity:enabled:active,
-.rail nav > a:active {
-  background: #354366;
+.rail nav > a[href]:active,
+#workspace-profile .item-row:not(:disabled):active {
+  background: #415173;
 }
 @media (forced-colors: active) {
   nav > a[aria-current] {
@@ -787,7 +806,8 @@ nav > a svg,
   background: #182241;
   border: 1px solid #344263;
 }
-.rail:has(#workspace-profile:popover-open) .identity {
+.rail:has(#workspace-profile:popover-open) .identity,
+.rail .identity:focus-visible {
   background: var(--rail-active);
   border-color: #526284;
 }
@@ -857,6 +877,34 @@ nav > a svg,
   width: 100%;
 }
 @media (prefers-reduced-motion: no-preference) {
+  .rail .item-row,
+  .identity,
+  .menu,
+  .brand {
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+  .rail .item-row svg,
+  .identity > svg,
+  .avatar {
+    transition:
+      color 140ms ease-out,
+      translate 160ms ease-out,
+      scale 160ms ease-out;
+  }
+  nav > a:is(:hover, :focus-visible) svg,
+  .manage:is(:hover, :focus-visible) svg:last-child {
+    translate: 2px 0;
+  }
+  .identity:is(:hover, :focus-visible) .avatar {
+    scale: 1.06;
+  }
+  .rail .item-row:not(:disabled):active svg,
+  .identity:active .avatar {
+    scale: 0.94;
+  }
   nav > a[aria-current] svg {
     animation: destination-settle 180ms var(--motion-ease);
   }
@@ -930,11 +978,7 @@ nav > a svg,
   }
 }
 @media (780px < width <= 860px) {
-  .workspace {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
   .brand {
-    padding-inline: 16px;
     font-size: 19px;
   }
   nav,
@@ -957,6 +1001,7 @@ nav > a svg,
   }
   .mobile-header {
     justify-content: space-between;
+    border-bottom: 1px solid #323e64;
     background: #101733;
     color: #f6f7ff;
     --focus: #aacbff;
@@ -964,6 +1009,16 @@ nav > a svg,
       max(12px, env(safe-area-inset-left));
     font: 550 12px/1.3 var(--sans);
     overflow-wrap: anywhere;
+  }
+  @media (min-height: 600px) {
+    .mobile-header.overview {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+    }
+    .workspace:has(.mobile-header.overview) {
+      --overview-header: calc(68px + env(safe-area-inset-top));
+    }
   }
   .mobile-header span {
     color: #c1c6d9;
@@ -983,9 +1038,9 @@ nav > a svg,
     min-height: 44px;
     padding: 8px 11px;
     color: inherit;
-    background: #182345;
-    border: 1px solid #49577e;
-    border-radius: 6px;
+    background: #233158;
+    border: 1px solid #63739e;
+    border-radius: 12px;
     font: 650 15px/1.4 var(--sans);
     cursor: pointer;
   }
@@ -1050,6 +1105,13 @@ nav > a svg,
   }
   .rail-body > * {
     flex: none;
+  }
+  @media (min-height: 600px) {
+    dialog .rail-body nav {
+      flex: 1;
+      overflow: auto;
+      scroll-padding-block: 8px;
+    }
   }
   nav {
     overflow: visible;

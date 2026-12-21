@@ -21,7 +21,7 @@ function restoreFolders() {
     <template v-else-if="query">
       <h3>No matching bookmarks</h3>
       <p>Try a different title or URL.</p>
-      <button @click="actions.clearSearch()">Clear search</button>
+      <button @click="actions.clearSearch('empty')">Clear search</button>
     </template>
     <template v-else-if="state.folder === 'root' && state.hiddenRoots.size">
       <h3>All folders are hidden</h3>

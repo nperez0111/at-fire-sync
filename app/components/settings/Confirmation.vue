@@ -29,7 +29,7 @@ onMounted(() => {
       spellcheck="false"
     />
     <AccountActions>
-      <button class="pill primary destructive">{{ label }}</button>
+      <button class="pill destructive">{{ label }}</button>
       <button class="pill" name="cancel" value="yes" formnovalidate>Cancel</button>
     </AccountActions>
   </div>
@@ -52,11 +52,32 @@ onMounted(() => {
   font-family: ui-monospace, monospace;
   letter-spacing: 0.08em;
 }
-.pill.primary.destructive {
-  background: #ad2438;
-  color: white;
+#confirm:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
 }
-.pill.primary.destructive:hover {
-  background: #90192c;
+#confirm:user-invalid {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 6%, var(--field));
+}
+#confirm:valid {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.pill.destructive {
+  border-color: var(--border);
+  color: var(--error);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #confirm,
+  .pill.destructive {
+    transition:
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+  .pill.destructive:active {
+    scale: none;
+  }
 }
 </style>

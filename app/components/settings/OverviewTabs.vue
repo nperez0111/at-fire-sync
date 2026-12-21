@@ -34,11 +34,21 @@ watch(results, (matches) => {
     )
 })
 const list = computed(() => (searching.value ? filtered.value : browsing.value))
+const anyOpen = computed(() => list.value.expanded.some(Boolean))
 const devices = computed(() => visibleDevices(results.value, list.value.count, list.value.limits))
 const paging = ref(false)
 const failure = ref<'changed' | 'offline'>()
 const groups = ref<HTMLElement>()
 const pageLabel = ref<HTMLElement>()
+
+async function showDevices(expanded: boolean, returnToList = false) {
+  list.value.count = results.value.length
+  list.value.expanded = results.value.map(() => expanded)
+  await nextTick()
+  const first = groups.value?.querySelector<HTMLButtonElement>('.toggle')
+  first?.focus()
+  if (returnToList) first?.scrollIntoView({ block: 'start' })
+}
 
 function clearSearch() {
   query.value = ''
@@ -128,6 +138,16 @@ async function move(direction: 'previous' | 'next') {
     <div class="title">
       <h2 id="overview-tabs-title">Open tabs</h2>
       <span v-if="unlocked && ready && preview" class="total">{{ tabCount(preview) }}</span>
+      <button
+        v-if="unlocked && ready && preview && preview.groups.length > 1"
+        class="choose"
+        :class="{ unavailable: results.length < 2 }"
+        type="button"
+        :disabled="paging"
+        @click="showDevices(!anyOpen)"
+      >
+        {{ anyOpen ? 'Collapse all' : 'Expand all' }}<span class="sr-only"> devices</span>
+      </button>
     </div>
     <p v-if="!unlocked" role="status">Tabs are locked.</p>
     <p v-else-if="busy" role="status">Loading open tabs…</p>
@@ -173,7 +193,12 @@ async function move(direction: 'previous' | 'next') {
           </svg>
         </button>
       </div>
-      <p role="status" class="feedback">{{ feedback }}</p>
+      <p role="status" class="feedback">
+        <template v-if="feedback">
+          <strong>{{ feedback }}</strong>
+          <span v-if="!results.length">Try fewer words or a different domain.</span>
+        </template>
+      </p>
       <div v-if="preview.number > 1 || preview.next" class="pager">
         <span ref="pageLabel" tabindex="-1" aria-live="polite">
           {{ paging ? 'Loading…' : `Page ${preview.number}` }}
@@ -274,6 +299,14 @@ async function move(direction: 'previous' | 'next') {
             <span class="remaining">{{ device.total - device.tabs.length }} left</span>
             <span class="sr-only"> on {{ device.name }}</span>
           </button>
+          <button
+            v-if="list.expanded[index] && device.tabs.length > batch && results.length > 1"
+            class="choose"
+            type="button"
+            @click="showDevices(false, true)"
+          >
+            Back to device list
+          </button>
         </div>
         <button v-if="devices.length < results.length" class="more" type="button" @click="expand()">
           <svg
@@ -304,8 +337,8 @@ async function move(direction: 'previous' | 'next') {
       >
         No web tabs on this page.
       </p>
-      <p v-else-if="!preview.groups.length" role="status">
-        No open tabs yet. Enable Open Tabs in Firefox Sync and sync your devices.
+      <p v-else-if="!preview.groups.length" role="status" class="empty">
+        <strong>No open tabs yet.</strong> Enable Open Tabs in Firefox Sync and sync your devices.
       </p>
     </template>
   </section>
@@ -330,19 +363,28 @@ li a {
   flex-wrap: wrap;
 }
 .title {
-  min-height: 44px;
+  min-height: 30px;
   gap: 4px 12px;
   justify-content: flex-start;
 }
-@media (max-height: 540px) {
-  .title {
-    min-height: 30px;
+.title .choose {
+  min-width: 7.5em;
+  margin-block: -7px;
+}
+/* Keep the search field stationary when filtering down to one device. */
+.title .unavailable {
+  visibility: hidden;
+}
+@container (max-width: 27rem) {
+  .total {
+    order: 1;
+    margin-right: auto;
   }
 }
 .search {
   position: relative;
   display: flex;
-  margin-block: 6px 12px;
+  margin-block: 14px 0;
   align-items: center;
 }
 .search > svg {
@@ -384,7 +426,8 @@ li a {
   background: transparent;
   cursor: pointer;
 }
-.search button:hover svg {
+.search button:is(:hover, :focus-visible) svg,
+.search:focus-within > svg {
   color: var(--accent);
 }
 .search input:focus,
@@ -396,6 +439,7 @@ li a {
 .title h2 {
   margin: 0;
   font-size: 20px;
+  font-weight: 680;
   letter-spacing: -0.025em;
 }
 .total {
@@ -413,6 +457,23 @@ li a {
 .overview-tabs .feedback:empty {
   margin: 0;
 }
+.empty strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.overview-tabs .feedback:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.feedback strong {
+  color: var(--ink);
+  font-weight: 600;
+}
 .failure {
   margin-top: 12px;
 }
@@ -427,7 +488,7 @@ li a {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 6px 0 12px;
+  margin: 12px 0 0;
   color: var(--muted);
   font-size: 14px;
 }
@@ -438,7 +499,8 @@ li a {
   flex: none;
   margin-left: auto;
   white-space: nowrap;
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 13px;
   font-weight: 500;
 }
 .pager button,
@@ -493,6 +555,25 @@ li a {
 .device + .device {
   margin-top: 8px;
 }
+.choose {
+  display: block;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font: 600 13px/1.4 var(--sans);
+}
+.choose:is(:hover, :focus-visible) {
+  background: var(--soft);
+  text-decoration: underline;
+}
+.choose:focus-visible {
+  outline-offset: -3px;
+}
 h3 {
   margin: 0;
 }
@@ -510,7 +591,10 @@ h3 {
   letter-spacing: normal;
   border-radius: 8px;
 }
-.toggle:hover {
+.toggle[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.toggle:is(:hover, :focus-visible) {
   border-color: var(--accent);
 }
 .toggle svg {
@@ -539,7 +623,38 @@ ul {
 }
 .device li a {
   min-height: 44px;
-  padding: 5px 8px;
+  padding: 6px;
+  font-weight: 550;
+}
+.device li a:is(:hover, :focus-visible) :is(bdi, svg) {
+  color: var(--accent);
+}
+.device li a:focus-visible {
+  background-color: var(--soft);
+}
+.overview-tabs :is(.toggle, .choose, .more, .pager button, .search button):enabled:active,
+.device li a:active {
+  background-color: color-mix(in srgb, var(--accent) 21%, var(--panel));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overview-tabs button {
+    transition:
+      background-color 140ms ease-out,
+      border-color 140ms ease-out;
+  }
+  svg,
+  .page bdi {
+    transition:
+      color 140ms ease-out,
+      transform 160ms ease-out;
+  }
+  .device li a:is(:hover, :focus-visible) svg {
+    transform: translate(2px, -2px);
+  }
+  .device li a:active svg,
+  .search button:active svg {
+    transform: scale(0.9);
+  }
 }
 .mark {
   flex: none;

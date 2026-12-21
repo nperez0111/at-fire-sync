@@ -69,19 +69,21 @@ const steps = [
           {{ signedIn ? 'Connect a Firefox device' : 'Choose your Firefox setup guide' }}
         </h2>
         <p v-if="signedIn" class="prepare">
-          You’re logged in here. To sync Firefox, connect each device with the same handle and
-          server.
+          You’re logged in to the dashboard. Connect each Firefox device separately using the same
+          handle and server.
         </p>
         <p v-else class="prepare">
-          Use a Bluesky or other Atmosphere account that supports
+          Connect Firefox with a Bluesky or other Atmosphere account that supports
           <a href="#faq">personal Spaces</a>.
         </p>
         <nav class="platforms" :class="{ featured: !signedIn }" aria-labelledby="start">
           <a v-for="device in devices" :key="device.id" :href="device.href">
             <DeviceIcon :device="device.id" />
             <span>{{ device.label }}</span>
+            <span class="arrow" aria-hidden="true">→</span>
           </a>
         </nav>
+        <a v-if="!signedIn" class="dashboard" href="/signin">Log in to your dashboard</a>
         <div class="pair">
           <span>Syncing on a computer?</span>
           <a href="/setup#add">Pair a phone or tablet by QR code</a>
@@ -162,60 +164,63 @@ const steps = [
 .platforms {
   display: grid;
   grid-template-columns: 1fr 1.25fr 1fr;
-  max-width: 30rem;
+  max-width: 35rem;
   margin: 1rem auto 0.4rem;
-  background: var(--soft);
-  border-radius: 1rem;
-  padding: 4px;
-}
-.featured {
-  background: var(--action-primary);
-  color: var(--action-primary-text);
+  gap: clamp(0.4rem, 1vw, 0.8rem);
 }
 .platforms a {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 46px;
+  min-height: 54px;
+  background: var(--soft);
+  border: 1px solid var(--line);
   border-radius: 0.8rem;
-  color: inherit;
+  color: var(--ink);
   font: 650 0.96rem/1.35 var(--sans);
   text-decoration: none;
   position: relative;
 }
-.platforms a + a::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  height: 55%;
-  border-left: 1px solid;
-  opacity: 0.32;
+.platforms.featured a {
+  background: var(--action-primary);
+  color: var(--action-primary-text);
+  border-color: transparent;
 }
-.platforms a:is(:active, :focus-visible) {
-  background: var(--paper);
-  color: var(--ink);
-  outline-offset: -3px;
+.arrow {
+  font-size: 1.25em;
+  line-height: 1;
+}
+.platforms a:focus-visible {
+  outline-offset: 2px;
 }
 @media (hover: hover) {
   .platforms a:hover {
-    background: var(--paper);
-    color: var(--ink);
+    border-color: currentColor;
+    background: var(--panel);
   }
+  .platforms.featured a:hover {
+    background: var(--action-primary-hover);
+  }
+}
+.platforms a:active {
+  box-shadow: inset 0 0 0 2px currentColor;
 }
 .pair {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0 1rem;
+  gap: 0 0.4rem;
   color: var(--muted);
   font-size: 0.94rem;
 }
+.dashboard,
 .pair a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  font-size: 0.94rem;
   font-weight: 650;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -357,7 +362,7 @@ p {
   }
   .pair {
     display: grid;
-    margin-top: 0.8rem;
+    margin-top: 0.3rem;
   }
   .platforms {
     grid-template-columns: 1fr 1.3fr 1fr;
@@ -368,6 +373,10 @@ p {
     gap: 5px;
     font-size: clamp(0.8rem, 3.6vw, 1rem);
     text-align: center;
+  }
+  .arrow {
+    position: absolute;
+    inset: 0.55rem 0.45rem auto auto;
   }
   .hero h1 {
     font-size: min(11vw, 44px);

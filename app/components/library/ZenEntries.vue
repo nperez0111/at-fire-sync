@@ -75,19 +75,28 @@ function toggle(event: Event, id: string) {
 <style scoped>
 #library .zen-row:has(:focus-visible, [aria-expanded='true']) {
   background: var(--selection);
+  --action-color: var(--ink);
 }
 @media (hover: hover) {
   #library .zen-row:has(a, button):hover {
     background: var(--selection);
+    --action-color: var(--ink);
+  }
+  #library .zen-tab[href]:hover .zen-title {
+    color: var(--accent);
   }
   #library #zen .zen-row button:enabled:hover {
-    background: var(--field);
-    color: var(--accent);
+    background: var(--accent);
+    color: var(--paper);
   }
 }
 #library #zen .zen-row button:is(:focus-visible, [aria-expanded='true']) {
-  background: var(--field);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+}
+#library #zen .zen-row button:enabled:active {
+  background: var(--ink);
+  color: var(--paper);
 }
 #library .zen-text {
   min-width: 0;
@@ -97,14 +106,15 @@ function toggle(event: Event, id: string) {
   white-space: nowrap;
 }
 #library .zen-title {
+  font-weight: 600;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
 #library .zen-tab:focus-visible .zen-title {
-  -webkit-line-clamp: unset;
+  color: var(--accent);
 }
 #library .zen-tab {
   display: flex;
@@ -115,9 +125,9 @@ function toggle(event: Event, id: string) {
   text-align: start;
 }
 #library #zen .zen-tab {
-  padding-block: 5px;
-  line-height: 1.35;
-  min-height: 48px;
+  padding-block: 8px;
+  line-height: 1.4;
+  min-height: 56px;
 }
 #library .zen-row {
   display: grid;
@@ -127,9 +137,29 @@ function toggle(event: Event, id: string) {
   padding-inline-end: 4px;
 }
 #library #zen .zen-row button {
+  width: 44px;
   height: 44px;
-  font-size: 20px;
-  color: var(--muted);
+  color: var(--action-color, var(--muted));
+}
+#library #zen .zen-row button :deep(svg) {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library .zen-row,
+  #library .zen-title,
+  #library #zen .zen-row button {
+    transition:
+      background-color 140ms var(--motion-ease),
+      color 140ms var(--motion-ease);
+  }
+  #library #zen .zen-row button :deep(svg) {
+    transition: transform 140ms var(--motion-ease);
+  }
+  #library #zen .zen-row button:active :deep(svg) {
+    transform: scale(0.88);
+  }
 }
 #library #zen details > small {
   padding: 4px 9px 10px;
@@ -148,6 +178,9 @@ function toggle(event: Event, id: string) {
   padding-inline-start: 16px;
 }
 @container (max-width: 660px) {
+  #library .zen-title {
+    -webkit-line-clamp: 2;
+  }
   #library #zen .zen-folder > div {
     padding-inline-start: 6px;
     border-inline-start: 1px solid var(--line);

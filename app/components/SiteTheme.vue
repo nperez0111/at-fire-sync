@@ -118,6 +118,12 @@ svg {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .footer-theme svg {
+    transition:
+      color var(--motion-fast) var(--motion-ease),
+      background-color var(--motion-fast) var(--motion-ease),
+      box-shadow var(--motion-fast) var(--motion-ease);
+  }
   input:checked + svg path {
     transform-origin: center;
     animation: theme-settle var(--motion-settle) var(--motion-ease);
@@ -135,6 +141,12 @@ input:checked + svg {
 }
 input:focus-visible + svg {
   outline: 2px solid var(--focus);
+}
+.footer-theme input:active + svg {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.footer-theme input:checked + svg {
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 @media (forced-colors: active) {
   input:checked + svg {

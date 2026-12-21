@@ -112,8 +112,7 @@ const rows = computed(() => {
   font-weight: 650;
 }
 #library #default-folder {
-  display: table;
-  margin-top: 2px;
+  display: inline-block;
   padding: 1px 7px;
   border-radius: 6px;
   background: var(--soft);
@@ -329,6 +328,10 @@ const rows = computed(() => {
   padding-block: 8px;
 }
 #library .root-row .bookmark-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
   align-self: center;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -340,8 +343,7 @@ const rows = computed(() => {
 #library .root-row .bookmark-body small > span.folder-count {
   grid-area: 1 / 3;
   align-self: center;
-  background: var(--panel);
-  color: var(--muted);
+  background: var(--folder-surface, var(--panel));
   font: 550 13px/1.5 var(--sans);
   font-variant-numeric: tabular-nums;
   border-radius: 12px;
@@ -350,9 +352,6 @@ const rows = computed(() => {
   text-align: center;
 }
 @container (min-width: 480px) {
-  #library .root-row .bookmark-body {
-    --middle: clamp(14rem, 34%, 20rem) max-content minmax(0, 1fr);
-  }
   #library .root-row .bookmark-body small > .folder-count {
     min-width: 5rem;
   }
@@ -363,13 +362,20 @@ const rows = computed(() => {
   width: 16px;
   height: 16px;
 }
-#library .root-row:focus-within .bookmark-body :is(.folder-next, .folder-count) {
-  color: var(--accent);
+#library .folder-row .bookmark-body:has(> button:is(:focus-visible, :active)) {
+  --folder-highlight: var(--accent);
+  --folder-surface: var(--field);
+  --folder-step: 3px;
 }
 @media (hover: hover) {
-  #library .root-row:hover .bookmark-body :is(.folder-next, .folder-count) {
-    color: var(--accent);
+  #library .folder-row .bookmark-body:has(> button:hover) {
+    --folder-highlight: var(--accent);
+    --folder-surface: var(--field);
+    --folder-step: 3px;
   }
+}
+#library .folder-row .bookmark-body small > span.folder-count {
+  color: var(--folder-highlight, var(--muted));
 }
 @container (width < 480px) {
   #library .root-row .bookmark-body small > span.folder-count {
@@ -394,11 +400,36 @@ const rows = computed(() => {
 }
 #library .folder-row .badge {
   color: var(--accent);
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--folder-surface, transparent);
+}
+#library .folder-row button:active .badge {
+  background: var(--accent);
+  color: var(--paper);
 }
 #library .folder-next {
   grid-area: 1 / -2 / -1 / -1;
   margin-left: 6px;
-  color: var(--muted);
+  color: var(--folder-highlight, var(--muted));
+}
+@media (prefers-reduced-motion: no-preference) {
+  #library .bookmark-row,
+  #library .folder-count,
+  #library .folder-next,
+  #library .folder-row .badge {
+    transition:
+      background-color 140ms var(--motion-ease),
+      color 140ms var(--motion-ease),
+      transform 160ms var(--motion-ease);
+  }
+  #library .folder-next {
+    transform: translateX(var(--folder-step, 0));
+  }
+  #library .folder-row button:active .badge {
+    transform: scale(0.92);
+  }
 }
 #library .badge svg {
   width: 21px;

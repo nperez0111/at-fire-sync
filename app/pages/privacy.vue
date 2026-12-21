@@ -1,3 +1,11 @@
+<script setup lang="ts">
+const topics = ref<HTMLDetailsElement>()
+
+function showTopics() {
+  if (topics.value) topics.value.open = true
+}
+</script>
+
 <template>
   <article class="privacy wrap">
     <h1 id="privacy" tabindex="-1">Privacy</h1>
@@ -5,7 +13,7 @@
       Firefox encrypts sensitive records before sync. No third-party analytics or remote fonts are
       used.
     </p>
-    <details class="privacy-topics">
+    <details ref="topics" class="privacy-topics">
       <summary id="topics">
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -14,7 +22,7 @@
             stroke-width="2"
           />
         </svg>
-        <span>Jump to a privacy topic</span>
+        <span>Browse 12 privacy topics</span>
       </summary>
       <nav aria-label="Privacy topics">
         <a href="#suggestions">Handle suggestions</a>
@@ -37,6 +45,7 @@
       service (public.api.bsky.app) and requests profile pictures from cdn.bsky.app. You can enter a
       full handle even if suggestions are unavailable.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="identity" tabindex="-1">Identity</h2>
     <p>
       AT Fire Sync uses AT Protocol OAuth to sign you in and request access to your Firefox Space.
@@ -48,6 +57,7 @@
       <strong>On a shared device,</strong> go to <a href="/settings">Dashboard</a>, open “Menu” on
       mobile, then select your handle or “Profile” and choose “Sign out”.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="profile" tabindex="-1">Signed-in profile</h2>
     <p>
       For every signed-in workspace account, the server sends your account identifier (DID) to
@@ -60,7 +70,7 @@
       it waits one minute before trying again. Deleting your account clears this cache. The avatar
       URL your browser loads contains no session identifiers or secrets.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="storage" tabindex="-1">Storage</h2>
     <p>
       Sync temporarily stores batches locally and writes snapshots to your personal AT Space. Some
@@ -68,13 +78,14 @@
       access to the Space. Once you approve Space access, the website can read collection names,
       counts and sizes without your recovery key, even before you connect Firefox to this server.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="diagnostics" tabindex="-1">Diagnostics</h2>
     <p>
       The server stores the time of each device’s last Sync record transfer, collection counts,
       payload sizes, timestamps and a short error category. Service logs record request categories,
       status codes, latency and transfer sizes without record contents or account IDs.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="key" tabindex="-1">Your key</h2>
     <p>
       The sign-in page generates your recovery key locally and passes it encrypted to Firefox. Trust
@@ -90,7 +101,7 @@
       stays on your device or with your passkey provider. Removing the backup doesn’t delete the
       passkey.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="unlocking" tabindex="-1">Unlocking data on the web</h2>
     <p class="notice">
       <strong>Use a private device.</strong> Anyone using your signed-in browser or a script running
@@ -109,6 +120,7 @@
       browser. Even read-only JSON can reveal private data such as passwords. Your browser encrypts
       edits before sending them to the server.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h3 id="saved" tabindex="-1">What your browser saves</h3>
     <p>
       Connecting Firefox or opening Sync data with a passkey or recovery key saves an encrypted copy
@@ -118,6 +130,7 @@
       and also stores Firefox’s encrypted key bundle (crypto/keys). It never saves decrypted records
       or unwrapped Firefox keys. Saving the key doesn’t extend the pairing and recovery window.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h3 id="returning" tabindex="-1">When you return</h3>
     <p>Opening Overview does not preload Bookmarks or Zen Spaces.</p>
     <p>
@@ -133,7 +146,7 @@
       account can preserve access while the previous session is valid. If you paused access in an
       earlier version, you’ll need a passkey or recovery key to continue.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="locking" tabindex="-1">Locking Sync data</h2>
     <p>
       Choosing “Lock Sync data” in the account menu removes this account’s saved key and library
@@ -145,7 +158,7 @@
       Locking does not clear your clipboard or browser history. When you choose a bookmark sharing
       destination, that service receives the URL you reviewed, even if you cancel there.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="disconnecting" tabindex="-1">Disconnecting</h2>
     <p>
       Send Tab commands stay in the receiving device’s queue for up to 28 days or 256 messages.
@@ -155,6 +168,7 @@
       Sign out in Firefox and revoke AT Fire Sync at your AT provider. This stops future access once
       tokens expire; it does not erase existing snapshots, local profiles or service databases.
     </p>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
     <h2 id="deletion" tabindex="-1">Deleting your account</h2>
     <p>
       In <a href="/settings/account#reset">Account → Reset &amp; deletion</a>, choose “Delete AT
@@ -167,12 +181,13 @@
       They’re kept by default. Your Atmosphere account and local Firefox data aren’t deleted.
       Contact your server operator about backups or if you can’t sign in.
     </p>
-    <a class="back" href="#topics">Back to topics ↑</a>
+    <a class="back" href="#topics" @click="showTopics">Back to topics ↑</a>
   </article>
 </template>
 
 <style scoped>
 .privacy {
+  counter-reset: section;
   max-width: 40rem;
   overflow-wrap: anywhere;
   margin-block: clamp(2rem, 6vw, 5rem);
@@ -195,7 +210,23 @@ h1 {
 [id] {
   scroll-margin-top: 1rem;
 }
-:target {
+:is(h2, h3)[id] {
+  counter-increment: section;
+}
+:is(h2, h3)[id]::before,
+.privacy-topics a::before {
+  flex: none;
+  display: inline-block;
+  margin-inline-end: 0.65rem;
+  color: var(--muted);
+  font: 600 0.8rem/1.3 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  content: counter(section, decimal-leading-zero) / '';
+}
+:target,
+:is(h2, h3):target::before,
+.back:is(:hover, :focus-visible, :active) {
   color: var(--focus);
 }
 h2 {
@@ -265,6 +296,7 @@ h1 + p {
   background: var(--soft);
 }
 .privacy-topics nav {
+  counter-reset: topic;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 0.75rem;
@@ -279,11 +311,100 @@ h1 + p {
   }
 }
 .privacy-topics a {
+  counter-increment: topic;
   display: flex;
   align-items: center;
   min-height: 44px;
   padding: 0.35rem;
   border-radius: 0.5rem;
   outline-offset: -2px;
+}
+.privacy-topics a::before {
+  content: counter(topic, decimal-leading-zero) / '';
+}
+.privacy-topics[open] > summary {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.privacy-topics:has(summary:target),
+.privacy-topics:focus-within {
+  border-color: var(--accent);
+}
+.privacy-topics a:active,
+.privacy-topics > summary:active {
+  background: var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .privacy-topics > summary::after {
+    transition: transform var(--motion-settle) var(--motion-ease);
+  }
+  .privacy-topics,
+  .privacy-topics :is(a, summary),
+  .back,
+  :is(h2, h3)[id] {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .privacy-topics[open] nav,
+  :is(h2, h3):target {
+    animation: reveal var(--motion-settle) var(--motion-ease);
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0.65;
+      translate: 0 -3px;
+    }
+  }
+}
+@media (max-width: 42rem) {
+  .privacy {
+    margin-block: 1.15rem 2rem;
+    font-size: 0.95rem;
+  }
+  h1 {
+    font-size: 2rem;
+  }
+  h1 + p {
+    font-size: 1rem;
+  }
+  p {
+    margin-top: 0.55rem;
+    line-height: 1.55;
+  }
+  h2 {
+    margin-top: 1.25rem;
+    font-size: 1.32rem;
+    letter-spacing: -0.035em;
+  }
+  h2:not(:first-of-type) {
+    padding-top: 1rem;
+  }
+  h3 {
+    margin-top: 1rem;
+    font-size: 1.08rem;
+  }
+  .back,
+  .back + :is(h2, h3) {
+    margin-top: 0.25rem;
+  }
+  .privacy-topics {
+    margin-block: 1rem;
+  }
+  .privacy-topics > summary {
+    padding-block: 0.75rem;
+    font-size: 0.94rem;
+  }
+  .privacy-topics nav {
+    padding: 0.3rem;
+    column-gap: 0.25rem;
+    font-size: 0.88rem;
+  }
+  .privacy-topics a {
+    text-decoration: none;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+  }
 }
 </style>

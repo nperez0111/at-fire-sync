@@ -6,8 +6,8 @@ defineProps<{ platform: Platform; signIn: string }>()
 </script>
 
 <template>
-  <aside>
-    <h2 class="af-help">Need a hand?</h2>
+  <aside aria-labelledby="setup-help">
+    <h2 id="setup-help" class="af-help">Need a hand?</h2>
     <details v-if="platform !== 'configure'">
       <summary>
         I don’t see “{{ platform === 'ios' ? 'Advanced Sync Settings' : 'Sync Debug' }}”
@@ -118,6 +118,83 @@ defineProps<{ platform: Platform; signIn: string }>()
 }
 details {
   border-top: 1px solid var(--line);
-  padding-block: 1rem;
+  scroll-margin-top: 0.75rem;
+}
+details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+summary {
+  display: block;
+  position: relative;
+  min-height: 44px;
+  padding: 0.95em 1.8em 0.95em 0;
+  cursor: pointer;
+  font: 700 clamp(1rem, 2.4vw, 1.16rem)/1.4 var(--sans);
+  letter-spacing: -0.025em;
+  text-wrap: pretty;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before,
+summary::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0.2em;
+  top: calc(1.65em - 1px);
+  width: 0.85em;
+  border-top: 2px solid var(--accent);
+}
+details:not([open]) summary::after {
+  transform: rotate(90deg);
+}
+details[open] summary,
+summary:focus-visible {
+  color: var(--accent);
+}
+summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 0.4rem;
+}
+@media (hover: hover) {
+  summary:hover {
+    color: var(--accent);
+  }
+}
+details > p {
+  color: var(--muted);
+  max-width: 68ch;
+}
+details > summary + p {
+  margin-top: 0;
+}
+details strong {
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  summary {
+    transition: color 160ms ease-out;
+  }
+  summary::after {
+    transition: transform 160ms ease-out;
+  }
+  @supports (interpolate-size: allow-keywords) and (transition-behavior: allow-discrete) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      overflow-clip-margin: 8px;
+      opacity: 0;
+      transition:
+        block-size 180ms ease-out,
+        opacity 160ms ease-out,
+        content-visibility 180ms allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
+  }
 }
 </style>

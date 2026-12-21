@@ -352,6 +352,34 @@ test('local tab search opens matches and restores browsing state on clear', asyn
   expect(tile.querySelectorAll('li a')).toHaveLength(15)
 })
 
+test('one open group can be collapsed to browse every loaded device', async () => {
+  await page.viewport(1280, 720)
+  const { root } = await mountOverview(true, true, true)
+  const tile = root.querySelector<HTMLElement>('.tabs-tile')!
+  await page.getByRole('button', { name: 'Collapse all devices' }).click()
+  expect(tile.querySelectorAll('.toggle[aria-expanded=false]')).toHaveLength(7)
+  expect(tile.querySelector('.toggle')).toHaveFocus()
+  await page.getByRole('button', { name: 'Expand all devices' }).click()
+  expect(tile.querySelectorAll('.toggle[aria-expanded=true]')).toHaveLength(7)
+  expect(tile.querySelectorAll('.device:first-child li a')).toHaveLength(6)
+})
+
+test('returning from a long tab group exposes all loaded devices and keeps progress', async () => {
+  await page.viewport(390, 800)
+  const { root } = await mountOverview(true, true, true)
+  const tile = root.querySelector<HTMLElement>('.tabs-tile')!
+  await page.getByRole('button', { name: /Show more tabs/ }).click()
+  await page.getByRole('button', { name: 'Back to device list' }).click()
+  expect(tile.querySelectorAll('.toggle[aria-expanded=false]')).toHaveLength(7)
+  expect(tile.querySelector('.toggle')).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  expect(tile.querySelectorAll('li a')).toHaveLength(12)
+  await page.getByRole('button', { name: /Phone.*3 tabs/ }).click()
+  await page.getByRole('button', { name: 'Collapse all devices' }).click()
+  expect(tile.querySelector('li a')).toBeNull()
+  expect(tile.querySelector('.toggle')).toHaveFocus()
+})
+
 test.each([1760, 880, 390, 320])('tab disclosures use page scrolling at %ipx', async (width) => {
   await page.viewport(width, 720)
   const { root } = await mountOverview(true, true, true)
@@ -531,7 +559,9 @@ test.each([320, 390, 1024, 1200, 1280, 1440])('storage shortcuts at %ipx', async
   if (width === 1280) {
     const shortcuts = stack.querySelector<HTMLElement>('.shortcuts')!
     const list = root.querySelector('.tabs-tile .groups')!
-    expect(list.getBoundingClientRect().top).toBeGreaterThan(shortcuts.getBoundingClientRect().bottom)
+    expect(list.getBoundingClientRect().top).toBeGreaterThan(
+      shortcuts.getBoundingClientRect().bottom,
+    )
   }
   await userEvent.hover(storage)
   await Promise.all(cards.flatMap((c) => c.getAnimations().map((a) => a.finished)))
@@ -593,7 +623,10 @@ test.each([true, false])(
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await previews(root)
     expect(location.href).toBe(href)
-    expect(root.querySelector('#overview header a[href^="/setup"]')).toHaveAttribute('href', '/setup')
+    expect(root.querySelector('#overview header a[href^="/setup"]')).toHaveAttribute(
+      'href',
+      '/setup',
+    )
     root.querySelectorAll<HTMLAnchorElement>('.tabs-tile li a')[5].focus()
     await userEvent.keyboard('{Tab}')
     await expect.element(page.getByRole('button', { name: /Show more tabs/ })).toHaveFocus()

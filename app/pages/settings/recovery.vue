@@ -13,10 +13,12 @@ const linked = 'checksum' in data ? data : null
 const backup = ref<InstanceType<typeof KeyEntry> | null>(null)
 const checking = ref(false)
 const verdict = ref('')
+const failed = ref(false)
 let revision = 0
 function input() {
   revision++
   verdict.value = ''
+  failed.value = false
 }
 function clear() {
   backup.value?.clear()
@@ -37,7 +39,10 @@ async function verify() {
     await validateKey(value, linked.checksum)
     if (current === revision) verdict.value = 'This recovery key matches your Sync account.'
   } catch (error) {
-    if (current === revision && error instanceof Error) verdict.value = error.message
+    if (current === revision) {
+      failed.value = true
+      verdict.value = error instanceof Error ? error.message : 'Couldn’t check the key. Try again.'
+    }
   } finally {
     checking.value = false
   }
@@ -52,30 +57,26 @@ async function verify() {
   >
     <template v-if="!linked">
       <section class="unlinked">
-        <h2>Firefox isn’t linked to this account on this server</h2>
+        <h2>Open your synced data</h2>
         <p>
-          A key saved in this browser can unlock data in your Space. Saving it doesn’t connect
-          Firefox to this server.
+          Firefox isn’t linked to this account on this server. A key saved in this browser can
+          unlock your Space without linking Firefox.
         </p>
         <AccountActions>
           <a class="pill primary" href="/settings/account#data">View Space collections</a>
         </AccountActions>
       </section>
       <section class="unlinked">
-        <h2>Find your recovery key</h2>
-        <p><strong>Keep your working devices signed in.</strong></p>
-        <p>Look in your password manager or Downloads folder.</p>
+        <h2>Need to link Firefox?</h2>
         <p>
-          Set up a passkey on another server? Open Passkeys &amp; recovery there with the same
-          Atmosphere account.
-        </p>
-      </section>
-      <section class="unlinked">
-        <h2>Connect Firefox here</h2>
-        <p>
-          Use your existing key to link Firefox before checking a key or managing passkeys here.
+          <strong>Keep your working devices signed in.</strong> Use your existing recovery key to
+          link Firefox before checking a key or managing passkeys here.
         </p>
         <p>
+          Check your password manager or Downloads. Set up a passkey on another server? Open
+          Passkeys &amp; recovery there with the same Atmosphere account.
+        </p>
+        <p class="guard">
           <strong>Expecting existing data?</strong> If you see a new key, stop and check your
           account and server address.
         </p>
@@ -106,7 +107,9 @@ async function verify() {
         <button type="button" class="pill primary" id="verify" :disabled="checking" @click="verify">
           Check key locally
         </button>
-        <p role="status" id="verdict">{{ checking ? 'Checking key locally…' : verdict }}</p>
+        <p role="status" id="verdict" :class="{ failed }">
+          {{ checking ? 'Checking key locally…' : verdict }}
+        </p>
       </PasskeyPanel>
     </div>
     <section v-if="linked" class="last-resort">
@@ -155,21 +158,35 @@ async function verify() {
 .unlinked strong {
   color: var(--ink);
 }
-.unlinked p:last-child {
-  margin-bottom: 0;
+.security .unlinked {
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+.unlinked .guard {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 10px;
 }
 .security :deep(h2) {
   font-size: 1.25rem;
   line-height: 1.25;
 }
-.security :deep(summary) {
+.security :deep(summary:not([hidden])) {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   list-style: none;
   min-height: 44px;
-  padding-block: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.security :deep(summary:is(:hover, :focus-visible)),
+.security :deep(details[open] > summary) {
+  background: var(--soft);
 }
 .security :deep(summary::-webkit-details-marker) {
   display: none;
@@ -186,12 +203,49 @@ async function verify() {
 .security :deep(details[open] > summary::after) {
   transform: translateY(2px) rotate(225deg);
 }
-#verdict:not(:empty) {
+.security :deep([role='status']:not(:empty, #passkey-info)) {
   padding: 12px;
   background: var(--soft);
   color: var(--ink);
   border-radius: 10px;
   font-weight: 600;
+}
+.security #verdict.failed:not(:empty) {
+  color: var(--error);
+  border-inline-start: 3px solid;
+  background: color-mix(in srgb, var(--error) 7%, var(--panel));
+}
+.security :deep(input:focus) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.security :deep(input:is(:disabled, [readonly])) {
+  background: var(--soft);
+  color: var(--muted);
+}
+.security :deep(button:disabled) {
+  opacity: 0.6;
+  cursor: wait;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .security :deep(summary::after) {
+    transition: transform 160ms ease-out;
+  }
+  .security :deep(:is(summary, button, input)) {
+    transition:
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out,
+      opacity 160ms ease-out;
+  }
+  .security :deep([role='status']:not(:empty)) {
+    animation: feedback 160ms ease-out;
+  }
+  @keyframes feedback {
+    from {
+      opacity: 0.65;
+    }
+  }
 }
 .security .last-resort {
   margin-top: 1rem;
@@ -213,7 +267,8 @@ async function verify() {
   font-size: 0.9rem;
   font-weight: 600;
 }
-.security :deep(button:not([hidden]):enabled:hover) {
+.security
+  :deep(button:not([hidden], .danger, [id^='remove-passkey-']):enabled:is(:hover, :focus-visible)) {
   border-color: currentColor;
   box-shadow: 0 0 0 2px var(--line);
 }

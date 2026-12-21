@@ -200,7 +200,9 @@ test('signed unlocked library switches locally and tracks the active route on mo
   expect(clickLink('/zen')).toBe(true)
   expect(onLibraryView).toHaveBeenLastCalledWith('zen')
   route.path = '/zen'
-  await expect.element(menu()).toHaveFocus()
+  await expect.element(page.getByRole('main')).toHaveFocus()
+  await userEvent.keyboard('{Tab}')
+  await expect.element(page.getByRole('button', { name: 'Refresh' })).toHaveFocus()
   await expect.element(page.getByRole('banner').getByText('Zen Spaces')).toBeVisible()
   await menu().click()
   await expect

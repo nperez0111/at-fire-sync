@@ -32,4 +32,12 @@
     border-color: var(--border);
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .tools :deep(.control) {
+    transition:
+      background-color var(--motion-settle) var(--motion-ease),
+      border-color var(--motion-settle) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+}
 </style>

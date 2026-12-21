@@ -12,6 +12,7 @@ import {
 } from '../../../src/client/inspector'
 import Timestamp from '../settings/Timestamp.vue'
 import AccountBack from '../settings/AccountBack.vue'
+import CopyId from './CopyId.vue'
 import { collectionTitles } from '../settings/storage'
 
 type Session = Awaited<ReturnType<typeof openInspector>>
@@ -46,6 +47,7 @@ const notice = ref('')
 const failure = ref('')
 const stale = ref(false)
 const heading = ref<HTMLElement>()
+const records = ref<HTMLElement>()
 const pageContext = ref<HTMLElement>()
 const before = ref<HTMLElement>()
 const after = ref<HTMLElement>()
@@ -86,6 +88,17 @@ function select(index: number) {
   draft.value = original.value
   reviewing.value = false
   notice.value = ''
+}
+
+function focusCurrentRecord() {
+  const current = records.value?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+  current?.focus({ preventScroll: true })
+  current?.scrollIntoView({ block: 'center' })
+}
+
+function jumpToRecord() {
+  heading.value?.focus({ preventScroll: true })
+  heading.value?.scrollIntoView({ block: 'start' })
 }
 
 async function move(to: (string | undefined)[]) {
@@ -178,7 +191,7 @@ async function save() {
     <header>
       <span>Record inspector</span>
       <h1 id="collection-name">{{ collectionTitles.get(collection) ?? 'Custom collection' }}</h1>
-      <p>Collection ID: <code>{{ collection }}</code></p>
+      <CopyId aria-live="polite" label="Collection ID" :value="collection" />
     </header>
     <p v-if="record && unreadable === page.records.length">
       None of the records on this page could be read.
@@ -233,7 +246,13 @@ async function save() {
             Next
           </button>
         </div>
-        <div v-if="record" :key="offsets.length" class="records item-row-group item-row-divided">
+        <button v-if="record" class="skip" @click="jumpToRecord">Jump to selected record ↓</button>
+        <div
+          v-if="record"
+          ref="records"
+          :key="offsets.length"
+          class="records item-row-group item-row-divided"
+        >
           <button
             v-for="(row, index) in page.records"
             :key="row.id"
@@ -252,15 +271,20 @@ async function save() {
         </div>
       </nav>
       <article v-if="record" aria-labelledby="record-heading">
-        <h2 id="record-heading" ref="heading" tabindex="-1">
-          {{ reviewing ? 'Review changes' : 'Record details' }}
-        </h2>
-        <p class="record-id" aria-live="polite" aria-atomic="true">
-          Record ID: <code>{{ record.id }}</code>
-        </p>
+        <div class="record-heading">
+          <h2 id="record-heading" ref="heading" tabindex="-1">
+            {{ reviewing ? 'Review changes' : 'Record details' }}
+          </h2>
+          <button v-if="!busy && !dirty" class="skip" @click="focusCurrentRecord">
+            Back to list
+          </button>
+        </div>
+        <div class="record-id" aria-live="polite">
+          <CopyId :key="record.id" label="Record ID" :value="record.id" />
+        </div>
         <small>
           Modified <Timestamp :seconds="record.modified" /> ·
-          <span>{{ canEdit ? 'Editable JSON' : 'Read only' }}</span>
+          <span class="mode">{{ canEdit ? 'Editable JSON' : 'Read only' }}</span>
         </small>
         <p v-if="record.error === protectedMessage" class="protected">
           Protected record. Encryption key material is hidden.
@@ -380,16 +404,6 @@ header > span {
   font-size: 14px;
   font-weight: 600;
 }
-header p,
-.record-id {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-header code,
-.record-id code {
-  color: var(--ink);
-  user-select: all;
-}
 h1 {
   font-size: 1.75rem;
   letter-spacing: -0.035em;
@@ -452,8 +466,16 @@ small,
   font-size: 0.85rem;
 }
 [role='alert'],
-[aria-invalid='true'] + p {
+[aria-invalid='true'] + #hint {
   color: var(--error);
+}
+[role='alert'] {
+  padding: 0.75rem;
+  border-inline-start: 3px solid;
+  background: color-mix(in srgb, var(--error) 7%, var(--panel));
+}
+textarea[aria-invalid='true'] {
+  border-color: var(--error);
 }
 .workspace,
 .comparison {
@@ -481,8 +503,37 @@ article {
   padding: clamp(14px, 2cqi, 24px);
   min-width: 0;
 }
-article h2 {
+.record-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  flex-wrap: wrap;
   margin-bottom: 6px;
+}
+.skip {
+  background: transparent;
+  color: var(--accent);
+  font: 600 0.85rem var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 0.5rem;
+  min-height: 44px;
+  border: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+nav .skip {
+  width: 100%;
+  text-align: left;
+  padding-inline: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.mode {
+  color: var(--ink);
+  font-weight: 600;
+}
+article h2 {
   letter-spacing: -0.02em;
 }
 article > :last-child,
@@ -539,8 +590,19 @@ article > :last-child,
   outline-offset: -4px;
   border-radius: 10px;
 }
-.pager button:enabled:is(:hover, :focus-visible) {
+.pager button:enabled:is(:hover, :focus-visible),
+.skip:is(:hover, :focus-visible),
+.records button:enabled:focus-visible {
   background: var(--soft);
+}
+.skip:is(:hover, :focus-visible) {
+  text-decoration-thickness: 2px;
+}
+.records button:enabled:is(:hover, :focus-visible) code {
+  color: var(--accent);
+}
+.records button:disabled:not([aria-current='true']) {
+  color: var(--muted);
 }
 .pager button:disabled {
   color: var(--muted);
@@ -577,6 +639,7 @@ nav button {
   grid-template-columns: minmax(0, 1fr);
   padding: 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   max-height: 60dvh;
 }
 .records button {
@@ -598,6 +661,7 @@ label {
 }
 .records button[aria-current='true'] {
   background: var(--soft);
+  color: var(--accent);
   box-shadow: inset 4px 0 var(--accent);
 }
 @media (forced-colors: active) {
@@ -613,6 +677,16 @@ label {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .skip,
+  .pager button,
+  .actions button {
+    transition:
+      background-color 160ms ease-out,
+      opacity 160ms ease-out;
+  }
+  .records code {
+    transition: color 160ms ease-out;
+  }
   h1 {
     animation: heading-settle 160ms var(--motion-ease);
   }

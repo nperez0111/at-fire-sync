@@ -120,8 +120,8 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
         </button>
       </div>
       <div class="zen-panel">
-        <div role="status" aria-atomic="true" :class="query ? 'zen-filter' : 'sr-only'">
-          <h2>
+        <div role="status" aria-atomic="true" class="zen-context">
+          <h2 :title="spaceName">
             <template v-if="query">Filtering tabs in </template>
             <bdi id="space-name">{{ spaceName }}</bdi>
           </h2>
@@ -158,7 +158,7 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
           <template v-if="query">
             <h3 aria-live="polite">No matching tabs in <bdi>{{ spaceName }}</bdi></h3>
             <p>Try another title or URL. Switching spaces clears the filter.</p>
-            <button type="button" @click="actions.clearSearch()">Clear filter</button>
+            <button type="button" @click="actions.clearSearch('empty')">Clear filter</button>
           </template>
           <template v-else>
             <h3>No tabs in <bdi>{{ spaceName }}</bdi> yet</h3>
@@ -238,11 +238,27 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   height: 46px;
 }
 @media (prefers-reduced-motion: no-preference) {
+  #library #zen .zen-rail button,
+  #library #zen .zen-rail .zen-count,
+  #library #zen :deep(summary) {
+    transition:
+      background-color 160ms var(--motion-ease),
+      box-shadow 160ms var(--motion-ease),
+      color 160ms var(--motion-ease);
+  }
+  #library #zen :deep(summary::after) {
+    transition:
+      transform 180ms var(--motion-ease),
+      border-color 140ms var(--motion-ease);
+  }
   #library .zen-rail .zen-icon {
     transition: transform 150ms var(--motion-ease);
   }
   #library .zen-rail button[aria-pressed='true'] .zen-icon {
     transform: scale(1.08);
+  }
+  #library #zen .zen-rail button:active .zen-icon {
+    transform: scale(0.9);
   }
 }
 #library #zen :deep(small),
@@ -252,31 +268,45 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#library .space-label {
-  white-space: nowrap;
-}
 #library .zen-panel {
   border-radius: 15px;
   padding: 8px;
   background: color-mix(in srgb, var(--paper) 82%, transparent);
 }
-#library .zen-filter {
+#library .zen-context {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
-  margin: 6px 9px;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--paper);
   color: var(--muted);
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
-#library .zen-filter h2 {
+#library.workspace-library .zen-context {
+  position: sticky;
+  top: var(--library-toolbar-height);
+  z-index: 1;
+}
+#library .zen-context h2 {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--ink);
-  font: 620 15px/1.4 var(--sans);
+  font: 650 16px/1.4 var(--sans);
+}
+#library .zen-context > span {
+  flex: none;
+}
+#library #zen :deep(:is(summary, .zen-row a, .zen-row button)) {
+  scroll-margin-top: calc(var(--library-toolbar-height, 82px) + 52px);
 }
 #library .zen-count {
   flex: none;
+  margin-inline-start: auto;
   min-width: 22px;
   padding: 2px 6px;
   border-radius: 12px;
@@ -285,8 +315,8 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   font: 600 12px/1.4 var(--sans);
   font-variant-numeric: tabular-nums;
 }
-#library .zen-rail .zen-count {
-  margin-inline-start: auto;
+#library #zen .zen-section > summary::after {
+  margin-inline-start: 0;
 }
 #library #zen .zen-empty button {
   border: 1px solid var(--line);
@@ -326,23 +356,42 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   margin-bottom: 4px;
   font: inherit;
 }
-#library #zen .zen-rail button:is([aria-pressed='true'], :focus-visible) .space-label {
+#library #zen .zen-rail button .space-label {
   white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 @media (hover: hover) {
   #library #zen .zen-empty button:enabled:hover,
   #library #zen :deep(button:where(:not(.item-row)):enabled:hover),
-  #library #zen :deep(summary:hover) {
+  #library #zen :deep(summary:hover),
+  #library #zen .zen-rail button[aria-pressed='false']:hover {
     background: var(--soft);
   }
+  #library #zen :deep(summary:hover::after) {
+    border-color: var(--accent);
+  }
+}
+#library #zen :deep(summary:focus-visible) {
+  background: var(--selection);
+}
+#library #zen :deep(summary:is(:focus-visible, :active)::after) {
+  border-color: var(--accent);
+}
+#library #zen :deep(summary:active) {
+  background: var(--line);
 }
 #library #zen .zen-rail button[aria-pressed='true'] {
   background: var(--paper);
   color: var(--accent);
-  font-weight: 650;
   box-shadow:
     inset 4px 0 currentColor,
     0 2px 6px #15163818;
+}
+#library #zen .zen-rail button[aria-pressed='true'] .zen-count {
+  background: var(--accent);
+  color: var(--paper);
 }
 #library #zen .zen-rail button:focus-visible {
   outline-offset: 1px;
@@ -396,7 +445,7 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   color: var(--accent);
   font-size: 14px;
 }
-@container (max-width: 660px) {
+@container (max-width: 900px) {
   #library #zen:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     margin-top: 8px;
@@ -412,19 +461,15 @@ const shown = computed(() => sections.value.reduce((sum, group) => sum + group.c
   }
   #library #zen .zen-rail button {
     width: max-content;
-    max-width: 90%;
+    max-width: min(85%, 18rem);
     flex: none;
     margin: 0;
-  }
-  #library #zen .zen-rail button .space-label {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
   }
   #library #zen .zen-rail h3 {
     display: none;
   }
+}
+@container (max-width: 660px) {
   #library .zen-panel {
     padding: 4px;
   }

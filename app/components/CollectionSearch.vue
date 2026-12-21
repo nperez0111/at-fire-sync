@@ -43,7 +43,7 @@ defineExpose({ input, focus, clear })
       :disabled="disabled"
       @click="clear"
     >
-      ×
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
     </button>
   </div>
 </template>
@@ -55,7 +55,7 @@ defineExpose({ input, focus, clear })
   min-width: 0;
   flex: 1 1 16rem;
 }
-.search svg {
+.search > svg {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -65,6 +65,18 @@ defineExpose({ input, focus, clear })
   stroke: var(--muted);
   stroke-width: 2;
   pointer-events: none;
+}
+.search:focus-within > svg {
+  stroke: var(--accent);
+}
+.erase svg {
+  width: 1.15rem;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+.search input:focus {
+  border-color: var(--accent);
 }
 .search input {
   font: inherit;
@@ -109,9 +121,36 @@ defineExpose({ input, focus, clear })
 .search .erase:focus-visible {
   outline-offset: -4px;
 }
-.search .erase:enabled:hover {
+.search .erase:enabled:is(:hover, :focus-visible) {
   background: var(--soft);
   text-decoration: none;
+}
+.search .erase:enabled:active {
+  background: var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .search > svg {
+    transition: stroke var(--motion-fast) var(--motion-ease);
+  }
+  .search input {
+    transition: border-color var(--motion-fast) var(--motion-ease);
+  }
+  .erase {
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  .erase svg {
+    animation: appear var(--motion-settle) var(--motion-ease);
+    transition: scale var(--motion-fast) var(--motion-ease);
+  }
+  .erase:enabled:active svg {
+    scale: 0.85;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      scale: 0.85;
+    }
+  }
 }
 button:disabled,
 input:disabled {

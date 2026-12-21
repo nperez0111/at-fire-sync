@@ -33,9 +33,7 @@ test('identity links to recovery and the protected reset and deletion pages', as
   await expect
     .element(page.getByRole('heading', { name: `@${account.name}`, exact: true }))
     .toBeVisible()
-  await expect.element(page.getByText(account.did)).not.toBeVisible()
-  root.querySelector('summary')!.click()
-  await expect.element(page.getByText(account.did)).toBeVisible()
+  expect(root.textContent).not.toContain(account.did)
   for (const [name, href] of [
     ['Passkeys & recovery', '/settings/recovery'],
     ['Manage devices', '/settings/clients'],
@@ -154,21 +152,14 @@ test.each([
   }
 })
 
-test('mobile section links skip the collection table and focus each destination', async () => {
-  await viewport(320, 640)
+test('mobile setup sits beside the handle and recovery remains available before reset', async () => {
+  await viewport(390, 844)
   visit('/settings/account')
-  const root = render({ collections: { history: historyTotals } })
-  for (const id of ['data', 'security', 'reset']) {
-    const section = document.getElementById(id)!
-    root.querySelector<HTMLAnchorElement>(`nav a[href="#${id}"]`)!.click()
-    expect(document.activeElement).toBe(section)
-    expect(getComputedStyle(section).outlineStyle).toBe('none')
-    expect(section.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
-    if (id === 'security') {
-      expect(section.querySelector('a')!.getBoundingClientRect().bottom).toBeLessThan(
-        window.innerHeight - 66,
-      )
-    }
-  }
+  const root = render({ collections: { history: historyTotals } }, false)
+  const handle = root.querySelector('.handle')!.getBoundingClientRect()
+  const setup = root.querySelector('a[href="/setup"]')!.getBoundingClientRect()
+  expect(setup.left).toBeGreaterThan(handle.right)
+  expect(setup.top + setup.height / 2).toBeCloseTo(handle.top + handle.height / 2, 1)
+  expect(root.querySelector('#reset a')).toHaveAttribute('href', '/settings/recovery')
   expect(document.documentElement.scrollWidth).toBe(window.innerWidth)
 })

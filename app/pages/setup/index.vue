@@ -17,9 +17,9 @@ import SetupValue from '~/components/setup/Value.vue'
     <template #default="{ origin }">
       <ol>
         <li>
-          In a new Firefox tab, paste
+          Open a new Firefox tab. Paste this into the address bar:
           <SetupValue id="config" text="about:config" />
-          in the address bar. Press <strong>Enter</strong> and accept the warning if asked.
+          Press <strong>Enter</strong> and accept the warning if asked.
         </li>
         <li>
           Search for this preference:

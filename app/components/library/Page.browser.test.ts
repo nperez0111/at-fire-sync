@@ -1145,7 +1145,8 @@ test('wide bookmark rows align with the toolbar and open from icon to count', as
   const next = bounds('.folder-row .folder-next')
   const count = bounds('.folder-row small > span')
   expect(count.left).toBeGreaterThanOrEqual(bounds('.folder-row .bookmark-title').right)
-  expect(count.right).toBeLessThan(row.left + row.width / 2)
+  expect(next.left - count.right).toBeGreaterThanOrEqual(0)
+  expect(next.left - count.right).toBeLessThan(20)
   expect(row.right - next.right).toBeLessThan(24)
   const folder = document.querySelector<HTMLButtonElement>('.folder-row button')!
   for (const x of [row.left + 5, row.left + row.width / 2, row.right - 5]) {
@@ -1380,6 +1381,25 @@ test('narrow Zen rows wrap long names independently of the domain and actions', 
   }
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth)
 })
+
+test.each(['/bookmarks', '/zen'] as const)(
+  'clearing no matches in %s keeps the visible tablet search field ready for typing',
+  async (path) => {
+    makeLibraryScrollable()
+    await mount(path, { viewport: [768, 900] })
+    const field = page.getByRole('searchbox')
+    await field.fill('no such title')
+    scrollTo(0, 48)
+    const name = path === '/zen' ? 'Clear filter' : 'Clear search'
+    await page.getByRole('button', { name }).click()
+    await expect.element(field).toHaveValue('')
+    await expect.element(field).toHaveFocus()
+    const { top, bottom } = field.element().getBoundingClientRect()
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(bottom).toBeLessThanOrEqual(innerHeight)
+    expect(scrollY).toBe(48)
+  },
+)
 
 test('filtering names the selected space, clears locally and restores keyboard focus', async () => {
   const requests = await mount('/zen', { viewport: [375, 700] })

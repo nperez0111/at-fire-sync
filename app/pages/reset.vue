@@ -30,14 +30,19 @@ const { confirming, did, pending } = data
       <a class="pill primary" href="/settings/recovery">Review recovery options</a>
     </section>
     <h2 v-if="!pending && !confirming">Reset Sync as a last resort</h2>
-    <p class="warning">
-      <strong>Resetting Sync permanently deletes all Firefox Sync snapshots in your AT Space</strong
-      >, including synced bookmarks, passwords, history and tabs, plus all passkey backups. It
-      disconnects every device and browser session on this server. Other AT collections are kept.
-    </p>
+    <div class="warning">
+      <strong
+        >Resetting Sync permanently deletes all Firefox Sync snapshots in your AT Space.</strong
+      >
+      <ul>
+        <li>This includes synced bookmarks, passwords, history, tabs and all passkey backups.</li>
+        <li>Every device and browser session on this server is disconnected.</li>
+        <li>Other AT collections are kept.</li>
+      </ul>
+    </div>
     <p>
-      Back up your devices first. Local copies stay on your devices and can sync again when you
-      reconnect. Stop any other Sync servers using this Space.
+      <strong>Back up your devices first.</strong> Local copies stay on your devices and can sync
+      again when you reconnect. Stop any other Sync servers using this Space.
     </p>
     <ResetForm action="/reset" :data="data" />
   </AccountSheet>
@@ -52,8 +57,24 @@ const { confirming, did, pending } = data
   margin-block: 20px 28px;
   padding: clamp(16px, 3vw, 24px);
   background: var(--panel);
-  border: 1px solid var(--line);
+  border: 1px solid var(--border);
   border-radius: 18px;
+}
+.warning {
+  margin-block: 1rem;
+}
+.warning ul {
+  margin: 0.6rem 0 0;
+  padding-left: 1.25rem;
+}
+.warning li + li {
+  margin-top: 0.4rem;
+}
+.reset strong {
+  color: var(--ink);
+}
+.recover p {
+  margin-block: 0.75rem;
 }
 .recover .pill {
   min-height: 48px;

@@ -254,7 +254,11 @@ async function save() {
               <template v-if="device.version"> · <bdi>{{ device.version }}</bdi></template>
               <template v-if="device.os"> · <bdi>{{ device.os }}</bdi></template>
             </p>
-            <p v-if="device.updated">
+            <p v-if="device.updated" class="recency">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
               <UpdatedTime :seconds="device.modified" :now="now" />
             </p>
           </div>
@@ -273,6 +277,7 @@ async function save() {
           >
             <button
               class="more"
+              title="Device actions"
               type="button"
               :popovertarget="`device-actions-${index}`"
               :disabled="!!editing || !!failure"
@@ -290,13 +295,21 @@ async function save() {
               </svg>
             </button>
             <div :id="`device-actions-${index}`" popover class="device-menu">
-              <button class="rename" type="button" @click="edit(device)">Rename</button>
+              <button class="rename" type="button" @click="edit(device)">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M15 5l4 4M4 16l13-13a2.83 2.83 0 0 1 4 4L8 20l-5 1Z" />
+                </svg>
+                Rename
+              </button>
               <button
                 class="delete"
                 type="button"
                 :disabled="tabsUnavailable"
                 @click="edit(device, true)"
               >
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                </svg>
                 Delete
               </button>
             </div>
@@ -396,11 +409,20 @@ p {
   border: 0;
   padding-bottom: 0;
 }
-.tools .search {
-  flex-basis: 11rem;
+.devices .tools .search {
+  flex-basis: 10rem;
   stroke-linejoin: round;
   stroke-linecap: round;
   --search-min-height: 44px;
+}
+.devices .tools .control {
+  height: max(44px, 2.8rem);
+  border-radius: 0.8rem;
+  border-color: var(--border);
+  max-width: 100%;
+}
+.devices .tools .control.active {
+  border-color: currentColor;
 }
 .devices .summary {
   margin-block: 0.1rem;
@@ -447,7 +469,7 @@ button:hover:enabled {
 ul {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 li {
   position: relative;
@@ -488,11 +510,26 @@ strong {
   color: var(--ink);
 }
 .details p {
-  margin-top: 0.1rem;
+  margin-top: 0.2rem;
   font-size: 0.82rem;
+  line-height: 1.4;
 }
-.details p + p {
-  font-size: 0.76rem;
+.details .recency {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.recency svg {
+  flex: none;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.details strong {
+  font-weight: 550;
+  color: inherit;
 }
 svg {
   width: 1.8rem;
@@ -523,7 +560,7 @@ label input {
   width: 44px;
   padding: 0;
   background: transparent;
-  border-color: transparent;
+  border-radius: 50%;
   color: var(--muted);
 }
 .more svg {
@@ -541,7 +578,7 @@ label input {
   border-radius: 0.55rem;
   background: var(--panel);
   box-shadow: 0 6px 24px #10183026;
-  width: 6.5rem;
+  width: 9rem;
 }
 @supports (top: anchor(bottom)) {
   .more {
@@ -555,13 +592,27 @@ label input {
   }
 }
 .device-menu button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
   width: 100%;
   padding: 0.25rem 0.5rem;
-  font-size: 0.8rem;
+  font-size: 0.88rem;
   border-radius: 0.35rem;
   text-align: left;
   border-color: transparent;
+}
+.device-menu svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .more svg {
+    transition: transform 160ms ease-out;
+  }
+  .menu-slot:has(:popover-open) .more svg {
+    transform: rotate(90deg);
+  }
 }
 button.delete,
 button.delete:hover:enabled,

@@ -99,6 +99,21 @@ p {
   margin-bottom: 0.85rem;
 }
 @media (max-width: 32rem) {
+  .sheet {
+    margin-block: 1rem 2rem;
+    font-size: 0.95rem;
+    line-height: 1.5;
+  }
+  h1 {
+    font-size: 1.85rem;
+  }
+  h2 {
+    font-size: 1.25rem;
+  }
+  .sheet section {
+    margin-top: 1rem;
+    padding-top: 1rem;
+  }
   .pill {
     flex: 1 1 7rem;
     padding-inline: 0.55rem;

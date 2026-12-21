@@ -221,15 +221,22 @@ export function navigation(
     },
     { signal },
   )
-  function search(query: string) {
+  function search(query: string, resetScroll = true) {
     if (!state.query && query) entry(true)
     Object.assign(state, { query, limit: pageSize, reveal: undefined })
     syncView()
-    scrollTo(0, 0)
+    if (resetScroll) scrollTo(0, 0)
   }
-  function clearSearch() {
-    search('')
-    document.querySelector<HTMLInputElement>('#find')!.focus()
+  async function clearSearch(source?: 'empty') {
+    search('', source !== 'empty')
+    // Let the clear button unmount before focusing the updated sticky field.
+    await nextTick()
+    if (signal.aborted || state.overlay || state.query) return
+    const field = document.querySelector<HTMLInputElement>('#library #find')
+    if (!field?.checkVisibility({ visibilityProperty: true })) return
+    field.focus({ preventScroll: true })
+    const { top, bottom } = field.getBoundingClientRect()
+    if (top < 0 || bottom > innerHeight) field.scrollIntoView({ block: 'nearest' })
   }
   document.addEventListener(
     'keydown',

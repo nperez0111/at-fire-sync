@@ -24,7 +24,13 @@ const { confirming, did, pending, erase } = data
       sign-in permissions and device history. All browsers and Firefox devices will be signed out of
       AT Fire Sync.
     </p>
-    <p>Your Atmosphere account, other AT collections and local copies on your devices are kept.</p>
+    <p>
+      <strong>What stays:</strong> Your Atmosphere account, other AT collections and local copies on
+      your devices are kept.
+    </p>
+    <a v-if="!pending && !confirming" class="recovery" href="/settings/recovery">
+      Check your recovery options before deleting
+    </a>
     <ResetForm action="/settings/delete" :data="data">
       <div class="space-choice" :class="{ erasing: erase || pending }">
         <strong v-if="confirming || pending">
@@ -63,6 +69,22 @@ const { confirming, did, pending, erase } = data
 </template>
 
 <style scoped>
+.recovery {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.space-choice p {
+  margin-block: 0.65rem;
+  font-size: 0.94rem;
+}
+.space-choice:has(:checked) #erase-note,
+.space-choice:not(:has(:checked)) #keep-note,
+.deletion strong {
+  color: var(--ink);
+}
 .space-choice.erasing,
 .space-choice:has(:checked) {
   border-color: var(--error);
@@ -77,6 +99,20 @@ const { confirming, did, pending, erase } = data
 }
 .space-choice p:last-child {
   margin-bottom: 0;
+}
+.space-choice:has(:focus-visible) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .space-choice {
+    transition:
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+  .space-choice p {
+    transition: color 160ms ease-out;
+  }
 }
 .space-choice label {
   min-height: 44px;

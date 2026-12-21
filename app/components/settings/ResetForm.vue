@@ -26,11 +26,13 @@ const reset = action === '/reset'
     <template v-else>
       <p>
         Sign in again with the same Atmosphere account to review
-        {{ reset ? 'the reset' : 'your choice' }}. This clears saved access in this browser even if
-        you cancel at confirmation.
+        {{ reset ? 'the reset' : 'your choice' }}.
+        <strong
+          >This clears saved access in this browser even if you cancel at confirmation.</strong
+        >
       </p>
       <AccountActions>
-        <button class="pill" :class="{ primary: !reset || data.pending }">
+        <button class="pill">
           {{ reset ? 'Sign in again to reset Sync' : 'Sign in again to continue' }}
         </button>
         <a class="pill" :href="reset && data.pending ? '/settings' : '/settings/account#reset'">
@@ -47,13 +49,20 @@ const reset = action === '/reset'
 }
 form > p {
   font-size: 15px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
-.reset form button.pill {
-  border: 1px solid currentColor;
-  background: transparent;
-  color: var(--error);
+form > p strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
 }
-.reset form button.pill:hover {
-  background: color-mix(in srgb, var(--error) 10%, var(--paper));
+form button.pill {
+  border-color: var(--border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  form button.pill {
+    transition: background-color 160ms ease-out;
+  }
 }
 </style>

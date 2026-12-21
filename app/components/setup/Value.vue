@@ -41,7 +41,7 @@ async function copy() {
 </script>
 
 <template>
-  <span class="value" :class="{ address, copied: result === 'copied' }">
+  <span class="value" :class="[result, { address }]">
     <strong v-if="address">Account server</strong>
     <code :id="id" ref="field">
       <template v-for="(part, index) in parts" :key="index">
@@ -74,14 +74,14 @@ async function copy() {
 
 <style scoped>
 .value {
-  display: inline-flex;
-  vertical-align: middle;
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--soft);
+  margin-block: 0.6rem;
+  padding: 0.4rem 0.55rem;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.5rem 0.85rem;
   border-radius: 0.8rem;
-}
-.value:not(.address) {
-  max-width: 100%;
 }
 code {
   min-width: 0;
@@ -90,16 +90,30 @@ code {
   font-size: 0.9rem;
 }
 .value:not(.address) code {
-  background: var(--soft);
-  border-radius: 0.4rem;
-  padding: 0.2rem 0.4rem;
+  flex: 1 1 max-content;
+  max-width: 100%;
+  padding: 0.2rem;
 }
-.address.copied {
+.value.copied {
   box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+.value.manual {
+  box-shadow: inset 0 0 0 2px var(--error);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .value {
+    transition:
+      box-shadow 160ms ease-out,
+      background-color 160ms ease-out;
+  }
+  .copied .af-confirm {
+    animation-duration: 180ms;
+    animation-timing-function: ease-out;
+  }
 }
 .address {
   display: grid;
-  background: var(--soft);
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.2rem 0.75rem;
   line-height: 1.4;
@@ -151,21 +165,29 @@ button:not(.primary) {
   }
 }
 @media (max-width: 36rem) {
-  .value:not(.address) {
-    flex-wrap: wrap;
+  .value:not(.address) code {
+    font-size: 0.8rem;
+    padding-inline: 0;
   }
   .address {
     margin-inline-start: -1.35rem;
     grid-template-columns: minmax(0, 1fr);
-    padding-inline: 0.65rem;
+    padding: 0.55rem 0.65rem;
+    gap: 0.25rem;
   }
   .address code {
     font-size: 0.88rem;
   }
   .address button {
     grid-area: auto;
-    margin-top: 0.45rem;
-    width: 100%;
+    margin-top: 0.3rem;
+    padding-block: 0.45rem;
+    justify-self: end;
+  }
+  button:not(.primary) {
+    margin-inline-start: auto;
+    font-size: 0.875rem;
+    line-height: 1.25;
   }
 }
 </style>

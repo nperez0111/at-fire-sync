@@ -18,6 +18,22 @@ async function mountGuide(path: string, origin: string, view: Component) {
   return root
 }
 
+test('Back to steps immediately brings the focused step into view on a narrow screen', async () => {
+  const root = await mountGuide('/setup', 'https://sync.example.org', {
+    render: () => h(Guide, { platform: 'configure' }),
+  })
+  await viewport(320, 600)
+  const step = root.querySelector<HTMLElement>('.steps [aria-current="step"]')!
+  const back = root.querySelector<HTMLButtonElement>('.back-to-steps')!
+  back.scrollIntoView({ block: 'end', behavior: 'instant' })
+  back.focus()
+  expect(step.getBoundingClientRect().bottom).toBeLessThan(0)
+  back.click()
+  expect(step).toHaveFocus()
+  expect(step.getBoundingClientRect().top).toBeGreaterThanOrEqual(0)
+  expect(step.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight)
+})
+
 test('QR pairing keeps the site header visible and focuses the heading', async () => {
   const root = await mountGuide('/setup', 'https://sync.example.org', {
     render: () => [h('header', { style: { height: '64px' } }), h(Guide, { platform: 'configure' })],

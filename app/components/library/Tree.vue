@@ -99,8 +99,14 @@ function restore(event: MouseEvent) {
   gap: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #library .branch .icon-button :deep(svg) {
-    transition: transform 150ms var(--motion-ease);
+  #library .folder-tree button :deep(svg) {
+    transition:
+      transform 160ms var(--motion-ease),
+      scale 140ms var(--motion-ease),
+      color 140ms var(--motion-ease);
+  }
+  #library .folder-tree button:active :deep(svg) {
+    scale: 0.9;
   }
 }
 #library #folders button[aria-current] {
@@ -155,6 +161,21 @@ function restore(event: MouseEvent) {
 }
 #library .folder-tree button :deep(svg) {
   color: var(--muted);
+}
+#library .folder-tree button:is(:focus-visible, :active, [aria-expanded='true']) :deep(svg) {
+  color: var(--accent);
+}
+#library .folder-tree button:focus-visible {
+  background: var(--selection);
+}
+@media (hover: hover) {
+  #library .folder-tree button:hover :deep(svg) {
+    color: var(--accent);
+  }
+  #library .branch .icon-button:enabled:hover {
+    background: var(--selection);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
 }
 #library .folder-tree button[aria-current] {
   background: var(--selection);

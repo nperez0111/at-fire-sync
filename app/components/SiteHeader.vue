@@ -55,7 +55,7 @@ nav a {
   text-decoration: none;
   min-height: 44px;
 }
-nav a[aria-current] {
+nav a:is([aria-current], :focus-visible, :active) {
   color: var(--accent);
   text-decoration: underline;
   text-decoration-thickness: 2px;
@@ -68,7 +68,7 @@ nav a[aria-current] {
   background: var(--panel);
   font-weight: 650;
 }
-.account[aria-current] {
+nav .account:is([aria-current], :focus-visible, :active) {
   background: var(--soft);
   border-color: currentColor;
   text-decoration: none;
@@ -86,7 +86,7 @@ nav a[aria-current] {
     text-decoration: none;
   }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) {
   nav a {
     transition:
       color var(--motion-fast) var(--motion-ease),

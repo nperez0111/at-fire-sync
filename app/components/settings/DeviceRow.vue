@@ -132,8 +132,10 @@ async function save(event: Event) {
         <p class="af-updated">
           {{ type.label }}
           <template v-if="device.authorized === false"> · Session inactive</template>
-          · Last sync: <Timestamp v-if="device.activity" :seconds="device.activity" />
-          <template v-else>Unavailable</template>
+          <span class="activity">
+            Last sync: <Timestamp v-if="device.activity" :seconds="device.activity" />
+            <template v-else>Unavailable</template>
+          </span>
         </p>
       </div>
     </div>
@@ -263,6 +265,13 @@ svg {
   font-size: 14px;
   margin: 0.18rem 0 0;
   line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+}
+.activity {
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 520px) {
   .device-summary {
@@ -271,8 +280,9 @@ svg {
   .af-client .device-summary h3 {
     font-size: 1rem;
   }
-  .device-summary .af-updated {
-    margin-top: 0.4rem;
+  .activity {
+    flex-basis: 100%;
+    font-size: 0.82rem;
   }
 }
 .af-controls details {
@@ -310,9 +320,11 @@ svg {
 }
 .af-controls form {
   overflow-wrap: anywhere;
-  border-top: 1px solid var(--line);
-  margin-top: 1rem;
-  padding-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  margin-top: 0.75rem;
+  padding: 0.85rem;
 }
 .af-controls input {
   font-family: inherit;

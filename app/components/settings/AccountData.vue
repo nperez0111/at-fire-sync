@@ -38,9 +38,8 @@ function share(bytes: number) {
       </p>
       <p class="legend">
         <template v-if="hasInspector">
-          Pick a type to inspect its records as JSON.
-          <template v-if="linked">Browse from the menu.</template>
-          <template v-else>Use the menu to browse without linking Firefox.</template>
+          Select a data type to inspect its JSON records.
+          <template v-if="!linked">Use the menu to browse without linking Firefox.</template>
         </template>
         <span class="sr-only">Share of encrypted data, largest first.</span>
       </p>
@@ -70,7 +69,9 @@ function share(bytes: number) {
                 <UpdatedTime :seconds="row.modified" :now="now" />
               </span>
               <span class="share">
-                <span><b>{{ payload(row.bytes) }}</b> · {{ share(row.bytes) }}</span>
+                <span class="values"
+                  ><b>{{ payload(row.bytes) }}</b> <span>{{ share(row.bytes) }}</span></span
+                >
                 <progress aria-hidden="true" :value="total ? row.bytes / total : 0" />
               </span>
             </span>
@@ -129,6 +130,33 @@ ul {
   position: relative;
   padding: 10px 52px 10px 12px;
 }
+a.collection:focus-visible {
+  background: var(--soft);
+}
+a.collection:is(:focus-visible, :active) .name {
+  color: var(--accent);
+}
+@media (hover: hover) {
+  a.collection:hover .name {
+    color: var(--accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .name {
+    transition: color 160ms ease-out;
+  }
+  .name svg {
+    transition: translate 160ms ease-out;
+  }
+  a.collection:is(:focus-visible, :active) svg {
+    translate: 3px 0;
+  }
+  @media (hover: hover) {
+    a.collection:hover svg {
+      translate: 3px 0;
+    }
+  }
+}
 .name {
   display: flex;
   align-items: center;
@@ -142,6 +170,7 @@ ul {
   right: 12px;
   top: calc(50% - 10px);
   width: 17px;
+  height: 20px;
   fill: none;
   stroke: var(--accent);
   stroke-width: 2;
@@ -167,10 +196,18 @@ ul {
   align-self: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 6px;
   text-align: right;
 }
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 4px;
+}
 .share b {
+  text-align: left;
   color: var(--ink);
   font-size: 0.87rem;
 }
@@ -202,7 +239,7 @@ progress::-moz-progress-bar {
 }
 @container (max-width: 32rem) {
   .collection {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 43%);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
     gap: 6px 12px;
     padding: 10px;
   }
@@ -216,9 +253,11 @@ progress::-moz-progress-bar {
   }
   .share {
     grid-area: 2 / 2;
+    align-self: start;
+    gap: 8px;
   }
 }
-@container (max-width: 18rem) {
+@container (max-width: 17rem) {
   .collection {
     grid-template-columns: minmax(0, 1fr);
   }

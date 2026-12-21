@@ -89,8 +89,9 @@ async function showMore() {
           </a>
         </li>
       </ul>
-      <p v-else-if="!result.skipped" role="status">
-        No devices yet. Choose Sync Now in Firefox, then reload this page.
+      <p v-else-if="!result.skipped" role="status" class="empty">
+        <strong>No devices yet.</strong> Choose Sync Now in Firefox, then
+        <a href="/settings">reload this page</a>.
       </p>
       <button
         v-if="result.devices.length > limit"
@@ -130,6 +131,11 @@ async function showMore() {
   margin: 12px 0;
   color: var(--muted);
 }
+.empty strong {
+  display: block;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
 .failure {
   display: flex;
   flex-wrap: wrap;
@@ -152,15 +158,38 @@ async function showMore() {
 ul {
   list-style: none;
   padding: 0;
-  margin: 6px 0;
+  margin: 14px 0 0;
 }
 .overview-devices .device {
   --device-mark-size: 36px;
   display: grid;
   align-items: center;
   grid-template-columns: var(--device-mark-size) minmax(0, 1fr) 16px;
-  gap: 10px;
-  padding: 11px 8px;
+  gap: 8px;
+  padding: 10px 6px;
+}
+.device:is(:hover, :focus-visible) :is(strong, svg) {
+  color: var(--accent);
+}
+.device:focus-visible {
+  background-color: var(--soft);
+}
+.device:active {
+  background-color: color-mix(in srgb, var(--accent) 21%, var(--panel));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .device > svg,
+  .device strong {
+    transition:
+      color 140ms ease-out,
+      translate 160ms ease-out;
+  }
+  .device:is(:hover, :focus-visible) > svg {
+    translate: 2px 0;
+  }
+  .device:active > svg {
+    translate: 0;
+  }
 }
 strong {
   font-size: 15px;

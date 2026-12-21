@@ -79,7 +79,9 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
         </svg>
         {{ states[trust] }}
       </p>
-      <p v-if="trust === 'automatic' || trust === 'paused'">Keep a copy somewhere safe outside this browser.</p>
+      <p v-if="trust === 'automatic' || trust === 'paused'">
+        Keep a safe copy outside this browser.
+      </p>
       <p v-else-if="info.newAccount">
         Firefox setup will give you a recovery key. Save a copy before you connect.
       </p>
@@ -112,8 +114,8 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
       <details v-if="canReviewReset">
         <summary>About resetting Sync</summary>
         <p id="reset-warning">
-          A reset permanently deletes your synced data and passkey backups. It disconnects all devices
-          on this server.
+          A reset permanently deletes your synced data and passkey backups. It disconnects all
+          devices on this server.
         </p>
         <a class="af-small" href="/reset" aria-describedby="reset-warning">Reset Sync…</a>
       </details>
@@ -146,7 +148,7 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
   display: grid;
   justify-items: start;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 4px;
   width: 100%;
 }
 .overview-recovery > button,
@@ -159,6 +161,13 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
   padding: 8px 14px;
   font-size: 14px;
   text-decoration: none;
+}
+.overview-recovery .recovery-actions > a {
+  padding-inline: 8px;
+  margin-inline-start: -8px;
+  border-color: transparent;
+  border-radius: 8px;
+  font-weight: 600;
 }
 .recovery-actions details {
   width: 100%;
@@ -173,7 +182,8 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
   min-height: 44px;
   border-radius: 6px;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 500;
+  font-size: 13px;
 }
 .recovery-actions summary::-webkit-details-marker {
   display: none;
@@ -199,7 +209,20 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
   outline-offset: 2px;
 }
 .recovery-actions summary:is(:hover, :focus-visible) {
-  color: var(--ink);
+  color: var(--accent);
+}
+.recovery-actions summary:active {
+  background-color: var(--soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recovery-actions summary {
+    transition:
+      color 140ms ease-out,
+      background-color 140ms ease-out;
+  }
+  .recovery-actions summary::after {
+    transition: transform 180ms ease-out;
+  }
 }
 .recovery-actions details a {
   margin-top: 12px;
@@ -208,7 +231,9 @@ async function verify(prepared: PreparedUnlock, signal: AbortSignal) {
 h2 {
   margin: 0 0 4px;
   font-size: 20px;
-  letter-spacing: -0.02em;
+  font-weight: 680;
+  line-height: 30px;
+  letter-spacing: -0.025em;
 }
 p {
   margin: 0;
