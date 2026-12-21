@@ -134,8 +134,13 @@ export async function settingsPage(
     link?.secret && link.origin === origin && link.did === did ? hash(link.secret) : undefined
   const workspace = await workspaceData(context, did, binding ? link : undefined)
   const { lastSuccess, lastFailure, error }: SyncStatus = (await db.get(keys.syncStatus(did))) || {}
-  // Keep local device management available without reporting false zeroes.
-  const usage = await usageFor(context, did, browser, link, workspace.trustBinding)
+  // Linked pages can show local data while the browser requests verified totals.
+  // Unlinked accounts need the Space result to choose the right setup guidance.
+  const summaryDeferred =
+    binding && context.req.headers['x-defer-summary'] === '1' ? true : undefined
+  const usage: Usage = summaryDeferred
+    ? {}
+    : await usageFor(context, did, browser, link, workspace.trustBinding)
   const current = async () => {
     const live = (await db.get(keys.browser(browser))) === did
     if (requested !== undefined) check(live, 403)
@@ -143,7 +148,11 @@ export async function settingsPage(
   }
   if (!(await current())) return { redirect: `/signin?returnTo=${path}` }
   const { bytes, collections, spaceIssue } = usage
-  const account = { ...workspace, linked: !!binding, status: { collections, spaceIssue } }
+  const account: AccountPageData = {
+    ...workspace,
+    linked: !!binding,
+    status: { collections, spaceIssue, summaryDeferred },
+  }
   let model: AccountPageData | SettingsData = account
   if (path !== '/settings/account') {
     const devices = await managedDevices(db, did, binding)
@@ -169,6 +178,7 @@ export async function settingsPage(
       devices,
       ...notices,
       status: {
+        summaryDeferred,
         lastSuccess,
         lastFailure,
         bytes,

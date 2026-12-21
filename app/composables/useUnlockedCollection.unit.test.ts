@@ -1,6 +1,31 @@
 import { expect, test, vi } from 'vitest'
 import type { PreparedUnlock } from '../../src/client/library-unlock'
-import { CollectionRefreshError, useUnlockedCollection } from './useUnlockedCollection'
+import {
+  CollectionRefreshError,
+  useCollectionPage,
+  useUnlockedCollection,
+} from './useUnlockedCollection'
+
+test('the screen and data load together only on unlock and a lock cancels publication', async () => {
+  const pending = Promise.withResolvers<{ default: object }>()
+  const component = vi.fn(() => pending.promise)
+  const load = vi.fn(async () => ({ records: [] }))
+  const { session, screen } = useCollectionPage(component, load)
+  expect(component).not.toHaveBeenCalled()
+  const controller = new AbortController()
+  const opening = session.open({} as PreparedUnlock, controller.signal, vi.fn())
+  expect(component).toHaveBeenCalledOnce()
+  expect(load).toHaveBeenCalledOnce()
+  controller.abort()
+  session.lock()
+  pending.resolve({ default: {} })
+  await expect(opening).rejects.toMatchObject({ name: 'AbortError' })
+  expect(session.view.value).toBeUndefined()
+  await session.open({} as PreparedUnlock, new AbortController().signal, vi.fn())
+  expect(screen.value).toBeDefined()
+  expect(session.view.value).toEqual({ records: [] })
+  expect(component).toHaveBeenCalledOnce()
+})
 
 function fixture() {
   const controller = new AbortController()

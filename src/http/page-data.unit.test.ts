@@ -16,6 +16,8 @@ test('SSR keeps the connection address and sends only the cookie for the selecte
   })
   for (const [page, cookie] of [
     ['/settings', '__Host-session=fixture'],
+    ['/settings/account', '__Host-session=fixture'],
+    ['/settings/clients', '__Host-session=fixture'],
     ['/signin', '__Host-picker=selector'],
   ]) {
     const request = Object.assign(
@@ -33,7 +35,10 @@ test('SSR keeps the connection address and sends only the cookie for the selecte
     expect(await response.json()).toEqual({
       path: '/api' + page,
       status: 200,
-      data: { source: '192.0.2.1', headers: { cookie } },
+      data: {
+        source: '192.0.2.1',
+        headers: page.startsWith('/settings') ? { cookie, 'x-defer-summary': '1' } : { cookie },
+      },
     })
     expect(response.headers.getSetCookie()).toEqual([
       '__Host-session=new; Path=/; Secure; HttpOnly',

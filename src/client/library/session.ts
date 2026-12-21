@@ -1,7 +1,6 @@
 import { SyncConflictError } from '../../../packages/client/index.ts'
 import { BookmarkReadError, bookmarkSource, openBookmarkSnapshot } from '../bookmark-source.ts'
 import { LibraryAccessError, scopedOptions, type PreparedUnlock } from '../library-unlock.ts'
-import { sample, sampleZen } from '../bookmark-sample.js'
 import { zenSource } from '../zen-source.ts'
 import { controller, type LibrarySource, type LibraryView } from './controller.ts'
 import type { ViewHistory } from './navigation.ts'
@@ -54,14 +53,17 @@ export function createSession(
   function demo() {
     dispose()
     active = new AbortController()
-    const open = sample()
-    const loadZen = sampleZen()
+    const samples = import('../bookmark-sample.js').then(({ sample, sampleZen }) => ({
+      bookmarks: sample(),
+      zen: sampleZen(),
+    }))
+    const open = async () => (await samples).bookmarks()
     return controller(
       {
         demo: true,
         open,
         async loadZen() {
-          const zen = await loadZen()
+          const zen = await (await samples).zen()
           return {
             ...zen,
             async save(changes) {

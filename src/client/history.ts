@@ -45,8 +45,27 @@ export function readVisits(records: readonly { id: string; value: unknown }[]) {
   return { visits, skipped }
 }
 
+// Pages are ordered by modification time. Sort only the new visits and keep
+// earlier pages first for equal timestamps, as in a stable full sort.
+export function mergeVisits(current: readonly Visit[], batch: Visit[]) {
+  batch.sort((a, b) => b.micros - a.micros)
+  if (!current.length || !batch.length || current[current.length - 1].micros >= batch[0].micros)
+    return current.concat(batch)
+  const merged: Visit[] = []
+  merged.length = current.length + batch.length
+  let i = 0
+  let j = 0
+  while (i < current.length && j < batch.length) {
+    merged[i + j] = current[i].micros >= batch[j].micros ? current[i++] : batch[j++]
+  }
+  while (i < current.length) merged[i + j] = current[i++]
+  while (j < batch.length) merged[i + j] = batch[j++]
+  return merged
+}
+
 export function filterVisits(visits: readonly Visit[], query: string, site: string, day: string) {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!terms.length && !site && !day) return visits
   // Local midnight to local midnight also covers 23- and 25-hour days.
   const start = new Date(`${day}T00:00:00`)
   const from = start.getTime() * 1000

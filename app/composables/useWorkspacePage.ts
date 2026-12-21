@@ -82,7 +82,7 @@ export function guardWorkspacePages(
     try {
       const response = await fetch(path, {
         // Overview consumes one-time notices. Check the original session first.
-        headers: overview ? { 'x-account-binding': binding } : undefined,
+        headers: overview ? { 'x-account-binding': binding, 'x-defer-summary': '1' } : undefined,
         cache: 'no-store',
         redirect: 'error',
         signal: request.signal,

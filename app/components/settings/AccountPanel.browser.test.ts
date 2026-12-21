@@ -74,6 +74,24 @@ test('a failed Space lookup offers recovery instead of first-time setup', () => 
   )
 })
 
+test('a deferred summary shows loading until the bound request returns verified totals', async () => {
+  const pending = Promise.withResolvers<Response>()
+  const read = vi.fn().mockReturnValue(pending.promise)
+  vi.stubGlobal('fetch', read)
+  const root = render({ summaryDeferred: true })
+  await expect.element(page.getByText('Loading totals from your Space…')).toBeVisible()
+  expect(root.innerText).not.toContain('0 KiB')
+  pending.resolve(Response.json({ collections: { history: historyTotals } }))
+  await expect
+    .element(page.getByRole('link', { name: 'Inspect records in Browsing history (history)' }))
+    .toBeVisible()
+  expect(read).toHaveBeenCalledOnce()
+  expect(read).toHaveBeenCalledWith(
+    '/api/workspace/summary',
+    expect.objectContaining({ headers: { 'x-account-binding': account.binding } }),
+  )
+})
+
 test('Account retries unavailable data once, then lets the user retry in place', async () => {
   const first = Promise.withResolvers<Response>()
   const second = Promise.withResolvers<Response>()

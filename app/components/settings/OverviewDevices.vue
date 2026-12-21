@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, shallowRef } from 'vue'
 import { deviceAnchor } from '../../../src/client/device-identity'
-import { openDevices, type DeviceRecord } from '../../../src/client/devices'
+import type { DeviceRecord } from '../../../src/client/devices'
 import { useLibraryUnlock } from '../../composables/useLibraryUnlock'
 import DeviceMark from '../devices/DeviceMark.vue'
 import Icon from '../library/Icon.vue'
@@ -22,6 +22,8 @@ const { ready, busy, start, invalidate } = useLibraryUnlock(
     },
     collection: 'clients',
     async open(prepared, signal) {
+      const { openDevices } = await import('../../../src/client/devices')
+      signal.throwIfAborted()
       const { devices, skipped, tabsUnavailable } = await openDevices(
         prepared,
         signal,

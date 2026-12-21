@@ -14,6 +14,8 @@ export async function loadPage(event: H3Event, path: string) {
   const name = path.split('?')[0] === '/api/signin' ? '__Host-picker' : '__Host-session'
   const cookie = getCookie(event, name)
   const headers = new Headers()
+  if (['/api/settings', '/api/settings/account', '/api/settings/clients'].includes(path))
+    headers.set('x-defer-summary', '1')
   if (cookie && /^[\w-]+$/.test(cookie)) headers.set('cookie', `${name}=${cookie}`)
   const response = await localRequest(event, new URL(path, event.req.url), { headers })
   for (const value of response.headers.getSetCookie()) {

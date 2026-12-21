@@ -4,7 +4,6 @@ import { useLibraryUnlock } from '../../composables/useLibraryUnlock'
 import { useOverview } from './useOverview'
 import { batch, matchingTabs, tabCount, tabPages, visibleDevices } from './overview-tabs'
 import { CollectionConflictError } from '../../../src/client/collections/errors'
-import { openCollectionReader } from '../../../src/client/collections/reader'
 
 const { account, browser, unlocked, status } = useOverview()
 type LoadPage = ReturnType<typeof tabPages>
@@ -28,12 +27,14 @@ function listState(count = batch, expanded = [true]) {
 const browsing = ref(listState())
 const filtered = ref(listState())
 watch(results, (matches) => {
-  if (searching.value) filtered.value = listState(matches.length, matches.map(() => true))
+  if (searching.value)
+    filtered.value = listState(
+      matches.length,
+      matches.map(() => true),
+    )
 })
 const list = computed(() => (searching.value ? filtered.value : browsing.value))
-const devices = computed(() =>
-  visibleDevices(results.value, list.value.count, list.value.limits),
-)
+const devices = computed(() => visibleDevices(results.value, list.value.count, list.value.limits))
 const paging = ref(false)
 const failure = ref<'changed' | 'offline'>()
 const groups = ref<HTMLElement>()
@@ -65,6 +66,8 @@ const { busy, ready, start, invalidate } = useLibraryUnlock(
         preview.value = { groups: [], number: 1, next: undefined, unreadable: false, hidden: false }
         return
       }
+      const { openCollectionReader } = await import('../../../src/client/collections/reader')
+      signal.throwIfAborted()
       const reader = await openCollectionReader(prepared, 'tabs', signal, () => {
         if (!signal.aborted) invalidate()
       })
@@ -134,7 +137,14 @@ async function move(direction: 'previous' | 'next') {
     </div>
     <template v-else>
       <div v-if="preview.groups.length" class="search">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+        <svg
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
           <circle cx="10" cy="10" r="7" />
           <path d="m15 15 6 6" />
         </svg>
@@ -151,7 +161,14 @@ async function move(direction: 'previous' | 'next') {
           @keydown.esc="clearSearch"
         />
         <button v-if="query" type="button" aria-label="Clear tab search" @click="clearSearch">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
             <path d="m6 6 12 12M6 18 18 6" />
           </svg>
         </button>
@@ -192,8 +209,17 @@ async function move(direction: 'previous' | 'next') {
               @click="list.expanded[index] = !list.expanded[index]"
             >
               <bdi :title="device.name">{{ device.name }}</bdi>
-              <span class="count">{{ device.total }} {{ device.total === 1 ? 'tab' : 'tabs' }}</span>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+              <span class="count"
+                >{{ device.total }} {{ device.total === 1 ? 'tab' : 'tabs' }}</span
+              >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                aria-hidden="true"
+              >
                 <path d="m9 5 7 7-7 7" />
               </svg>
             </button>
@@ -214,7 +240,14 @@ async function move(direction: 'previous' | 'next') {
                   <bdi :title="tab.title">{{ tab.title }}</bdi>
                   <small dir="ltr">{{ tab.site }}</small>
                 </span>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
                   <path d="M5 19 19 5M6 5h13v13" />
                 </svg>
                 <span class="sr-only">Opens in a new tab</span>
@@ -227,7 +260,14 @@ async function move(direction: 'previous' | 'next') {
             type="button"
             @click="expand(index)"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
               <path d="M5 12h14M12 5v14" />
             </svg>
             Show more tabs
@@ -235,17 +275,19 @@ async function move(direction: 'previous' | 'next') {
             <span class="sr-only"> on {{ device.name }}</span>
           </button>
         </div>
-        <button
-          v-if="devices.length < results.length"
-          class="more"
-          type="button"
-          @click="expand()"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+        <button v-if="devices.length < results.length" class="more" type="button" @click="expand()">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
             <path d="M5 12h14M12 5v14" />
           </svg>
-            Show more devices
-            <span class="sr-only"> with open tabs</span>
+          Show more devices
+          <span class="sr-only"> with open tabs</span>
           <span class="remaining">{{ preview.groups.length - devices.length }} left</span>
         </button>
       </div>

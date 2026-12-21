@@ -43,7 +43,7 @@ export function provideWorkspaceSummary(account: Source) {
     const { status, binding } = account()
     const cached = previous
     if (
-      !status &&
+      (!status || status.summaryDeferred) &&
       binding &&
       cached &&
       sources.every((source, i) => source() === cached.identity[i])
@@ -77,7 +77,12 @@ function observe(account: Source, sources = accountSources(account)) {
   })
   function shouldLoad() {
     const { binding, status } = account()
-    return !!binding && (!status || (status.spaceIssue === 'unavailable' && !status.collections))
+    // Local sync timestamps can arrive before the remote collection map.
+    return (
+      !!binding &&
+      (!status ||
+        (!status.collections && (status.summaryDeferred || status.spaceIssue === 'unavailable')))
+    )
   }
   const loading = ref(shouldLoad())
   let active: AbortController | undefined
@@ -124,6 +129,7 @@ function observe(account: Source, sources = accountSources(account)) {
       ...sources,
       () => account().linked,
       () => account().status?.collections,
+      () => account().status?.summaryDeferred,
       () => account().status?.spaceIssue,
     ],
     clear,

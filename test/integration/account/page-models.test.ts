@@ -135,6 +135,35 @@ test('workspace pages share a browser identity and preserve Overview notices', a
   }
 })
 
+test('linked settings pages can render local data before the bound Space read', async () => {
+  const remote = space(did, kid)
+  let reads = 0
+  const { db, cookie, app } = await models({
+    getRemote: async () => {
+      reads++
+      return remote.call
+    },
+  })
+  await linkFirefox(db)
+  await db.set(keys.syncStatus(did), { lastSuccess: 123, collections: {}, bytes: 42 })
+  await remote.seed({ modified: 123, collections: {} })
+  const headers = { cookie, 'x-defer-summary': '1' }
+  for (const path of settingsPaths) {
+    const model = await (await app.request(path, { headers })).json()
+    assert.deepEqual(model.status, {
+      summaryDeferred: true,
+      ...(path.endsWith('/account') ? {} : { lastSuccess: 123 }),
+    })
+  }
+  assert.equal(reads, 0)
+  const { binding } = await (await app.request('/api/bookmarks', { headers })).json()
+  const response = await app.request('/api/workspace/summary', {
+    headers: { cookie, 'x-account-binding': binding },
+  })
+  assert.deepEqual((await response.json()).collections, {})
+  assert.ok(reads > 0)
+})
+
 test('Account needs no device registry and leaves device and welcome notices for their pages', async () => {
   class FixtureStore extends Store {
     devicesAvailable = false

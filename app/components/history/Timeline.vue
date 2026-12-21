@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
-import { filterVisits, localDay, readVisits } from '../../../src/client/history'
+import { filterVisits, localDay, mergeVisits, readVisits } from '../../../src/client/history'
 import { CollectionConflictError } from '../../../src/client/collections/errors'
 import CollectionTools from '../CollectionTools.vue'
 import ResultSummary from '../ResultSummary.vue'
@@ -30,7 +30,7 @@ async function more() {
   const pending: typeof initial.visits = []
   function publish() {
     if (pending.length && !props.signal.aborted) {
-      visits.value = visits.value.concat(pending).sort((a, b) => b.micros - a.micros)
+      visits.value = mergeVisits(visits.value, pending)
       pending.length = 0
     }
   }
@@ -43,7 +43,7 @@ async function more() {
       skipped.value += batch.skipped
       cursor = result.next
       // Sync pages are ordered by modification, not visit time. Batch updates
-      // so large collections don't re-sort the timeline on every response.
+      // so large collections don't rebuild the timeline on every response.
       if (pending.length >= Math.max(100, visits.value.length / 5)) publish()
     }
   } catch (error) {

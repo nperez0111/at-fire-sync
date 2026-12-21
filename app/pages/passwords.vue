@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { WorkspaceData } from '../../shared/settings'
 import { openPasswords } from '../../src/client/passwords'
-import PasswordBrowser from '../components/passwords/Browser.vue'
 import Collection from '../components/unlock/Collection.vue'
-import { useUnlockedCollection } from '../composables/useUnlockedCollection'
+import { useCollectionPage } from '../composables/useUnlockedCollection'
 
 const account = await usePageData<WorkspaceData>('/api/passwords')
-const session = useUnlockedCollection(openPasswords, (current, afterWrite) => ({
-  save: (id, username, password) => afterWrite(current.save(id, username, password)),
-}))
+const { screen, session } = useCollectionPage(
+  () => import('../components/passwords/Browser.vue'),
+  openPasswords,
+  (current, afterWrite) => ({
+    save: (id, username, password) => afterWrite(current.save(id, username, password)),
+  }),
+)
 </script>
 
 <template>
@@ -19,6 +22,6 @@ const session = useUnlockedCollection(openPasswords, (current, afterWrite) => ({
     title="Passwords"
     :session="session"
   >
-    <PasswordBrowser v-bind="view" />
+    <component :is="screen" v-bind="view" />
   </Collection>
 </template>

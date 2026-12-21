@@ -20,6 +20,8 @@ export const syncErrors = [
 export type SpaceIssue = 'missing' | 'uninitialized' | 'authorization' | 'unavailable' | 'format'
 
 export type SyncStatus = {
+  /** This page intentionally omitted the remote read. */
+  summaryDeferred?: true
   /** Current Space read, independent of the last local Firefox request. */
   spaceIssue?: SpaceIssue
   lastSuccess?: number
@@ -53,7 +55,7 @@ export function workspaceIdentity({
 
 export type AccountPageData = WorkspaceData & {
   linked: boolean
-  status: Pick<SyncStatus, 'collections' | 'spaceIssue'>
+  status: Pick<SyncStatus, 'collections' | 'spaceIssue' | 'summaryDeferred'>
 }
 
 export type SettingsData = AccountPageData & {
