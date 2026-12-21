@@ -1,12 +1,10 @@
 import { inspectorCollection } from './collections.ts'
 
-const destinations = [
+export const libraryPaths = ['/bookmarks', '/zen', '/history', '/passwords', '/devices'] as const
+
+export const destinations = [
   '/connect',
-  '/bookmarks',
-  '/zen',
-  '/history',
-  '/passwords',
-  '/devices',
+  ...libraryPaths,
   '/settings',
   '/settings/account',
   '/settings/clients',
@@ -30,6 +28,10 @@ export function collectionPath(value: unknown): value is CollectionPath {
 // A key pasted anywhere in a handle may use only valid handle characters.
 // The native input uses this same expression as its HTML pattern.
 export const handleWithoutRecoveryKey = /^(?!.*\d{13}-(?:\w|-){86}).*$/
+
+export function libraryPath(path: string) {
+  return libraryPaths.some((route) => route === path) || collectionPath(path)
+}
 
 export function destination(value: unknown): Destination {
   if (collectionPath(value)) return value

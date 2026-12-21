@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'nitro'
 import { getCookie, type H3Event } from 'h3'
-import { collectionPath, signinTarget } from '../../shared/auth.ts'
+import { collectionPath, destinations, signinTarget } from '../../shared/auth.ts'
 import { checkBrowser } from '../account/browser.ts'
 import { service, type Service } from '../app/service.ts'
 import { hash } from '../core/crypto.ts'
@@ -10,23 +10,8 @@ import { admit } from '../http/admission.ts'
 import { loadPage, localRequest } from '../http/page-data.ts'
 
 const guides = new Set(['/', '/privacy', '/setup', '/setup/android', '/setup/ios'])
-const models = new Set([
-  '/signin',
-  '/connect',
-  '/pair',
-  '/settings',
-  '/settings/account',
-  '/settings/clients',
-  '/settings/delete',
-  '/settings/recovery',
-  '/reset',
-  '/bookmarks',
-  '/zen',
-  '/history',
-  '/passwords',
-  '/devices',
-])
 const formPosts = new Set(['/reset', '/settings/delete'])
+const models = new Set(['/signin', ...destinations, ...formPosts])
 
 // Only the public header needs this hint. Keep it lazy for APIs, assets and
 // workspace pages. Guides also warm the provider check without waiting for it.

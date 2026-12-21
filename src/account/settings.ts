@@ -26,9 +26,9 @@ import {
 import { onboarding } from './onboarding.ts'
 import type { H3Event } from 'h3'
 import { clearPickerCookie, consumePicker } from './picker.ts'
-import { continuityBinding, pageBinding, trustBinding } from './page-binding.ts'
+import { boundPage, continuityBinding, pageBinding, trustBinding } from './page-binding.ts'
 import type { Link } from '../firefox/link.ts'
-import { collectionPath } from '../../shared/auth.ts'
+import { libraryPath } from '../../shared/auth.ts'
 import { clearBrowser } from './revoke.ts'
 
 export async function workspaceData(
@@ -51,11 +51,7 @@ export async function workspaceData(
 export async function libraryPage(context: Context) {
   const { did, db, origin, url } = context
   const path = url.pathname.slice('/api'.length).replace(/\/+$/, '')
-  check(
-    ['/bookmarks', '/zen', '/history', '/passwords', '/devices'].includes(path) ||
-      collectionPath(path),
-    404,
-  )
+  check(libraryPath(path), 404)
   if (!did) return { redirect: `/signin?returnTo=${path}` }
   const link = await db.get(keys.link(did))
   if (link && (link.did !== did || link.origin !== origin)) return { redirect: '/settings' }
@@ -117,11 +113,10 @@ async function usageFor(
 }
 
 export async function workspaceSummary(context: RequestContext) {
-  const { db, did, browser, req } = context
-  check(did && browser && req.headers['x-account-binding'] === pageBinding(context), 403)
-  const link = await db.get(keys.link(did))
+  const { did, browser } = boundPage(context)
+  const link = await context.db.get(keys.link(did))
   const usage = await usageFor(context, did, browser, link, await trustBinding(context, link), true)
-  check((await db.get(keys.browser(browser))) === did, 403)
+  check((await context.db.get(keys.browser(browser))) === did, 403)
   return usage
 }
 
@@ -131,7 +126,7 @@ export async function settingsPage(
 ) {
   const { db, did, browser, origin } = context
   const requested = context.req.headers['x-account-binding']
-  if (requested !== undefined) check(did && browser && requested === pageBinding(context), 403)
+  if (requested !== undefined) boundPage(context)
   if (!did || !browser) return { redirect: `/signin?returnTo=${path}` }
   const start = performance.now()
   const link = await db.get(keys.link(did))
@@ -199,20 +194,6 @@ function authenticated({ did, browser, req, origin }: Context) {
   return { did, browser }
 }
 
-async function selectedDevice(context: Context) {
-  const { did, browser } = authenticated(context)
-  const { db, body } = context
-  check((await db.get(keys.browser(browser))) === did, 403)
-  const form = new URLSearchParams(body)
-  const id = form.get('id') || ''
-  check(/^[\w-]{32}$/.test(id), 404)
-  async function notice(value: unknown, disconnected: boolean) {
-    const name = typeof value === 'string' && value.trim() ? value : 'Firefox'
-    await db.set(keys.settingsNotice(browser), { name, disconnected }, 60)
-  }
-  return { did, id, form, notice }
-}
-
 function clientsRedirect() {
   return new Response(null, { status: 303, headers: { location: '/settings/clients' } })
 }
@@ -235,27 +216,29 @@ export async function logout(context: Context, event: H3Event) {
   return response
 }
 
-export async function renameDevice(context: Context) {
-  return deviceTransaction(context.db, authenticated(context).did, async () => {
-    const { did, id, form, notice } = await selectedDevice(context)
-    const devices = await context.db.get(keys.devices(did))
-    check(devices?.[id], 404)
-    const name = form.get('name')?.trim()
-    check(name && name.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(name))
-    devices[id].name = name
-    await context.db.set(keys.devices(did), devices)
-    await notice(name, false)
-    if (context.req.headers.accept === 'application/json') return { saved: true }
-    return clientsRedirect()
-  })
-}
-
-export async function disconnectDevice(context: Context) {
-  const { db } = context
-  return deviceTransaction(db, authenticated(context).did, async () => {
-    const { did, id, notice } = await selectedDevice(context)
-    const name = await revokeDeviceInTransaction(db, did, id)
-    await notice(name, true)
+export function updateDevice(context: Context, action: 'rename' | 'disconnect') {
+  const { did, browser } = authenticated(context)
+  const { db, body, req } = context
+  return deviceTransaction(db, did, async () => {
+    check((await db.get(keys.browser(browser))) === did, 403)
+    const form = new URLSearchParams(body)
+    const id = form.get('id') || ''
+    check(/^[\w-]{32}$/.test(id), 404)
+    const disconnected = action === 'disconnect'
+    let name: string
+    if (disconnected) {
+      const previous = await revokeDeviceInTransaction(db, did, id)
+      name = typeof previous === 'string' && previous.trim() ? previous : 'Firefox'
+    } else {
+      const devices = await db.get(keys.devices(did))
+      check(devices?.[id], 404)
+      name = form.get('name')?.trim() ?? ''
+      check(name && name.length <= 80 && !/[\p{Cc}\p{Cf}]/u.test(name))
+      devices[id].name = name
+      await db.set(keys.devices(did), devices)
+    }
+    await db.set(keys.settingsNotice(browser), { name, disconnected }, 60)
+    if (!disconnected && req.headers.accept === 'application/json') return { saved: true }
     return clientsRedirect()
   })
 }

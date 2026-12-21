@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { overviewSummary } from '../../../src/space/overview.ts'
-import { collection, ref } from '../../../src/space/personal.ts'
+import { collection } from '../../../src/space/personal.ts'
 import type { Call } from '../../../src/space/remote.ts'
-import { space } from '../../support/space.ts'
-
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const kid = '1700000000000-abcdefghijklmnopqrstuv'
+import { did, paginatedSpace } from './fixtures.ts'
 
 async function converted() {
-  const remote = space(did, kid)
+  const remote = paginatedSpace()
   await remote.seed({
     modified: 123,
     collections: {
@@ -26,23 +23,7 @@ async function converted() {
   for (let version = 2; version <= 4100; version++)
     records.set(`${head}-${version}`, { $type: collection, version })
   for (let i = 0; i < 1100; i++) records.set(`chunk-${head.slice(5)}-${i}`, {})
-  const uri = (key: string) => `${ref(did)}/${did}/${collection}/${key}`
-  let pages = 0
-  const read: Call = async (op, args) => {
-    if (op !== 'listRecords') return remote.call(op, args)
-    pages++
-    assert.equal(args.excludeValues, true)
-    const names = ['generation', ...records.keys()]
-      .sort()
-      .reverse()
-      .filter((key) => !args.cursor || uri(key) < String(args.cursor))
-      .slice(0, Number(args.limit))
-    return {
-      records: names.map((rkey) => ({ collection, rkey, cid: 'fixture' })),
-      cursor: names.length === args.limit ? uri(names.at(-1)!) : undefined,
-    }
-  }
-  return { read, head, guard, records, pages: () => pages }
+  return { ...remote, guard }
 }
 
 test('converted Space totals stay bounded across thousands of numbered guards', async () => {

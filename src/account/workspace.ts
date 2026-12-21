@@ -1,11 +1,12 @@
 import type { WorkspaceProfile } from '../../shared/workspace.ts'
+import { boundedBytes } from '../../packages/client/bounded.ts'
 import { random } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
 import { secureFetch } from '../core/transport.ts'
 import { check } from '../core/validation.ts'
 import type { Context } from '../http/context.ts'
 import { lookupHandle } from './handle.ts'
-import { pageBinding } from './page-binding.ts'
+import { boundPage } from './page-binding.ts'
 import { perAccount } from './pending.ts'
 import { accountTransaction } from './transaction.ts'
 
@@ -18,23 +19,12 @@ async function read(url: string, type: string, limit: number, signal: AbortSigna
     credentials: 'omit',
     headers: { accept: type },
   })
-  const reader = response.body?.getReader()
-  if (!reader) return
-  try {
-    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== type)
-      return
-    const chunks: Uint8Array[] = []
-    let size = 0
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) return Buffer.concat(chunks, size)
-      size += value.length
-      if (size > limit) return
-      chunks.push(value)
-    }
-  } finally {
-    void reader.cancel().catch(() => {})
+  if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== type) {
+    void response.body?.cancel().catch(() => {})
+    return
   }
+  const bytes = await boundedBytes(response.body, limit, signal)
+  return bytes && Buffer.from(bytes)
 }
 
 async function thumbnail(did: string): Promise<Avatar | null> {
@@ -88,15 +78,14 @@ function avatarFor({ db, browser }: Context, did: string) {
 }
 
 export async function workspaceProfile(ctx: Context): Promise<WorkspaceProfile> {
-  const { db, did, browser, req } = ctx
-  check(did && browser && req.headers['x-account-binding'] === pageBinding(ctx), 403)
+  const { did, browser } = boundPage(ctx)
   // Settings-only OAuth skips connection preflight. Resolve even on a cold
   // display cache, separately from login, SSR and the optional public image.
   const [name, avatar] = await Promise.all([
     lookupHandle(ctx, did),
     avatarFor(ctx, did).catch(() => null),
   ])
-  check((await db.get(keys.browser(browser))) === did, 403)
+  check((await ctx.db.get(keys.browser(browser))) === did, 403)
   return {
     name: name.startsWith('@') ? name : undefined,
     avatar: avatar ? `/api/workspace/avatar?v=${avatar.version}` : undefined,

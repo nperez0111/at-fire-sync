@@ -133,12 +133,10 @@ function errorPage(
     <a href="${escape(target)}">${target === '/settings/clients' ? 'Return to devices' : 'Try again'}</a>
     ${target === '/signin' ? ' · <a href="/setup">Setup guide</a>' : ''}
     </main></body></html>`
-  const response = new Response(html, {
+  return new Response(html, {
     status,
     headers: { 'content-type': 'text/html; charset=utf-8' },
   })
-  if (status === 503) response.headers.set('retry-after', '10')
-  return response
 }
 
 export function failureResponse(
@@ -150,12 +148,15 @@ export function failureResponse(
   const path = event.url.pathname
   if (code) {
     // Let an active browser view revoke access before the body arrives.
-    const response = Response.json({ code }, { status, headers: { 'X-AT-Sync-Error': code } })
-    if (status === 503) response.headers.set('retry-after', '10')
-    return response
+    return Response.json({ code }, { status, headers: { 'X-AT-Sync-Error': code } })
   }
-  if (error instanceof UnsupportedFormat && (path === '/finish' || path === '/pair/start'))
+  const pairing = path === '/finish' || path === '/pair/start'
+  if (pairing && error instanceof UnsupportedFormat)
     return Response.json({ code: 'unsupported_format' }, { status })
+  if (!event.req.headers.get('accept')?.includes('text/html')) {
+    const mismatch = pairing && error instanceof RecoveryKeyMismatch
+    return Response.json(mismatch ? { code: 'recovery_key_mismatch' } : 0, { status })
+  }
   const action =
     error instanceof ResetFailure
       ? error.action
@@ -164,7 +165,7 @@ export function failureResponse(
         : path === '/settings/delete' || path === '/settings/delete/login'
           ? 'delete'
           : undefined
-  if (action && event.req.headers.get('accept')?.includes('text/html')) {
+  if (action) {
     return errorPage(
       status,
       action === 'reset' ? 'Could not reset Sync' : 'Could not delete your account',
@@ -173,10 +174,7 @@ export function failureResponse(
       action === 'reset' ? '/reset' : '/settings/delete',
     )
   }
-  if (
-    event.url.pathname === '/settings/rename' &&
-    event.req.headers.get('accept')?.includes('text/html')
-  ) {
+  if (path === '/settings/rename') {
     const reason =
       status === 403
         ? 'Sign in again to manage your devices.'
@@ -197,24 +195,17 @@ export function failureResponse(
     status === 404
       ? 'Page not found'
       : status === 429
-        ? 'Too many attempts. Try again in a minute.'
-        : event.url.pathname === '/finish' && status === 503
+        ? reasons.busy
+        : path === '/finish' && status === 503
           ? 'Could not open your Space. Confirm that your provider supports Spaces and approve the storage permissions.'
           : 'Could not complete sign-in.'
   const detail = signInDetails(error, status, path)
-  const mismatch =
-    error instanceof RecoveryKeyMismatch &&
-    (event.url.pathname === '/finish' || event.url.pathname === '/pair/start')
-  if (event.req.headers.get('accept')?.includes('text/html'))
-    return errorPage(
-      status,
-      message,
-      detail?.step ?? (path === '/finish' ? 'Open Firefox Space' : 'Complete sign-in'),
-      detail?.reason,
-      '/signin',
-      detail,
-    )
-  const response = Response.json(mismatch ? { code: 'recovery_key_mismatch' } : 0, { status })
-  if (status === 503) response.headers.set('retry-after', '10')
-  return response
+  return errorPage(
+    status,
+    message,
+    detail?.step ?? (path === '/finish' ? 'Open Firefox Space' : 'Complete sign-in'),
+    detail?.reason,
+    '/signin',
+    detail,
+  )
 }

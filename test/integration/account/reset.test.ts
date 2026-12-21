@@ -2,7 +2,7 @@ import { keys } from '../../../src/core/keys.ts'
 import { expect, test } from 'vitest'
 import { hash, sessionKeys } from '../../../src/core/crypto.ts'
 import { androidClient } from '../../../src/firefox/identity.ts'
-import { Store } from '../../../src/core/store.ts'
+import { testStore } from '../../support/store.ts'
 import { grantStore } from '../../../src/oauth/client.ts'
 import { recentlyChecked } from '../../../src/oauth/checks.ts'
 import { createLink } from '../../../src/firefox/link.ts'
@@ -26,10 +26,7 @@ const proof = hash('proof')
 const owner = hash(kid)
 const head = `head-${owner}`
 
-async function fixture(path = '/reset') {
-  const db = new Store(':memory:')
-  const grants = grantStore(db)
-  await db.set(keys.at(did), { token: 'original' })
+function resetSpace() {
   const records = new Map<string, any>([
     ['generation', { $type: collection, version: 1, digest: generationDigest(did, kid, proof) }],
   ])
@@ -87,6 +84,14 @@ async function fixture(path = '/reset') {
       }
     return {}
   }
+  return { call, records, provider }
+}
+
+async function fixture(path = '/reset') {
+  const { call, records, provider } = resetSpace()
+  const db = testStore()
+  const grants = grantStore(db)
+  await db.set(keys.at(did), { token: 'original' })
   const oauth = {
     async authorize(account: string, options: { state: string; prompt: string; scope: string }) {
       expect(account).toBe(did)
@@ -161,7 +166,6 @@ async function fixture(path = '/reset') {
     db,
     records,
     provider,
-    call,
     request,
     rotate,
     page,
@@ -176,65 +180,57 @@ test.each(['/reset', deletion])(
   '%s exposes the pre-login saved-key owner only during its confirmation',
   async (path) => {
     const f = await fixture(path)
-    try {
-      const workspace = async () => (await f.request('/api/settings')).json()
-      const { binding } = await workspace()
-      expect(binding).toBeTruthy()
-      await f.db.set(keys.state('fixture'), { appState: 'login' })
-      await f.db.set(keys.loginFlow(hash('login')), { started: Date.now(), target: '/settings' })
-      const login = await f.request(
-        '/callback?state=fixture',
-        undefined,
-        '__Host-session=fixture; __Host-flow=login',
-      )
-      expect(login.status).toBe(303)
-      f.rotate(login)
-      const rotated = await workspace()
-      expect(rotated.binding).not.toBe(binding)
-      expect(rotated.continuityBinding).toBe(binding)
-      expect(await f.page()).not.toHaveProperty('originalBinding')
-      const body = await f.confirmation()
-      expect((await workspace()).binding).not.toBe(rotated.binding)
-      expect((await workspace()).continuityBinding).not.toBe(binding)
-      expect(await f.page()).toMatchObject({ confirming: true, originalBinding: binding })
-      const otherAction = path === deletion ? '/reset' : deletion
-      expect(await (await f.request('/api' + otherAction)).json()).not.toHaveProperty(
-        'originalBinding',
-      )
-      expect(await f.page(await browserCookie(f.db, did, 'second'))).not.toHaveProperty(
-        'originalBinding',
-      )
-      expect((await f.request(path, body.replace('confirm=DELETE', 'cancel=yes'))).status).toBe(303)
-      expect(await f.page()).not.toHaveProperty('originalBinding')
-    } finally {
-      await f.db.close()
-    }
+    const workspace = async () => (await f.request('/api/settings')).json()
+    const { binding } = await workspace()
+    expect(binding).toBeTruthy()
+    await f.db.set(keys.state('fixture'), { appState: 'login' })
+    await f.db.set(keys.loginFlow(hash('login')), { started: Date.now(), target: '/settings' })
+    const login = await f.request(
+      '/callback?state=fixture',
+      undefined,
+      '__Host-session=fixture; __Host-flow=login',
+    )
+    expect(login.status).toBe(303)
+    f.rotate(login)
+    const rotated = await workspace()
+    expect(rotated.binding).not.toBe(binding)
+    expect(rotated.continuityBinding).toBe(binding)
+    expect(await f.page()).not.toHaveProperty('originalBinding')
+    const body = await f.confirmation()
+    expect((await workspace()).binding).not.toBe(rotated.binding)
+    expect((await workspace()).continuityBinding).not.toBe(binding)
+    expect(await f.page()).toMatchObject({ confirming: true, originalBinding: binding })
+    const otherAction = path === deletion ? '/reset' : deletion
+    expect(await (await f.request('/api' + otherAction)).json()).not.toHaveProperty(
+      'originalBinding',
+    )
+    expect(await f.page(await browserCookie(f.db, did, 'second'))).not.toHaveProperty(
+      'originalBinding',
+    )
+    expect((await f.request(path, body.replace('confirm=DELETE', 'cancel=yes'))).status).toBe(303)
+    expect(await f.page()).not.toHaveProperty('originalBinding')
   },
 )
 
 test.each(['/reset', deletion])('%s revokes trusted unlock in a second browser', async (path) => {
   const f = await fixture(path)
-  try {
-    await createLink(f.db, did, origin, kid, proof)
-    const cookie = await browserCookie(f.db, did, 'second')
-    const model = await (await f.app.request('/api/zen', { headers: { cookie } })).json()
-    expect(model.trustBinding).toBeTruthy()
-    const probe = () =>
-      f.app.request('/api/bookmarks/session', {
-        headers: {
-          cookie,
-          'x-account-binding': model.binding,
-          'x-trust-binding': model.trustBinding,
-        },
-      })
-    expect((await probe()).status).toBe(204)
-    const body = await f.confirmation()
-    expect((await probe()).status).toBe(204)
-    expect((await f.request(path, body)).status).toBeLessThan(400)
-    expect((await probe()).status).toBe(403)
-  } finally {
-    await f.db.close()
-  }
+  await createLink(f.db, did, origin, kid, proof)
+  const cookie = await browserCookie(f.db, did, 'second')
+  const model = await (await f.app.request('/api/zen', { headers: { cookie } })).json()
+  expect(model.trustBinding).toBeTruthy()
+  const probe = () =>
+    f.app.request('/api/bookmarks/session', {
+      headers: {
+        cookie,
+        'x-account-binding': model.binding,
+        'x-trust-binding': model.trustBinding,
+      },
+    })
+  expect((await probe()).status).toBe(204)
+  const body = await f.confirmation()
+  expect((await probe()).status).toBe(204)
+  expect((await f.request(path, body)).status).toBeLessThan(400)
+  expect((await probe()).status).toBe(403)
 })
 
 test.each(['/reset', deletion])(
@@ -573,7 +569,7 @@ test.each([true, false])(
 )
 
 test('reset inventory streams over 100k keys and 1000 cursors and rejects repeats', async () => {
-  const { call } = await fixture()
+  const { call } = resetSpace()
   const size = 100_101
   const paged: Call = async (op, args: any) => {
     if (op !== 'listRecords') return call(op, args)
@@ -608,14 +604,14 @@ test('reset inventory streams over 100k keys and 1000 cursors and rejects repeat
 })
 
 test('a late staging upload leaves a fenced, resumable reset even after DB loss', async () => {
-  const { call, records, db } = await fixture()
+  // Only the remote records survive; neither reset attempt can use local state.
+  const { call, records } = resetSpace()
   const plan = await planReset(call, did)
   records.set('chunk-late', 'late')
   await expect(plan.erase()).rejects.toMatchObject({ status: 409 })
   expect(records.has('chunk-late')).toBe(true)
   expect(records.has('generation')).toBe(true)
   expect(records.has(head)).toBe(false)
-  await db.close()
   await expect(verifyGeneration(call, did, kid, proof, 'initialize')).rejects.toMatchObject({
     status: 409,
   })
@@ -649,7 +645,7 @@ test.each(['marker-only', 'numbered guard', 'no sentinel'])(
 )
 
 test('reset refuses a missing or foreign guard, head, or substituted generation', async () => {
-  const { call, records, provider } = await fixture()
+  const { call, records, provider } = resetSpace()
   const initial = new Map(records)
   const guard = `guard-${owner}-${records.get(head).prefix}`
   for (const key of [head, guard, `${head}-1`]) {
@@ -669,7 +665,7 @@ test('reset refuses a missing or foreign guard, head, or substituted generation'
 })
 
 test('delayed reset transactions and passkey writes cannot touch a replacement generation', async () => {
-  const { call, records } = await fixture()
+  const { call, records } = resetSpace()
   const stale = await openPasskeys(
     call,
     did,

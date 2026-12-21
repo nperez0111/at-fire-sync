@@ -1,8 +1,7 @@
-import { keys } from '../../../src/core/keys.ts'
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { hash } from '../../../src/core/crypto.ts'
-import { Store } from '../../../src/core/store.ts'
+import { keys } from '../../../src/core/keys.ts'
 import { now } from '../../../src/core/time.ts'
 import { deviceId } from '../../../src/firefox/grants.ts'
 import { androidClient } from '../../../src/firefox/identity.ts'
@@ -12,22 +11,22 @@ import { issueForDevice } from '../../../src/firefox/tokens.ts'
 import * as spaces from '../../../src/space/publish.ts'
 import { browserCookie, testApp } from '../../support/app.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
+import { testStore } from '../../support/store.ts'
+import { did, kid, origin, signedIn } from './fixtures.ts'
 
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
-const origin = 'https://storage.example.org'
 const refresh = 'a'.repeat(64)
 const session = 'b'.repeat(64)
 const grant = hash(refresh)
 const id = deviceId(grant)
+const root = keys.mobileRefresh(grant)
 
 // Drain the in-memory handlers' microtasks while the remote commit is paused.
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 test('logout invalidates a disconnect waiting for the Sync lock', async () => {
-  const db = new Store(':memory:')
+  const { db, headers: browser } = await signedIn()
   const app = testApp(db, origin)
-  const headers = { origin, cookie: await browserCookie(db, did) }
-  const root = keys.mobileRefresh(grant)
+  const headers = { origin, ...browser }
   await db.set(root, { did, sessionId: hash(session) })
   await trackGrant(db, did, grant, true)
   let disconnect!: Promise<Response>
@@ -44,7 +43,6 @@ test('logout invalidates a disconnect waiting for the Sync lock', async () => {
   assert.equal((await disconnect).status, 403)
   assert.ok(await db.get(root))
   assert.equal(await db.get(keys.deviceGrant(did, id)), root)
-  await db.close()
 })
 
 for (const path of [
@@ -54,16 +52,9 @@ for (const path of [
   '/v1/oauth/destroy',
 ]) {
   test(`${path} waits for a pending commit and fences queued storage`, async () => {
-    const db = new Store(':memory:')
+    const db = testStore()
     const app = testApp(db, origin, { getRemote: async () => async () => null })
-    const link = await createLink(
-      db,
-      did,
-      origin,
-      '1700000000000-abcdefghijklmnopqrstuv',
-      hash('proof'),
-    )
-    const root = keys.mobileRefresh(grant)
+    const link = await createLink(db, did, origin, kid, hash('proof'))
     await db.set(root, {
       did,
       binding: hash(link.secret),
@@ -75,7 +66,7 @@ for (const path of [
     const token = await issueForDevice({ db, origin }, link, root)
     function write() {
       const url = `/1.5/${token.uid}/storage/tabs/a`
-      const authorization = hawkAuthorization(token, 'PUT', url)
+      const authorization = hawkAuthorization(token, 'PUT', url, { host: new URL(origin).hostname })
       return app.request(url, {
         method: 'PUT',
         headers: { authorization },
@@ -83,8 +74,7 @@ for (const path of [
       })
     }
 
-    let release!: () => void
-    const pending = new Promise<void>((resolve) => (release = resolve))
+    const { promise: pending, resolve: release } = Promise.withResolvers<void>()
     const commit = vi.fn(() => pending)
     const open = vi.spyOn(spaces, 'open').mockResolvedValue({
       state: { modified: 0, collections: {} },
@@ -105,15 +95,14 @@ for (const path of [
       await nextTurn()
       assert.equal(commit.mock.calls.length, 1)
       const settings = path === '/settings/disconnect'
+      const bearer = path === '/v1/session/destroy' ? 'fxs_' + session : refresh
       let acknowledged = false
       const revoke = app
         .request(path, {
           method: 'POST',
           headers: settings
             ? { origin, cookie: await browserCookie(db, did) }
-            : {
-                authorization: `Bearer ${path === '/v1/session/destroy' ? 'fxs_' + session : refresh}`,
-              },
+            : { authorization: `Bearer ${bearer}` },
           body: settings
             ? new URLSearchParams({ id })
             : JSON.stringify({ id, refresh_token: refresh }),
@@ -138,7 +127,6 @@ for (const path of [
     } finally {
       release()
       open.mockRestore()
-      await db.close()
     }
   })
 }

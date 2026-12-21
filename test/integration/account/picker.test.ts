@@ -3,13 +3,12 @@ import { expect, test } from 'vitest'
 import { signinStatus } from '../../../shared/auth.ts'
 import type { Service } from '../../../src/app/service.ts'
 import { hash, random } from '../../../src/core/crypto.ts'
-import { Store } from '../../../src/core/store.ts'
 import { androidClient } from '../../../src/firefox/identity.ts'
 import { browserCookie, testApp } from '../../support/app.ts'
+import { testStore } from '../../support/store.ts'
+import { did, origin } from './fixtures.ts'
 
-const origin = 'https://sync.example.org'
 const provider = 'https://provider.example.org/authorize'
-const did = 'did:plc:abcdefghijklmnopqrstuvwx'
 
 test.each([
   [undefined, 200, null],
@@ -27,7 +26,7 @@ test.each([
 })
 
 function fixture() {
-  const db = new Store(':memory:')
+  const db = testStore()
   const app = testApp(db, origin, {
     oauth: { authorize: async () => new URL(provider) } as unknown as Service['oauth'],
     getRemote: async () => {
@@ -75,70 +74,54 @@ async function expectRestart(response: Response) {
 }
 
 test('only one submission can authorize a native picker, even across concurrent tabs', async () => {
-  const { db, open } = fixture()
-  try {
-    const picker = await open()
-    const responses = await Promise.all([picker.submit(), picker.submit()])
-    const [success, stale] = responses.sort((a, b) => a.status - b.status)
-    expect(success.status).toBe(303)
-    expect(success.headers.get('location')).toBe(provider)
-    expect(success.headers.getSetCookie()).toEqual(
-      expect.arrayContaining([
-        expect.stringMatching(/^__Host-flow=/),
-        expect.stringMatching(/^__Host-picker=;.*Max-Age=0/i),
-      ]),
-    )
-    await expectRestart(stale)
-    expect(await picker.page()).toMatchObject({ error: 'expired' })
-    await expectRestart(await picker.submit())
-  } finally {
-    await db.close()
-  }
+  const { open } = fixture()
+  const picker = await open()
+  const responses = await Promise.all([picker.submit(), picker.submit()])
+  const [success, stale] = responses.sort((a, b) => a.status - b.status)
+  expect(success.status).toBe(303)
+  expect(success.headers.get('location')).toBe(provider)
+  expect(success.headers.getSetCookie()).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^__Host-flow=/),
+      expect.stringMatching(/^__Host-picker=;.*Max-Age=0/i),
+    ]),
+  )
+  await expectRestart(stale)
+  expect(await picker.page()).toMatchObject({ error: 'expired' })
+  await expectRestart(await picker.submit())
 })
 
 test('expired and superseded forms require restarting from Firefox without losing the newest picker', async () => {
-  const { db, open } = fixture()
-  try {
-    const old = await open()
-    await expectRestart(await old.submit(''))
-    const latest = await open(old.browser)
-    await expectRestart(await old.submit(latest.browser))
-    await expectRestart(await old.submit())
-    expect((await latest.submit()).headers.get('location')).toBe(provider)
-  } finally {
-    await db.close()
-  }
+  const { open } = fixture()
+  const old = await open()
+  await expectRestart(await old.submit(''))
+  const latest = await open(old.browser)
+  await expectRestart(await old.submit(latest.browser))
+  await expectRestart(await old.submit())
+  expect((await latest.submit()).headers.get('location')).toBe(provider)
 })
 
 test('logout clears both cookies and revokes even a saved copy of the pending picker', async () => {
   const { db, app, open } = fixture()
-  try {
-    const cookie = await browserCookie(db, did)
-    const picker = await open(cookie)
-    const logout = await app.request('/settings/logout', {
-      method: 'POST',
-      headers: { origin, cookie: cookie + '; ' + picker.browser },
-    })
-    expect(logout.status).toBe(303)
-    for (const name of ['session', 'picker']) {
-      expect(logout.headers.getSetCookie()).toContainEqual(
-        expect.stringMatching(new RegExp(`^__Host-${name}=;.*Max-Age=0`, 'i')),
-      )
-    }
-    expect(await picker.page()).toMatchObject({ error: 'expired' })
-    await expectRestart(await picker.submit())
-  } finally {
-    await db.close()
+  const cookie = await browserCookie(db, did)
+  const picker = await open(cookie)
+  const logout = await app.request('/settings/logout', {
+    method: 'POST',
+    headers: { origin, cookie: cookie + '; ' + picker.browser },
+  })
+  expect(logout.status).toBe(303)
+  for (const name of ['session', 'picker']) {
+    expect(logout.headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(new RegExp(`^__Host-${name}=;.*Max-Age=0`, 'i')),
+    )
   }
+  expect(await picker.page()).toMatchObject({ error: 'expired' })
+  await expectRestart(await picker.submit())
 })
 
 test('an unavailable provider gives the connect renderer a 503 without setup credentials', async () => {
   const { db, app } = fixture()
-  try {
-    const cookie = await browserCookie(db, did)
-    const model = await app.request('/api/connect', { headers: { cookie } })
-    expect(await model.json()).toEqual({ unavailable: true, status: 503 })
-  } finally {
-    await db.close()
-  }
+  const cookie = await browserCookie(db, did)
+  const model = await app.request('/api/connect', { headers: { cookie } })
+  expect(await model.json()).toEqual({ unavailable: true, status: 503 })
 })

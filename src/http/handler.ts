@@ -105,8 +105,9 @@ export function handler(
       advance('error')
       reason = recordsReason(error, event.url.pathname)
       response = failureResponse(error, event, reason)
-      if (response.status === 429 || ((!release || storage) && response.status === 503)) {
-        response.headers.set('retry-after', lane === 'login' ? '60' : '10')
+      if (response.status === 429 || response.status === 503) {
+        const loginLimit = lane === 'login' && (response.status === 429 || !release)
+        response.headers.set('retry-after', loginLimit ? '60' : '10')
         if (storage) response.headers.set('x-weave-backoff', '10')
       }
     } finally {
