@@ -43,12 +43,13 @@ const routes = await Promise.all(
 export function testApp(
   db: Store,
   origin: string,
-  options: Partial<Pick<Service, 'getRemote' | 'oauth'>> = {},
+  options: Partial<Pick<Service, 'getRemote' | 'oauth' | 'signups'>> = {},
 ) {
   const service: Service = {
     db,
     origin,
     scope,
+    signups: null,
     oauth: {} as Service['oauth'],
     getRemote: remote,
     ...options,

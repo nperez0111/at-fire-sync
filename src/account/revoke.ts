@@ -115,6 +115,10 @@ export async function revokeAccount(
   await revokeFlows(db, did)
   await revokeGrants(db, did)
   await removeDevices(db, did)
+  // A reset removes the link before remote erasure can finish. Remember only
+  // accounts that completed setup, including while a reset is pending.
+  if (outcome === 'delete') await db.del(keys.member(did))
+  else if (await db.get(keys.link(did))) await db.set(keys.member(did), true, 'permanent')
   for (const key of [keys.devices, keys.syncStatus, keys.existing, keys.link])
     await db.del(key(did))
   await db.del(keys.uid(profile(did).uid))

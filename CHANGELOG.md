@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Operators can [close sign-ups](docs/self-hosting.md#close-sign-ups) and invite
+  accounts by DID. Existing Sync users keep access.
+
 - [Manage Firefox bookmarks and Zen live tabs](docs/guide.md#manage-bookmarks)
   in the browser. The general-purpose decrypted record viewer has been removed.
 - The website now uses Nuxt 5 alpha. Mobile setup guides have their own

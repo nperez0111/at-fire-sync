@@ -2,14 +2,13 @@ import { defineHandler, type H3Event } from 'nitro'
 import { getCookie } from 'h3'
 import { check } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
-import { keys } from '../core/keys.ts'
 import { secureHeaders } from './security.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse, recordsReason } from './errors.ts'
 import { log } from '../core/log.ts'
-import { renewBrowser } from '../account/browser.ts'
+import { browserDid, renewBrowser } from '../account/browser.ts'
 import { checkCurrent, pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
@@ -58,7 +57,6 @@ export function handler(
     let release: (() => void) | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
-      const { db } = config
       if (lane === 'login') check(req.headers.get('origin') === config.origin, 403)
       if (lane !== 'health') release = admit(config, lane, event)
       advance('session')
@@ -68,7 +66,7 @@ export function handler(
       const browser = hash(sid || '')
       if (sid && req.method === 'GET' && sessionPolicy === 'renew')
         await renewBrowser(event, config, sid, timings, budget && res.signal)
-      const did = sid && !storage ? await db.get(keys.browser(browser)) : undefined
+      const did = sid && !storage ? await browserDid(config, browser) : undefined
       advance('body')
       if (boundPostLimit !== undefined) {
         // Authenticate before buffering a larger body. The endpoint rechecks under the DID lock.

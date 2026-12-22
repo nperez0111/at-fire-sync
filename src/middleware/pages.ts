@@ -1,10 +1,9 @@
 import { defineMiddleware } from 'nitro'
 import { getCookie, type H3Event } from 'h3'
 import { collectionPath, destinations, signinTarget } from '../../shared/auth.ts'
-import { checkBrowser } from '../account/browser.ts'
+import { browserDid, checkBrowser } from '../account/browser.ts'
 import { service, type Service } from '../app/service.ts'
 import { hash } from '../core/crypto.ts'
-import { keys } from '../core/keys.ts'
 import { desktopClient } from '../firefox/identity.ts'
 import { admit } from '../http/admission.ts'
 import { loadPage, localRequest } from '../http/page-data.ts'
@@ -22,7 +21,7 @@ async function navigationSession(event: H3Event, guide?: string) {
   const release = admit(config, 'account', event)
   let warming = false
   try {
-    const did = await config.db.get(keys.browser(hash(sid)))
+    const did = await browserDid(config, hash(sid))
     if (did && guide) {
       warming = true
       void checkBrowser(config, did, guide)

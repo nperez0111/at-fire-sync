@@ -49,6 +49,29 @@ If your project has a different name, export `COMPOSE_PROJECT_NAME` with that
 name in every shell before running Compose or the scripts. The shell scripts
 don’t read `.env`. Changing the project name can start an empty database.
 
+## Close sign-ups
+
+Sign-ups are open by default. To limit a new server to invited accounts, add
+these lines to `.env` before first start, replacing the example with your DID:
+
+```dotenv
+SIGNUPS=closed
+SIGNUPS_ALLOW=did:plc:abcdefghijklmnopqrstuvwx
+```
+
+Separate multiple DIDs with commas or whitespace. Omit `SIGNUPS_ALLOW` to
+accept only accounts that have already connected Firefox here. The server
+checks the DID returned by the sign-in provider. Handles, unknown `SIGNUPS`
+values and a nonempty allowlist in open mode cause configuration errors.
+
+After changing `.env`, run `docker compose up -d --wait sync`. Use the same
+settings on every replica. To reopen registration, remove both settings.
+
+Once someone finishes setup, they can return even if you remove their DID
+from the list or they reset Sync. Deleting the account removes that access;
+a listed DID can still register again. Signing in without finishing setup
+doesn’t reserve a place, even with an active browser session.
+
 ## Build from source
 
 For local development, follow the [Nuxt dev server instructions](development.md).

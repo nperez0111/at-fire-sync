@@ -4,6 +4,7 @@ import { https } from '../core/validation.ts'
 import { oauthClient } from '../oauth/client.ts'
 import { scope } from '../space/personal.ts'
 import { remote } from '../space/remote.ts'
+import { signupPolicy } from '../account/signups.ts'
 
 export async function createService({ maintenance = true } = {}) {
   // Nitro's dev worker inherits the mask from Vite and cannot change it.
@@ -13,6 +14,7 @@ export async function createService({ maintenance = true } = {}) {
   const { DATABASE_URL } = process.env
   if (DATABASE_URL !== undefined && !/^postgres(?:ql)?:\/\//.test(DATABASE_URL))
     throw new Error('DATABASE_URL must be a PostgreSQL connection URL.')
+  const signups = signupPolicy(process.env)
   const path = DATABASE_URL ?? (process.env.DB || 'unified.sqlite')
   const db = new Store(path)
   let oauth
@@ -30,6 +32,7 @@ export async function createService({ maintenance = true } = {}) {
     db,
     origin,
     scope,
+    signups,
     oauth,
   }
 }

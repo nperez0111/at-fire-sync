@@ -19,6 +19,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+test('closed registration explains eligibility and lets returning users sign in', async () => {
+  const root = await mount({ target: '/settings', closed: true })
+  expect(root.innerText).toContain('Sign-ups are closed')
+  expect(root.querySelector('#handle')).toBeVisible()
+})
+
+test('a refused sign-in allows another account to retry the same setup', async () => {
+  const root = await mount({ target: '/connect', closed: true, error: 'closed' })
+  expect(root.querySelector('[role="alert"]')?.textContent).toContain('allow your DID')
+  expect(root.querySelector('#handle')).toBeVisible()
+  expect(root.querySelector('input[name="return"]')).toHaveAttribute('value', '/connect')
+})
+
 test('dashboard sign-in offers a way back without skipping reauthentication', async () => {
   const root = await mount({ target: '/settings' }, true)
   expect(root.querySelector('a[href="/settings"]')).toBeVisible()

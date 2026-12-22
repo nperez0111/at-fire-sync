@@ -12,6 +12,7 @@ export function mount(db: Service['db'], origin: string, { oauth }: Pick<Service
     origin,
     oauth,
     scope,
+    signups: null,
     getRemote: (client, did) => remote(client, did, db.lockSignal()),
   }
   useNitroHooks().hook('request', (event) => {

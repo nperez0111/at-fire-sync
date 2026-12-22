@@ -38,6 +38,10 @@ const heading = collectionPath(page.target)
   ? 'Open your Sync collection'
   : (headings[page.target] ?? 'Log in to your dashboard')
 const errors = {
+  closed: [
+    'This server isn’t accepting new accounts. Try an account already set up here or ask the operator to allow your DID.',
+    'Check account access',
+  ],
   handle: [
     'We couldn’t verify this handle. Check the spelling and include the full domain, like alice.bsky.social. If it looks right, try again later.',
     'Verify handle',
@@ -88,6 +92,10 @@ const error = page.error && errors[page.error]
       </p>
       <p v-else>Enter your Bluesky or other Atmosphere handle to link this Firefox profile.</p>
     </template>
+    <p v-if="page.closed && !error">
+      Sign-ups are closed. You can still sign in if you’ve set up Sync here or the operator has
+      invited you.
+    </p>
     <template v-if="error">
       <p role="alert" id="login-error">{{ error[0] }}</p>
       <details class="error-details">
