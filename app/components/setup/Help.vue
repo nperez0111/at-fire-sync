@@ -53,9 +53,13 @@ defineProps<{ platform: Platform; signIn: string }>()
         to sign in again, use the same account and recovery key as before.
       </p>
     </details>
-    <details v-if="platform === 'ios'">
+    <details v-if="platform === 'ios' || platform === 'configure'">
       <summary>How do I switch back to Mozilla?</summary>
-      <p>
+      <p v-if="platform === 'configure'">
+        Follow the <a href="/setup/mozilla">desktop guide</a> to restore Firefox’s default account
+        server and keep your local data.
+      </p>
+      <p v-else>
         Sign out in Firefox Settings. Open Advanced Sync Settings again, delete the address you
         pasted and turn off “Use Custom FxA Content Server.” Leave all four switches off. Close
         Firefox and open it again. Your saved data stays in your Space.

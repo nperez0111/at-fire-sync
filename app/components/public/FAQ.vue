@@ -36,7 +36,8 @@ const repository = 'https://github.com/nperez0111/at-fire-sync'
         <p>
           Yes. If you use Mozilla Sync, sync now, then sign out and keep your data on this device.
           AT Fire Sync syncs the data in your profile, not records stored only at Mozilla. Use a
-          separate profile if you want to keep using both services side by side.
+          separate profile if you want to keep using both services side by side. On desktop, you can
+          <a href="/setup/mozilla">switch back to Mozilla</a> at any time.
         </p>
       </details>
       <details>
