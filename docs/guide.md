@@ -206,8 +206,20 @@ computer and finish on the phone. Use manual sign-in if scanning fails.
 In Account settings, choose [Manage devices](https://at-fire-sync.nickthesick.com/settings/clients)
 under **Device access**. Open a device’s options to rename or disconnect it.
 Disconnecting immediately blocks further Sync requests, even with an existing
-token. It doesn’t erase a device’s local data. To return to Firefox defaults,
-sign out in Firefox and reset the custom account setting.
+token. It doesn’t erase a device’s local data or change its account server.
+
+### Switch back to Mozilla
+
+On desktop, follow the [step-by-step guide](https://at-fire-sync.nickthesick.com/setup/mozilla)
+if you want to use Mozilla Sync again or Firefox’s built-in VPN opens AT Fire Sync.
+Keep your recovery key, sync now and sign out **in Firefox** without deleting local data.
+In `about:config`, reset `identity.fxaccounts.autoconfig.uri` and check the six
+server addresses listed in the guide. Firefox saves them separately, so a restart
+alone can leave sign-in pointing to AT Fire Sync.
+
+Restart Firefox and check that sign-in opens `accounts.firefox.com`. Enabling
+Mozilla Sync can merge local data with your Mozilla account. Use a separate
+profile to keep them apart. Switching servers leaves your Space intact.
 
 ### Manage bookmarks
 

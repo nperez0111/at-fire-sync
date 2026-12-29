@@ -8,7 +8,14 @@ import { desktopClient } from '../firefox/identity.ts'
 import { admit } from '../http/admission.ts'
 import { loadPage, localRequest } from '../http/page-data.ts'
 
-const guides = new Set(['/', '/privacy', '/setup', '/setup/android', '/setup/ios'])
+const guides = new Set([
+  '/',
+  '/privacy',
+  '/setup',
+  '/setup/android',
+  '/setup/ios',
+  '/setup/mozilla',
+])
 const formPosts = new Set(['/reset', '/settings/delete'])
 const models = new Set(['/signin', ...destinations, ...formPosts])
 

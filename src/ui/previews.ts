@@ -13,6 +13,11 @@ const cards = {
     'Connect Firefox on desktop, iPhone, iPad or Android with step-by-step instructions and troubleshooting tips.',
     'setup-guide',
   ],
+  '/setup/mozilla': [
+    'Switch back to Mozilla',
+    'Restore the default account and Sync servers in desktop Firefox and sign back in to use Mozilla services such as the built-in VPN.',
+    'setup-guide',
+  ],
   '/setup/ios': [
     'Set up Firefox Sync on iOS',
     'Follow the illustrated guide to connect Firefox on your iPhone or iPad and check your first sync.',
