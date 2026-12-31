@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import * as events from '../src/core/log.ts'
+import type { Store } from '../src/core/store.ts'
+import * as transport from '../src/core/transport.ts'
 import type { RequestContext } from '../src/http/context.ts'
+import { measureRestore, oauthFetch, oauthLock, restoreMetrics } from '../src/oauth/restore.ts'
 import { collection, ref } from '../src/space/personal.ts'
 import { ProviderFailure, remote, remoteFailure } from '../src/space/remote.ts'
 import { withSpace } from '../src/sync/execute.ts'
@@ -47,6 +50,113 @@ test('wrapped restore failures report a bounded network category without exposin
   assert.equal(entry.failure_stage, 'restore')
   assert.equal(entry.remote_network, 'reset')
   assert.equal(entry.calls, 0)
+})
+
+test('restore measures lock wait separately and retains a timeout hidden by the SDK', async () => {
+  let elapsed = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+  const db = {
+    async locked(key: string, run: () => unknown) {
+      assert.equal(key, 'private lock')
+      elapsed += 4
+      return run()
+    },
+  } as Store
+  const timeout = new Error('private', { cause: new DOMException('private', 'TimeoutError') })
+  const sdk = new Error('private SDK failure')
+  const fetch = vi.spyOn(transport, 'secureFetch').mockImplementation(async () => {
+    elapsed += 10000
+    throw timeout
+  })
+  try {
+    const entry = await failed(
+      () =>
+        oauthLock(db, 'private lock', async () => {
+          await assert.rejects(oauthFetch('https://private.invalid'), (e) => e === timeout)
+          throw sdk
+        }),
+      sdk,
+    )
+    assert.equal(entry.failure_stage, 'restore')
+    assert.equal(entry.remote_network, undefined)
+    assert.equal(entry.restore_lock_ms, 4)
+    assert.equal(entry.restore_fetches, 1)
+    assert.equal(entry.restore_fetch_max_ms, 10000)
+    assert.equal(entry.restore_fetch_timeout, true)
+    assert.equal(entry.restore_fetch_pending, 0)
+  } finally {
+    fetch.mockRestore()
+    clock.mockRestore()
+  }
+})
+
+test('a successful restore excludes later snapshot fetches', async () => {
+  const fetch = vi.spyOn(transport, 'secureFetch').mockResolvedValue(new Response())
+  const timeout = new DOMException('private', 'TimeoutError')
+  try {
+    const entry = await failed(async () => {
+      await oauthFetch('https://private.invalid')
+      return {
+        did: user.did,
+        async fetchHandler() {
+          await oauthFetch('https://private.invalid')
+          throw timeout
+        },
+      }
+    }, timeout)
+    assert.equal(entry.failure_stage, 'snapshot')
+    assert.equal(entry.restore_fetches, 1)
+    assert.equal(entry.restore_fetch_timeout, false)
+    assert.ok(fetch.mock.calls.length > 1)
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test('overlapping restores isolate fetches and stop measuring at the caller deadline', async () => {
+  let elapsed = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+  const pending = Promise.withResolvers<Response>()
+  const deadline = Promise.withResolvers<never>()
+  const fetch = vi
+    .spyOn(transport, 'secureFetch')
+    .mockResolvedValue(new Response())
+    .mockReturnValueOnce(pending.promise)
+  try {
+    const first = restoreMetrics()
+    const second = restoreMetrics()
+    let late!: Promise<Response>
+    const result = measureRestore(first, () => {
+      late = oauthFetch('https://private.invalid').catch(() =>
+        oauthFetch('https://private.invalid'),
+      )
+      return Promise.race([late, deadline.promise])
+    })
+    elapsed = 10
+    await measureRestore(second, async () => {
+      const request = oauthFetch('https://private.invalid')
+      elapsed += 5
+      await request
+    })
+    assert.deepEqual(second, { ...restoreMetrics(), restore_fetches: 1, restore_fetch_max_ms: 5 })
+    deadline.reject(new Error('deadline'))
+    await assert.rejects(result, /deadline/)
+    const snapshot = {
+      ...restoreMetrics(),
+      restore_fetches: 1,
+      restore_fetch_max_ms: 15,
+      restore_fetch_pending: 1,
+    }
+    assert.deepEqual(first, snapshot)
+    elapsed += 100
+    pending.reject(new DOMException('private', 'TimeoutError'))
+    await late
+    assert.equal(fetch.mock.calls.length, 3)
+    assert.deepEqual(first, snapshot)
+  } finally {
+    fetch.mockRestore()
+    clock.mockRestore()
+  }
 })
 
 test('the failing parallel head read retains upstream status even for non-JSON responses', async () => {

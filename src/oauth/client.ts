@@ -8,7 +8,7 @@ import { keys } from '../core/keys.ts'
 import { check } from '../core/validation.ts'
 import { JoseKey } from '@atproto/jwk-jose'
 import { NodeOAuthClient } from '@atproto/oauth-client-node'
-import { secureFetch } from '../core/transport.ts'
+import { oauthFetch, oauthLock } from './restore.ts'
 import { type Store } from '../core/store.ts'
 import { forgetCheck } from './checks.ts'
 
@@ -176,8 +176,8 @@ export async function oauthClient(
 ): Promise<NodeOAuthClient> {
   const key = await signingKey(db)
   return new OAuthClient({
-    fetch: secureFetch,
-    requestLock: (key, fn) => db.locked(key, fn),
+    fetch: oauthFetch,
+    requestLock: (key, fn) => oauthLock(db, key, fn),
     keyset: [key],
     clientMetadata: {
       client_id: origin + '/client-metadata.json',

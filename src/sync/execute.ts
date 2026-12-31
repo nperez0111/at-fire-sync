@@ -1,6 +1,7 @@
 import { log } from '../core/log.ts'
 import { check, Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
+import { measureRestore, restoreMetrics } from '../oauth/restore.ts'
 import { ProviderFailure, remoteFailure, type Call } from '../space/remote.ts'
 import { open } from '../space/publish.ts'
 import type { Selection } from '../space/snapshot.ts'
@@ -40,8 +41,9 @@ export async function withSpace(
     written_bytes = 0,
     status = 503
   let reserved = false
+  const restore = restoreMetrics()
   try {
-    const request = await getRemote(oauth, user.did)
+    const request = await measureRestore(restore, () => getRemote(oauth, user.did))
     if (c.timings) c.timings.restore = Date.now() - start
     stage = 'snapshot'
     const measured: Call = async (op, data, missing) => {
@@ -121,6 +123,7 @@ export async function withSpace(
       diagnostics_ms: Math.round(c.timings?.diagnostics ?? 0),
       queue_ms: Math.round(c.timings?.queue ?? 0),
       restore_ms: Math.round(c.timings?.restore ?? 0),
+      ...restore,
       snapshot_ms: Math.round(c.timings?.snapshot ?? 0),
       publish_ms: Math.round(c.timings?.publish ?? 0),
       calls,
