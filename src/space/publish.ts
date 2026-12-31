@@ -120,8 +120,8 @@ export async function open(
 ) {
   const repo = { space: ref(did), repo: did }
   const key = 'head-' + hash(kid)
-  const get = async (rkey: string) => {
-    const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound')
+  const get = async (rkey: string, signal?: AbortSignal) => {
+    const record = await call('getRecord', { ...repo, collection, rkey }, 'RecordNotFound', signal)
     if (record === null) return null
     check(v.is(jsonObject, record?.value), 503)
     return record.value

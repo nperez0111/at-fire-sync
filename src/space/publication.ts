@@ -18,6 +18,10 @@ function write(op: string, rkey: string, value?: object) {
 type Write = ReturnType<typeof write>
 type Revision = { version: number; prefix: string }
 
+function fetchTimeout(failure?: RemoteFailure) {
+  return failure?.remote_failure === 'fetch' && failure.remote_network === 'timeout'
+}
+
 function head(index: Manifest, version: number) {
   const { data, digest } = encodeManifest(index)
   return { format: 3, version, prefix: random(), manifest: data, digest }
@@ -41,7 +45,7 @@ export async function publish(
   call: Call,
   did: string,
   key: string,
-  get: (rkey: string) => Promise<Record<string, unknown> | null>,
+  get: (rkey: string, signal?: AbortSignal) => Promise<Record<string, unknown> | null>,
   old: Revision,
   index: Manifest,
   chunks: Chunks,
@@ -70,11 +74,21 @@ export async function publish(
       // could already have inherited our uploads, or this call may be pending.
       const commit = remoteFailure(error)
       const start = performance.now()
-      let read: RemoteFailure | undefined
-      const current = await get(key).catch((cause) => {
-        read = remoteFailure(cause)
-        return undefined
-      })
+      let attempts: 1 | 2 = 1
+      async function verify(signal?: AbortSignal) {
+        try {
+          return { current: await get(key, signal) }
+        } catch (cause) {
+          return { read: remoteFailure(cause) }
+        }
+      }
+      let result = await verify()
+      if (fetchTimeout(commit) && fetchTimeout(result.read)) {
+        // Limit additional time under the account lock. Never replay the write.
+        attempts = 2
+        result = await verify(AbortSignal.timeout(2_000))
+      }
+      const { current, read } = result
       const expected = { $type: collection, ...next }
       const matches =
         current &&
@@ -95,6 +109,7 @@ export async function publish(
                 : matches
                   ? 'recovered'
                   : 'mismatch',
+          verify_attempts: attempts,
           verify_ms: Math.round(performance.now() - start),
           verify_failure: read?.remote_failure,
           verify_network: read?.remote_network,

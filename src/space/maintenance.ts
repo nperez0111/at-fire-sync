@@ -19,8 +19,8 @@ export async function maintainSpace(
   const key = `head-${owner}`
   const prefix = `chunk-${owner}-`
   const repo = { space: ref(did), repo: did, collection }
-  const get = async (rkey: string) =>
-    (await call('getRecord', { ...repo, rkey }, 'RecordNotFound'))?.value ?? null
+  const get = async (rkey: string, signal?: AbortSignal) =>
+    (await call('getRecord', { ...repo, rkey }, 'RecordNotFound', signal))?.value ?? null
   const { head, time, view, chunks } = await readSnapshot(
     get,
     key,
