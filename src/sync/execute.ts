@@ -46,7 +46,7 @@ export async function withSpace(
     const request = await measureRestore(restore, () => getRemote(oauth, user.did))
     if (c.timings) c.timings.restore = Date.now() - start
     stage = 'snapshot'
-    const measured: Call = async (op, data, missing) => {
+    const measured: Call = async (op, data, missing, signal) => {
       c.db.lockSignal()
       calls++
       if (op === 'getRecord' && String(data.rkey).startsWith('chunk-')) chunk_gets++
@@ -54,7 +54,10 @@ export async function withSpace(
       const started = performance.now()
       let response
       try {
-        response = await request(op, data, missing, selection.stream ? res.signal : undefined)
+        const disconnect = selection.stream ? res.signal : undefined
+        const stop =
+          signal && disconnect ? AbortSignal.any([signal, disconnect]) : (signal ?? disconnect)
+        response = await request(op, data, missing, stop)
       } finally {
         if (c.timings) {
           const duration = performance.now() - started

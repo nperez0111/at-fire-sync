@@ -272,14 +272,19 @@ when restore ended, which is also when timing stops. `restore_fetch_timeout`
 flags a fetch rejection with a timeout error or timeout abort reason. A pending
 fetch may time out later. These timings can overlap.
 
-If the final write throws, `verify_ms` measures the subsequent head check
-separately from `publish_ms`. `verify_outcome` is `recovered` for an exact match,
+If the final write throws, `verify_ms` measures total time checking the head
+separately from `publish_ms`. `verify_attempts` is normally 1. A value of 2
+means both the write and the first head read hit transport timeouts. In that
+case the service allows up to two more seconds for one fresh head read while
+holding the account lock. It never repeats the write.
+
+`verify_outcome` is `recovered` for an exact match,
 `missing` for an absent head, `mismatch` for a different head or `failed` if the
 read failed. Only an exact match confirms success. These fields are absent
 when no check ran. `commit_ms` (part of `publish_ms`), `commit_failure`,
 `commit_network` and `commit_status` describe the original remote failure
 when available, even after recovery. `verify_failure`, `verify_network` and
-`verify_status` describe a failed verification read. The usual `remote_*`
+`verify_status` describe the final read if it failed. The usual `remote_*`
 fields still describe the error that escaped the request.
 
 Inspect `Server-Timing` on API and protocol responses. The shared handler reports

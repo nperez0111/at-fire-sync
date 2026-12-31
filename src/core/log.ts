@@ -63,6 +63,7 @@ export type CommitVerification = {
   commit_status?: number
   commit_ms?: number
   verify_outcome: 'recovered' | 'missing' | 'mismatch' | 'failed'
+  verify_attempts: 1 | 2
   verify_ms: number
   verify_failure?: RemoteFailure['remote_failure']
   verify_network?: RemoteFailure['remote_network']

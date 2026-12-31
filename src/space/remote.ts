@@ -81,7 +81,8 @@ async function deadline<T>(
     check(!lock?.aborted && budget > 0, 503)
     return await Promise.race([run(controller.signal), cancelled])
   } catch (error) {
-    if (lock?.aborted) trace.remote_failure = 'cancelled'
+    if (lock?.aborted)
+      trace.remote_failure = lock.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
     else if (budget <= 0 || controller.signal.aborted) trace.remote_failure = 'timeout'
     if (error instanceof Error)
       failures.set(error, {

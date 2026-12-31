@@ -184,12 +184,42 @@ test('the failing parallel head read retains upstream status even for non-JSON r
   assert.equal(entry.remote_status, 502)
 })
 
-test.each(['acknowledged', 'recovered', 'missing', 'mismatch', 'failed'])(
-  'batch commit diagnostics: %s',
-  async (outcome) => {
+test.each([
+  { scenario: 'acknowledged', outcome: undefined, attempts: 0 },
+  { scenario: 'exact', outcome: 'recovered', attempts: 1 },
+  { scenario: 'missing', outcome: 'missing', attempts: 1 },
+  { scenario: 'extra field', outcome: 'mismatch', attempts: 1 },
+  { scenario: 'gateway', outcome: 'failed', attempts: 1, failure: 'decode' },
+  { scenario: 'read reset', outcome: 'failed', attempts: 1, failure: 'fetch', network: 'reset' },
+  { scenario: 'write reset', outcome: 'failed', attempts: 1, failure: 'fetch', network: 'timeout' },
+  { scenario: 'lock lost', outcome: 'failed', attempts: 1, failure: 'cancelled' },
+  { scenario: 'retry exact', outcome: 'recovered', attempts: 2 },
+  { scenario: 'retry missing', outcome: 'missing', attempts: 2 },
+  { scenario: 'retry extra field', outcome: 'mismatch', attempts: 2 },
+  { scenario: 'retry gateway', outcome: 'failed', attempts: 2, failure: 'decode' },
+  {
+    scenario: 'retry timeout',
+    outcome: 'failed',
+    attempts: 2,
+    failure: 'fetch',
+    network: 'timeout',
+  },
+  { scenario: 'retry lock lost', outcome: 'failed', attempts: 2, failure: 'cancelled' },
+  { scenario: 'retry deadline', outcome: 'failed', attempts: 2, failure: 'timeout' },
+  { scenario: 'budget exhausted', outcome: 'failed', attempts: 2, failure: 'timeout' },
+])(
+  'batch commit diagnostics: $scenario',
+  async ({ scenario, outcome, attempts, failure, network }) => {
     const records = initialized(user.did, user.kid)
     const generation = records.get('generation').value.digest
-    const error = new Error('private write', { cause: new DOMException('private', 'TimeoutError') })
+    const reset = Object.assign(new Error('private'), { code: 'ECONNRESET' })
+    const timeout = () => new DOMException('private', 'TimeoutError')
+    const error = new Error('private write', {
+      cause: scenario === 'write reset' ? reset : timeout(),
+    })
+    const lock = new AbortController()
+    const cap = vi.spyOn(AbortSignal, 'timeout')
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
     let writes = 0
     let checks = 0
     let elapsed = 0
@@ -208,16 +238,33 @@ test.each(['acknowledged', 'recovered', 'missing', 'mismatch', 'failed'])(
           elapsed += 10005
           for (const { rkey, value } of JSON.parse(String(init?.body)).writes)
             if (value) records.set(rkey, { value })
-          if (outcome === 'acknowledged') return Response.json({})
+          if (!attempts) return Response.json({})
           throw error
         }
         assert.ok(key)
         const record = records.get(key)
         if (writes) {
           checks++
-          elapsed += 3450
           assert.match(key, /^head-/)
-          if (outcome === 'failed') return new Response('private gateway', { status: 502 })
+          if (checks === 1 && attempts === 2) {
+            elapsed += 10000
+            if (scenario === 'budget exhausted') now.mockReturnValue(Date.now() + 45000)
+            throw timeout()
+          }
+          elapsed += checks === 1 ? 3450 : 500
+          if (scenario.endsWith('lock lost') || scenario === 'retry deadline') {
+            const signal = init?.signal
+            assert.ok(signal)
+            if (scenario.endsWith('lock lost')) lock.abort()
+            await new Promise<void>((resolve) => {
+              if (signal.aborted) resolve()
+              else signal.addEventListener('abort', () => resolve(), { once: true })
+            })
+            throw signal.reason
+          }
+          if (network === 'reset') throw reset
+          if (network === 'timeout') throw timeout()
+          if (failure === 'decode') return new Response('private gateway', { status: 502 })
           if (outcome === 'missing')
             return Response.json({ error: 'RecordNotFound' }, { status: 404 })
           if (outcome === 'mismatch') record.value.extra = 'private'
@@ -226,7 +273,7 @@ test.each(['acknowledged', 'recovered', 'missing', 'mismatch', 'failed'])(
       }
       const c = {
         db: { lockSignal() {} },
-        getRemote: remote,
+        getRemote: (oauth: Parameters<typeof remote>[0]) => remote(oauth, user.did, lock.signal),
         oauth: { restore: async () => ({ did: user.did, fetchHandler }) },
         req: { method: 'POST' },
         res: { statusCode: 200 },
@@ -238,29 +285,34 @@ test.each(['acknowledged', 'recovered', 'missing', 'mismatch', 'failed'])(
         { collection: 'tabs', ids: [] },
         (store) => store.commit(1, new Map()),
       )
-      const success = outcome === 'acknowledged' || outcome === 'recovered'
+      const success = !attempts || outcome === 'recovered'
       if (success) await result
       else await assert.rejects(result, (cause) => cause === error)
       assert.equal(writes, 1)
-      assert.equal(checks, outcome === 'acknowledged' ? 0 : 1)
+      assert.equal(checks, scenario === 'budget exhausted' ? 1 : attempts)
+      assert.deepEqual(cap.mock.calls, attempts === 2 ? [[2000]] : [])
       const entry = log.mock.calls[0][0]
       assert.equal(entry.event, 'space')
       assert.equal(entry.status, success ? 200 : 503)
       assert.equal(entry.publish_ms, 10005)
+      assert.equal(entry.verify_attempts, attempts || undefined)
       assert.doesNotMatch(JSON.stringify(entry), /private|did:plc|head-|manifest|prefix/)
       if (!checks) {
         assert.equal(entry.verify_outcome, undefined)
         assert.equal(entry.verify_ms, undefined)
         return
       }
-      assert.equal(entry.commit_network, 'timeout')
+      assert.equal(entry.commit_network, scenario === 'write reset' ? 'reset' : 'timeout')
       assert.equal(entry.commit_failure, 'fetch')
-      assert.equal(entry.verify_ms, 3450)
+      assert.equal(entry.verify_ms, elapsed - 10005)
       assert.equal(entry.verify_outcome, outcome)
       assert.equal(entry.remote_op, success ? undefined : 'writes')
-      assert.equal(entry.verify_failure, outcome === 'failed' ? 'decode' : undefined)
-      assert.equal(entry.verify_status, outcome === 'failed' ? 502 : undefined)
+      assert.equal(entry.verify_failure, failure)
+      assert.equal(entry.verify_network, network)
+      assert.equal(entry.verify_status, failure === 'decode' ? 502 : undefined)
     } finally {
+      now.mockRestore()
+      cap.mockRestore()
       clock.mockRestore()
       log.mockRestore()
     }
