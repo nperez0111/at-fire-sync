@@ -50,6 +50,9 @@ test('wrapped restore failures report a bounded network category without exposin
   assert.equal(entry.failure_stage, 'restore')
   assert.equal(entry.remote_network, 'reset')
   assert.equal(entry.calls, 0)
+  assert.equal(entry.publish_calls, 0)
+  assert.equal(entry.publish_headers_ms, 0)
+  assert.equal(entry.publish_body_ms, 0)
 })
 
 test('restore measures lock wait separately and retains a timeout hidden by the SDK', async () => {
@@ -221,6 +224,7 @@ test.each([
     const cap = vi.spyOn(AbortSignal, 'timeout')
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
     let writes = 0
+    let operations = 0
     let checks = 0
     let elapsed = 0
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
@@ -235,10 +239,23 @@ test.each([
           })
         if (path.includes('applyWrites')) {
           writes++
-          elapsed += 10005
-          for (const { rkey, value } of JSON.parse(String(init?.body)).writes)
-            if (value) records.set(rkey, { value })
-          if (!attempts) return Response.json({})
+          elapsed += attempts ? 10005 : 9000
+          const batch = JSON.parse(String(init?.body)).writes
+          operations += batch.length
+          for (const { rkey, value } of batch) if (value) records.set(rkey, { value })
+          if (!attempts)
+            return new Response(
+              new ReadableStream(
+                {
+                  pull(controller) {
+                    elapsed += 1005
+                    controller.enqueue(new TextEncoder().encode('{}'))
+                    controller.close()
+                  },
+                },
+                { highWaterMark: 0 },
+              ),
+            )
           throw error
         }
         assert.ok(key)
@@ -279,11 +296,12 @@ test.each([
         res: { statusCode: 200 },
         timings: {},
       } as unknown as RequestContext
+      const item = { id: 'private-id', payload: 'private-content', modified: 1 }
       const result = withSpace(
         c,
         { ...user, generation, grant: undefined },
-        { collection: 'tabs', ids: [] },
-        (store) => store.commit(1, new Map()),
+        { collection: 'tabs', ids: [item.id] },
+        (store) => store.commit(1, attempts ? new Map() : new Map([[item.id, item]])),
       )
       const success = !attempts || outcome === 'recovered'
       if (success) await result
@@ -295,9 +313,18 @@ test.each([
       assert.equal(entry.event, 'space')
       assert.equal(entry.status, success ? 200 : 503)
       assert.equal(entry.publish_ms, 10005)
+      assert.equal(entry.publish_headers_ms, attempts ? 10005 : 9000)
+      assert.equal(entry.publish_body_ms, attempts ? 0 : 1005)
+      assert.equal(entry.publish_calls, 1)
+      assert.equal(entry.publish_creates, operations - 2)
+      assert.equal(entry.publish_updates, 1)
+      assert.equal(entry.publish_deletes, 1)
       assert.equal(entry.verify_attempts, attempts || undefined)
       assert.doesNotMatch(JSON.stringify(entry), /private|did:plc|head-|manifest|prefix/)
       if (!checks) {
+        assert.ok(entry.publish_creates > 1)
+        assert.equal(entry.calls, 4)
+        assert.equal(entry.chunk_gets, 0)
         assert.equal(entry.verify_outcome, undefined)
         assert.equal(entry.verify_ms, undefined)
         return
