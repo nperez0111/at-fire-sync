@@ -118,6 +118,12 @@ type Event =
       restore_ms: number
       snapshot_ms: number
       publish_ms: number
+      publish_headers_ms: number
+      publish_body_ms: number
+      publish_calls: number
+      publish_creates: number
+      publish_updates: number
+      publish_deletes: number
       calls: number
       read_bytes: number
       written_bytes: number

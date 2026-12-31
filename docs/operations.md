@@ -272,6 +272,18 @@ when restore ended, which is also when timing stops. `restore_fetch_timeout`
 flags a fetch rejection with a timeout error or timeout abort reason. A pending
 fetch may time out later. These timings can overlap.
 
+For slow publishes, `publish_calls` counts attempted `applyWrites` calls,
+including staging and cleanup. `publish_creates`, `publish_updates` and
+`publish_deletes` count the operations in those calls, even if a call fails.
+`written_bytes` measures serialized request bodies, including envelopes and
+encoded chunks. Compare requests with similar operation counts and sizes.
+
+`publish_headers_ms` sums time until the OAuth client returns each response,
+including serialization, authentication, upload and provider processing.
+A failure before headers counts entirely toward this interval. `publish_body_ms`
+covers subsequent response handling, including reading and decoding the body.
+The two intervals add up to `publish_ms` within rounding.
+
 If the final write throws, `verify_ms` measures total time checking the head
 separately from `publish_ms`. `verify_attempts` is normally 1. A value of 2
 means both the write and the first head read hit transport timeouts. In that

@@ -9,6 +9,7 @@ export type Call = (
   data: Record<string, unknown>,
   missing?: string,
   disconnect?: AbortSignal,
+  timing?: { headersAt?: number },
 ) => Promise<any>
 export class ProviderFailure extends Failure {
   constructor(
@@ -109,7 +110,7 @@ export async function remote(
     () => oauth.restore(did),
   )
   check(session.did === did, 403)
-  return async (op, data, missing, disconnect) => {
+  return async (op, data, missing, disconnect, timing) => {
     const stop = lock && disconnect ? AbortSignal.any([lock, disconnect]) : (lock ?? disconnect)
     const trace: Omit<RemoteFailure, 'remote_ms'> = {
       remote_op: operation(op, data.rkey),
@@ -129,6 +130,7 @@ export async function remote(
               body: JSON.stringify(data),
             },
       )
+      if (timing) timing.headersAt = performance.now()
       trace.remote_status = response.status
       if ([401, 403, 429, 507].includes(response.status)) {
         trace.remote_failure = 'http'

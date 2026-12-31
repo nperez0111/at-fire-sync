@@ -42,6 +42,9 @@ export async function withSpace(
     status = 503
   let reserved = false
   const restore = restoreMetrics()
+  const writes = { publish_calls: 0, publish_creates: 0, publish_updates: 0, publish_deletes: 0 }
+  let headers = 0
+  let body = 0
   try {
     const request = await measureRestore(restore, () => getRemote(oauth, user.did))
     if (c.timings) c.timings.restore = Date.now() - start
@@ -51,18 +54,38 @@ export async function withSpace(
       calls++
       if (op === 'getRecord' && String(data.rkey).startsWith('chunk-')) chunk_gets++
       if (!op.startsWith('get')) written_bytes += Buffer.byteLength(JSON.stringify(data))
+      const timing: { headersAt?: number } | undefined = op === 'applyWrites' ? {} : undefined
+      if (timing) {
+        writes.publish_calls++
+        // Count attempted operations (at most 200 per call), including staging and cleanup.
+        if (Array.isArray(data.writes))
+          for (const write of data.writes) {
+            if (write?.$type === 'com.atproto.space.applyWrites#create') writes.publish_creates++
+            else if (write?.$type === 'com.atproto.space.applyWrites#update')
+              writes.publish_updates++
+            else if (write?.$type === 'com.atproto.space.applyWrites#delete')
+              writes.publish_deletes++
+          }
+      }
       const started = performance.now()
       let response
       try {
         const disconnect = selection.stream ? res.signal : undefined
         const stop =
           signal && disconnect ? AbortSignal.any([signal, disconnect]) : (signal ?? disconnect)
-        response = await request(op, data, missing, stop)
+        response = await request(op, data, missing, stop, timing)
       } finally {
         if (c.timings) {
-          const duration = performance.now() - started
+          const ended = performance.now()
+          const duration = ended - started
           c.timings.space = (c.timings.space ?? 0) + duration
-          if (op === 'applyWrites') c.timings.publish = (c.timings.publish ?? 0) + duration
+          if (timing) {
+            c.timings.publish = (c.timings.publish ?? 0) + duration
+            // Includes OAuth and upload until fetchHandler resolves or fails.
+            const boundary = timing.headersAt ?? ended
+            headers += boundary - started
+            body += ended - boundary
+          }
         }
       }
       if (response) read_bytes += Buffer.byteLength(JSON.stringify(response))
@@ -129,6 +152,9 @@ export async function withSpace(
       ...restore,
       snapshot_ms: Math.round(c.timings?.snapshot ?? 0),
       publish_ms: Math.round(c.timings?.publish ?? 0),
+      publish_headers_ms: Math.round(headers),
+      publish_body_ms: Math.round(body),
+      ...writes,
       calls,
       read_bytes,
       written_bytes,
