@@ -114,6 +114,7 @@ export async function withSpace(
       chunk_gets,
       provider_failure,
       ...failure,
+      ...usage?.verification,
       cleanup_calls: usage?.cleanup?.calls ?? 0,
       cleanup_incomplete: usage?.cleanup?.incomplete ?? false,
       auth_ms: Math.round(c.timings?.auth ?? 0),

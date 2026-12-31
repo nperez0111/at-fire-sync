@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 import { check, jsonObject } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
+import type { CommitVerification } from '../core/log.ts'
 import { timestamp, type Item, type Selection, type Snapshot, type Summary } from './snapshot.ts'
 import { IndexedCollection } from './indexed.ts'
 import { decodeManifest, Index, manifestBytes } from './manifest.ts'
@@ -142,6 +143,7 @@ export async function open(
     manifest: number
     manifestLimit: number
     cleanup?: Awaited<ReturnType<typeof publish>>['cleanup']
+    verification?: CommitVerification
   } = {
     bytes: summary.bytes,
     manifest: Buffer.byteLength(head.manifest),
@@ -191,7 +193,7 @@ export async function open(
         : { bytes: 0, collections: {} }
       : await pending.summary()
     const detached = !scope || scope.clear ? view.refs(name) : undefined
-    Object.assign(usage, await publish(call, did, key, get, head, updated, chunks, detached))
+    Object.assign(usage, await publish(call, did, key, get, head, updated, chunks, detached, usage))
     state.modified = updated.modified
     usage.bytes = totals.bytes
     summary = totals

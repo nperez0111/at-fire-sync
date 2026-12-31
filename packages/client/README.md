@@ -134,7 +134,9 @@ const skipped = new Set<string>()
 for await (const row of client.bookmarks.scan({
   signal,
   concurrency: 8,
-  onUnreadable(id) { skipped.add(id) },
+  onUnreadable(id) {
+    skipped.add(id)
+  },
 })) {
   display(row)
 }

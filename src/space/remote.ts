@@ -28,6 +28,8 @@ export function remoteFailure(error: unknown) {
 function network(error: unknown): RemoteFailure['remote_network'] {
   // Fetch and OAuth may wrap the underlying socket error. Never emit raw codes.
   for (let depth = 0; depth < 4 && error instanceof Error; depth++, error = error.cause) {
+    // The safe fetch transport can time out before our per-call deadline.
+    if (error.name === 'TimeoutError') return 'timeout'
     if (!('code' in error)) continue
     switch (error.code) {
       case 'ENOTFOUND':

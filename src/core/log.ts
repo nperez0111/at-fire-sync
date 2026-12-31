@@ -56,6 +56,18 @@ export type RemoteFailure = {
   remote_ms: number
 }
 
+export type CommitVerification = {
+  commit_failure?: RemoteFailure['remote_failure']
+  commit_network?: RemoteFailure['remote_network']
+  commit_status?: number
+  commit_ms?: number
+  verify_outcome: 'recovered' | 'missing' | 'mismatch' | 'failed'
+  verify_ms: number
+  verify_failure?: RemoteFailure['remote_failure']
+  verify_network?: RemoteFailure['remote_network']
+  verify_status?: number
+}
+
 type Event =
   | SummaryDiagnostic
   | {
@@ -80,7 +92,7 @@ type Event =
         | 'unsupported_format'
         | 'missing_snapshot'
     }
-  | (Partial<RemoteFailure> & {
+  | (Partial<RemoteFailure & CommitVerification> & {
       event: 'space'
       failure_stage?: 'restore' | 'snapshot' | 'execute' | 'diagnostics'
       operation: 'read' | 'write'

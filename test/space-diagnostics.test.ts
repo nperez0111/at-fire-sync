@@ -5,6 +5,7 @@ import type { RequestContext } from '../src/http/context.ts'
 import { collection, ref } from '../src/space/personal.ts'
 import { ProviderFailure, remote, remoteFailure } from '../src/space/remote.ts'
 import { withSpace } from '../src/sync/execute.ts'
+import { initialized } from './support/generation.ts'
 
 const user = {
   did: 'did:plc:abcdefghijklmnopqrstuvwx',
@@ -72,6 +73,89 @@ test('the failing parallel head read retains upstream status even for non-JSON r
   assert.equal(entry.remote_failure, 'decode')
   assert.equal(entry.remote_status, 502)
 })
+
+test.each(['acknowledged', 'recovered', 'missing', 'mismatch', 'failed'])(
+  'batch commit diagnostics: %s',
+  async (outcome) => {
+    const records = initialized(user.did, user.kid)
+    const generation = records.get('generation').value.digest
+    const error = new Error('private write', { cause: new DOMException('private', 'TimeoutError') })
+    let writes = 0
+    let checks = 0
+    let elapsed = 0
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+    const log = vi.spyOn(events, 'log')
+    try {
+      async function fetchHandler(path: string, init?: RequestInit) {
+        const key = new URL(path, 'https://example.org').searchParams.get('rkey')
+        if (path.includes('getSpace'))
+          return Response.json({
+            space: ref(user.did),
+            policy: { $type: 'com.atproto.personalspace.policy' },
+          })
+        if (path.includes('applyWrites')) {
+          writes++
+          elapsed += 10005
+          for (const { rkey, value } of JSON.parse(String(init?.body)).writes)
+            if (value) records.set(rkey, { value })
+          if (outcome === 'acknowledged') return Response.json({})
+          throw error
+        }
+        assert.ok(key)
+        const record = records.get(key)
+        if (writes) {
+          checks++
+          elapsed += 3450
+          assert.match(key, /^head-/)
+          if (outcome === 'failed') return new Response('private gateway', { status: 502 })
+          if (outcome === 'missing')
+            return Response.json({ error: 'RecordNotFound' }, { status: 404 })
+          if (outcome === 'mismatch') record.value.extra = 'private'
+        }
+        return Response.json(record)
+      }
+      const c = {
+        db: { lockSignal() {} },
+        getRemote: remote,
+        oauth: { restore: async () => ({ did: user.did, fetchHandler }) },
+        req: { method: 'POST' },
+        res: { statusCode: 200 },
+        timings: {},
+      } as unknown as RequestContext
+      const result = withSpace(
+        c,
+        { ...user, generation, grant: undefined },
+        { collection: 'tabs', ids: [] },
+        (store) => store.commit(1, new Map()),
+      )
+      const success = outcome === 'acknowledged' || outcome === 'recovered'
+      if (success) await result
+      else await assert.rejects(result, (cause) => cause === error)
+      assert.equal(writes, 1)
+      assert.equal(checks, outcome === 'acknowledged' ? 0 : 1)
+      const entry = log.mock.calls[0][0]
+      assert.equal(entry.event, 'space')
+      assert.equal(entry.status, success ? 200 : 503)
+      assert.equal(entry.publish_ms, 10005)
+      assert.doesNotMatch(JSON.stringify(entry), /private|did:plc|head-|manifest|prefix/)
+      if (!checks) {
+        assert.equal(entry.verify_outcome, undefined)
+        assert.equal(entry.verify_ms, undefined)
+        return
+      }
+      assert.equal(entry.commit_network, 'timeout')
+      assert.equal(entry.commit_failure, 'fetch')
+      assert.equal(entry.verify_ms, 3450)
+      assert.equal(entry.verify_outcome, outcome)
+      assert.equal(entry.remote_op, success ? undefined : 'writes')
+      assert.equal(entry.verify_failure, outcome === 'failed' ? 'decode' : undefined)
+      assert.equal(entry.verify_status, outcome === 'failed' ? 502 : undefined)
+    } finally {
+      clock.mockRestore()
+      log.mockRestore()
+    }
+  },
+)
 
 test('a provider rejection keeps its original classification and never replays a write', async () => {
   let writes = 0
