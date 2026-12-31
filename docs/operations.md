@@ -264,6 +264,14 @@ Failed batches emit `export_failed` locally and are not requeued.
 
 For Sync, `auth` includes saving the replay nonce, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, `publish` sums remote write times including cleanup, and `diagnostics` includes the dashboard and device activity commit. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes authentication and queue time. Unreached or incomplete stages can report zero.
 
+To investigate a slow `restore_ms`, compare `restore_lock_ms` (total time
+waiting for OAuth locks) with `restore_fetch_max_ms` (longest outbound OAuth
+fetch until response headers or rejection). `restore_fetches` counts fetches
+started during restore. `restore_fetch_pending` counts those still in flight
+when restore ended, which is also when timing stops. `restore_fetch_timeout`
+flags a fetch rejection with a timeout error or timeout abort reason. A pending
+fetch may time out later. These timings can overlap.
+
 If the final write throws, `verify_ms` measures the subsequent head check
 separately from `publish_ms`. `verify_outcome` is `recovered` for an exact match,
 `missing` for an absent head, `mismatch` for a different head or `failed` if the

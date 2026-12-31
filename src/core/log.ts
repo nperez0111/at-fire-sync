@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { RestoreMetrics } from '../oauth/restore.ts'
 import { configureSync, getLogger, type LogRecord } from '@logtape/logtape'
 import { getOpenTelemetrySink } from '@logtape/otel'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
@@ -68,6 +69,7 @@ export type CommitVerification = {
   verify_status?: number
 }
 
+type SpaceDiagnostics = Partial<RemoteFailure & CommitVerification> & RestoreMetrics
 type Event =
   | SummaryDiagnostic
   | {
@@ -92,7 +94,7 @@ type Event =
         | 'unsupported_format'
         | 'missing_snapshot'
     }
-  | (Partial<RemoteFailure & CommitVerification> & {
+  | (SpaceDiagnostics & {
       event: 'space'
       failure_stage?: 'restore' | 'snapshot' | 'execute' | 'diagnostics'
       operation: 'read' | 'write'
