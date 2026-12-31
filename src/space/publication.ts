@@ -1,8 +1,9 @@
 import { hash, random } from '../core/crypto.ts'
+import type { CommitVerification, RemoteFailure } from '../core/log.ts'
 import { check } from '../core/validation.ts'
 import { emptyManifest, encodeManifest, type Manifest } from './manifest.ts'
 import { collection, ref } from './personal.ts'
-import type { Call } from './remote.ts'
+import { remoteFailure, type Call } from './remote.ts'
 import type { Chunks } from './chunks.ts'
 
 function write(op: string, rkey: string, value?: object) {
@@ -45,6 +46,7 @@ export async function publish(
   index: Manifest,
   chunks: Chunks,
   detached?: AsyncIterable<string>,
+  usage?: { verification?: CommitVerification },
 ) {
   const repo = { space: ref(did), repo: did }
   const prefix = `chunk-${key.slice(5)}-`
@@ -66,14 +68,39 @@ export async function publish(
     } catch (error) {
       // An absent, different or later head is inconclusive. Another writer
       // could already have inherited our uploads, or this call may be pending.
-      const current = await get(key).catch(() => null)
+      const commit = remoteFailure(error)
+      const start = performance.now()
+      let read: RemoteFailure | undefined
+      const current = await get(key).catch((cause) => {
+        read = remoteFailure(cause)
+        return undefined
+      })
       const expected = { $type: collection, ...next }
-      if (
-        !current ||
-        Object.keys(current).length !== Object.keys(expected).length ||
-        !Object.entries(expected).every(([k, v]) => current[k] === v)
-      )
-        throw error
+      const matches =
+        current &&
+        Object.keys(current).length === Object.keys(expected).length &&
+        Object.entries(expected).every(([k, v]) => current[k] === v)
+      // Record before rethrowing: publish returns usage only on success.
+      if (usage)
+        usage.verification = {
+          commit_failure: commit?.remote_failure,
+          commit_network: commit?.remote_network,
+          commit_status: commit?.remote_status,
+          commit_ms: commit?.remote_ms,
+          verify_outcome:
+            current === undefined
+              ? 'failed'
+              : !current
+                ? 'missing'
+                : matches
+                  ? 'recovered'
+                  : 'mismatch',
+          verify_ms: Math.round(performance.now() - start),
+          verify_failure: read?.remote_failure,
+          verify_network: read?.remote_network,
+          verify_status: read?.remote_status,
+        }
+      if (!matches) throw error
     }
   }
 

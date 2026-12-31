@@ -264,6 +264,16 @@ Failed batches emit `export_failed` locally and are not requeued.
 
 For Sync, `auth` includes saving the replay nonce, `queue` measures the per-account lock wait, `restore` prepares the provider session, `snapshot` measures wall time to open the current snapshot including parallel reads, `publish` sums remote write times including cleanup, and `diagnostics` includes the dashboard and device activity commit. The `space` log event includes these fields with an `_ms` suffix. Its duration excludes authentication and queue time. Unreached or incomplete stages can report zero.
 
+If the final write throws, `verify_ms` measures the subsequent head check
+separately from `publish_ms`. `verify_outcome` is `recovered` for an exact match,
+`missing` for an absent head, `mismatch` for a different head or `failed` if the
+read failed. Only an exact match confirms success. These fields are absent
+when no check ran. `commit_ms` (part of `publish_ms`), `commit_failure`,
+`commit_network` and `commit_status` describe the original remote failure
+when available, even after recovery. `verify_failure`, `verify_network` and
+`verify_status` describe a failed verification read. The usual `remote_*`
+fields still describe the error that escaped the request.
+
 Inspect `Server-Timing` on API and protocol responses. The shared handler reports
 milliseconds from entry to response creation (`total`), split into initialization
 (`init`), session checks (`session`), request body (`body`) and route work
