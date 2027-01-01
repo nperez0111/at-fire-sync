@@ -120,6 +120,7 @@ type Event =
     }
   | (SpaceDiagnostics & {
       event: 'space'
+      collection_busy?: true
       failure_stage?: 'restore' | 'snapshot' | 'execute' | 'diagnostics'
       operation: 'read' | 'write'
       workload:

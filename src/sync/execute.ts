@@ -1,5 +1,5 @@
 import { log, type SnapshotReads } from '../core/log.ts'
-import { check, Failure } from '../core/validation.ts'
+import { Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
 import { measureRestore, restoreMetrics } from '../oauth/restore.ts'
 import { ProviderFailure, remoteFailure, type Call } from '../space/remote.ts'
@@ -41,6 +41,7 @@ export async function withSpace(
     written_bytes = 0,
     status = 503
   let reserved = false
+  let collectionBusy = false
   const restore = restoreMetrics()
   const reads: SnapshotReads = {}
   const writes = { publish_calls: 0, publish_creates: 0, publish_updates: 0, publish_deletes: 0 }
@@ -107,7 +108,10 @@ export async function withSpace(
       beforeLoad(...args) {
         if (selection.beforeLoad?.(...args) === false) return false
         if (selection.collection && !selection.clear) {
-          check(activeCollections < 3, 503)
+          if (activeCollections >= 3) {
+            collectionBusy = true
+            throw new Failure(503)
+          }
           activeCollections++
           reserved = true
         }
@@ -147,6 +151,7 @@ export async function withSpace(
     if (reserved) activeCollections--
     log({
       event: 'space',
+      ...(collectionBusy && { collection_busy: true as const }),
       operation: selection.readOnly ? 'read' : 'write',
       workload: workload(c, selection),
       chunk_gets,

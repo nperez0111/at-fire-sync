@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import type { Service } from '../../../src/app/service.ts'
+import * as logging from '../../../src/core/log.ts'
 import { Store } from '../../../src/core/store.ts'
 import { gate, source } from '../../../src/http/admission.ts'
 import { readBody } from '../../../src/http/protocol.ts'
@@ -163,6 +164,7 @@ test('signed Sync requests back off for excess collections but still admit metad
     const authorization = hawkAuthorization(auth, 'GET', path, { host: 'sync.example.org' })
     return app.request(path, { headers: { authorization } })
   }
+  const logs = vi.spyOn(logging, 'log')
   const pending = ['a', 'b', 'c'].map((suffix) => read(suffix))
   try {
     await expect.poll(() => calls, { timeout: 1000 }).toBe(3)
@@ -171,6 +173,15 @@ test('signed Sync requests back off for excess collections but still admit metad
     expect(busy.headers.get('retry-after')).toBe('10')
     expect(busy.headers.get('x-weave-backoff')).toBe('10')
     expect(await busy.text()).toBe('0')
+    expect(logs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'space',
+        status: 503,
+        failure_stage: 'snapshot',
+        collection_busy: true,
+      }),
+    )
+    logs.mockClear()
     expect(calls).toBe(3)
     expect((await read('m', 'info/collections')).status).toBe(200)
     expect(calls).toBe(3)
@@ -178,7 +189,13 @@ test('signed Sync requests back off for excess collections but still admit metad
     for (const response of await Promise.all(pending)) expect(response.status).toBe(200)
     expect((await read('e')).status).toBe(200)
     expect(calls).toBe(4)
+    const events = logs.mock.calls
+      .map(([entry]) => entry)
+      .filter((entry) => entry.event === 'space')
+    expect(events).toHaveLength(5)
+    for (const entry of events) expect(entry).not.toHaveProperty('collection_busy')
   } finally {
+    logs.mockRestore()
     release()
     await Promise.allSettled(pending)
     await db.close()
