@@ -83,7 +83,13 @@ export type CommitVerification = {
   verify_status?: number
 }
 
-type SpaceDiagnostics = Partial<RemoteFailure & CommitVerification> & RestoreMetrics
+export type SnapshotReads = {
+  snapshot_policy_ms?: number
+  snapshot_generation_ms?: number
+  snapshot_head_ms?: number
+}
+
+type SpaceDiagnostics = Partial<RemoteFailure & CommitVerification> & RestoreMetrics & SnapshotReads
 type Event =
   | SummaryDiagnostic
   | {
