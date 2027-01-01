@@ -290,6 +290,12 @@ can overlap, so compare the longest read with the total instead of adding
 them. Check `chunk_gets` for additional work. A later head read to verify
 a write is measured separately.
 
+On a `space` event with `failure_stage=snapshot`, `collection_busy=true`
+means the process already had three collection operations in progress.
+The service returned 503 before loading the collection and asked Firefox
+to back off for 10 seconds. Three completed opening reads alone cannot
+identify this case because snapshot validation can fail at the same point.
+
 For slow publishes, `publish_calls` counts attempted `applyWrites` calls,
 including staging and cleanup. `publish_creates`, `publish_updates` and
 `publish_deletes` count the operations in those calls, even if a call fails.
