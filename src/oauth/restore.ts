@@ -7,6 +7,8 @@ export function restoreMetrics() {
   return {
     restore_lock_ms: 0,
     restore_fetches: 0,
+    restore_fetch_rejected: 0,
+    restore_fetch_non_2xx: 0,
     restore_fetch_max_ms: 0,
     restore_fetch_pending: 0,
     restore_fetch_timeout: false,
@@ -67,11 +69,16 @@ async function measuredFetch(scope: Scope, ...[input, init]: Parameters<typeof f
     metrics.restore_fetch_max_ms = Math.max(metrics.restore_fetch_max_ms, ms)
   })
   try {
-    return await secureFetch(input, init)
+    const response = await secureFetch(input, init)
+    if (scope.active && !response.ok) metrics.restore_fetch_non_2xx++
+    return response
   } catch (error) {
-    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-    if (scope.active && (network(error) === 'timeout' || network(signal?.reason) === 'timeout'))
-      metrics.restore_fetch_timeout = true
+    if (scope.active) {
+      metrics.restore_fetch_rejected++
+      const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
+      if (network(error) === 'timeout' || network(signal?.reason) === 'timeout')
+        metrics.restore_fetch_timeout = true
+    }
     throw error
   } finally {
     if (scope.active) metrics.restore_fetch_pending--

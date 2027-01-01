@@ -272,6 +272,13 @@ when restore ended, which is also when timing stops. `restore_fetch_timeout`
 flags a fetch rejection with a timeout error or timeout abort reason. A pending
 fetch may time out later. These timings can overlap.
 
+`restore_fetch_rejected` counts fetches that rejected before returning a
+response, including blocked redirects. `restore_fetch_non_2xx` counts responses
+outside the 200–299 range. Both counters stop when restore ends. An OAuth nonce
+challenge can produce a non-2xx response followed by a successful retry. If
+all fetches returned 2xx headers, restore can still fail while reading a body
+or validating the response.
+
 For slow publishes, `publish_calls` counts attempted `applyWrites` calls,
 including staging and cleanup. `publish_creates`, `publish_updates` and
 `publish_deletes` count the operations in those calls, even if a call fails.

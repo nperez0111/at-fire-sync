@@ -84,6 +84,8 @@ test('restore measures lock wait separately and retains a timeout hidden by the 
     assert.equal(entry.remote_network, undefined)
     assert.equal(entry.restore_lock_ms, 4)
     assert.equal(entry.restore_fetches, 1)
+    assert.equal(entry.restore_fetch_rejected, 1)
+    assert.equal(entry.restore_fetch_non_2xx, 0)
     assert.equal(entry.restore_fetch_max_ms, 10000)
     assert.equal(entry.restore_fetch_timeout, true)
     assert.equal(entry.restore_fetch_pending, 0)
@@ -93,12 +95,43 @@ test('restore measures lock wait separately and retains a timeout hidden by the 
   }
 })
 
-test('a successful restore excludes later snapshot fetches', async () => {
-  const fetch = vi.spyOn(transport, 'secureFetch').mockResolvedValue(new Response())
+test.each([502, 200])(
+  'restore records HTTP %i separately from a later SDK failure',
+  async (status) => {
+    const response = new Response('private body', { status })
+    const fetch = vi.spyOn(transport, 'secureFetch').mockResolvedValue(response)
+    const sdk = new Error('private SDK failure')
+    try {
+      const entry = await failed(async () => {
+        assert.equal(await oauthFetch('https://private.invalid'), response)
+        assert.equal(response.bodyUsed, false)
+        throw sdk
+      }, sdk)
+      assert.equal(entry.restore_fetches, 1)
+      assert.equal(entry.restore_fetch_rejected, 0)
+      assert.equal(entry.restore_fetch_non_2xx, status === 502 ? 1 : 0)
+      assert.equal(entry.restore_fetch_pending, 0)
+    } finally {
+      fetch.mockRestore()
+    }
+  },
+)
+
+test('a successful restore counts the nonce challenge and excludes later snapshot fetches', async () => {
+  const challenge = Response.json(
+    { error: 'use_dpop_nonce' },
+    { status: 400, headers: { 'DPoP-Nonce': 'private nonce' } },
+  )
+  const fetch = vi
+    .spyOn(transport, 'secureFetch')
+    .mockResolvedValueOnce(challenge)
+    .mockResolvedValueOnce(new Response())
+    .mockResolvedValue(new Response(null, { status: 503 }))
   const timeout = new DOMException('private', 'TimeoutError')
   try {
     const entry = await failed(async () => {
-      await oauthFetch('https://private.invalid')
+      assert.equal(await oauthFetch('https://private.invalid'), challenge)
+      assert.ok((await oauthFetch('https://private.invalid')).ok)
       return {
         did: user.did,
         async fetchHandler() {
@@ -108,15 +141,17 @@ test('a successful restore excludes later snapshot fetches', async () => {
       }
     }, timeout)
     assert.equal(entry.failure_stage, 'snapshot')
-    assert.equal(entry.restore_fetches, 1)
+    assert.equal(entry.restore_fetches, 2)
+    assert.equal(entry.restore_fetch_rejected, 0)
+    assert.equal(entry.restore_fetch_non_2xx, 1)
     assert.equal(entry.restore_fetch_timeout, false)
-    assert.ok(fetch.mock.calls.length > 1)
+    assert.ok(fetch.mock.calls.length > 2)
   } finally {
     fetch.mockRestore()
   }
 })
 
-test('overlapping restores isolate fetches and stop measuring at the caller deadline', async () => {
+test.each(['rejection', 'non-2xx'])('overlapping restores ignore late %s', async (outcome) => {
   let elapsed = 0
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
   const pending = Promise.withResolvers<Response>()
@@ -152,9 +187,10 @@ test('overlapping restores isolate fetches and stop measuring at the caller dead
     }
     assert.deepEqual(first, snapshot)
     elapsed += 100
-    pending.reject(new DOMException('private', 'TimeoutError'))
+    if (outcome === 'rejection') pending.reject(new DOMException('private', 'TimeoutError'))
+    else pending.resolve(new Response(null, { status: 502 }))
     await late
-    assert.equal(fetch.mock.calls.length, 3)
+    assert.equal(fetch.mock.calls.length, outcome === 'rejection' ? 3 : 2)
     assert.deepEqual(first, snapshot)
   } finally {
     fetch.mockRestore()
