@@ -141,19 +141,31 @@ test('a failed publication leaves the previous snapshot readable', async () => {
   assert.deepEqual(await cold(), first.state)
 })
 
-test('interrupted staging cleans only its own keys and competing publishes stay fenced', async () => {
-  const { load, call, records, cold, guard } = await published(profile(0))
-  const before = new Map(records)
+test.each([false, true])(
+  'interrupted staging retains diagnostics (cleanup rejected: %s)',
+  async (rejectCleanup) => {
+    const { load, call, records } = await published(profile(0))
+    const before = new Map(records)
+    const failure = new Failure(503)
+    let batches = 0
+    const interrupted = await load(undefined, async (op, args) => {
+      if (op !== 'applyWrites') return call(op, args)
+      batches++
+      if (rejectCleanup && batches === 3) throw new Error('cleanup rejected')
+      const result = await call(op, args)
+      if (batches === 2) throw failure
+      return result
+    })
+    Object.assign(interrupted.state, profile(10))
+    await assert.rejects(interrupted.commit(), (error) => error === failure)
+    assert.deepEqual(interrupted.usage.cleanup, { calls: 2, incomplete: rejectCleanup })
+    if (!rejectCleanup) assert.deepEqual(records, before)
+  },
+)
+
+test('competing publishes stay fenced', async () => {
+  const { load, cold, guard } = await published(profile(0))
   const previous = guard()
-  let batches = 0
-  const interrupted = await load(undefined, async (op, args) => {
-    const result = await call(op, args)
-    if (op === 'applyWrites' && ++batches === 2) throw new Failure(503)
-    return result
-  })
-  Object.assign(interrupted.state, profile(10))
-  await assert.rejects(interrupted.commit(), { status: 503 })
-  assert.deepEqual(records, before)
   const a = await load(),
     b = await load()
   Object.assign(a.state, profile(10))
