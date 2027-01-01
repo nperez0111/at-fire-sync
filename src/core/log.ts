@@ -84,6 +84,7 @@ type Event =
   | {
       event: 'request'
       area: 'storage' | 'account'
+      route_group?: 'sync_token' | 'oauth_token' | 'profile' | 'session' | 'device' | 'other'
       status: number
       duration_ms: number
       reason?:

@@ -14,6 +14,31 @@ import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
+function accountRouteGroup(path: string) {
+  switch (path.replace(/\/+$/, '').toLowerCase()) {
+    case '/1.0/sync/1.5':
+      return 'sync_token'
+    case '/v1/oauth/token':
+      return 'oauth_token'
+    case '/v1/profile':
+      return 'profile'
+    case '/v1/session/status':
+    case '/v1/session/destroy':
+    case '/v1/recovery_email/status':
+      return 'session'
+    case '/v1/account/attached_clients':
+    case '/v1/account/device':
+    case '/v1/account/device/destroy':
+    case '/v1/account/device/commands':
+    case '/v1/account/devices':
+    case '/v1/account/devices/invoke_command':
+    case '/v1/account/devices/notify':
+      return 'device'
+    default:
+      return 'other'
+  }
+}
+
 type Policy = {
   browser?: 'renew'
   boundPostLimit?: number
@@ -126,6 +151,8 @@ export function handler(
       log({
         event: 'request',
         area: storage ? 'storage' : 'account',
+        ...(!storage &&
+          response.status === 401 && { route_group: accountRouteGroup(event.url.pathname) }),
         ...(reason && { reason }),
         status: response.status,
         duration_ms: Math.round(total),

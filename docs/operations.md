@@ -324,3 +324,8 @@ the JSON response (`render`). Nuxt fetches this data internally and does not
 forward these timings to the HTML page. The `request` log records rounded
 `duration_ms` for the handler. Neither measurement includes page rendering.
 For SyncStorage, `space` sums Space call durations, including concurrent calls.
+
+For account HTTP 401 responses, group `request` events by `route_group` to
+see which endpoints account for a spike. The fixed labels omit paths and
+identifiers. A count measures rejected requests; one client can retry many
+times. The label alone cannot explain why authentication failed.
