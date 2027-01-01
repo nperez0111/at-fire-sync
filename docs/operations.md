@@ -269,8 +269,11 @@ waiting for OAuth locks) with `restore_fetch_max_ms` (longest outbound OAuth
 fetch until response headers or rejection). `restore_fetches` counts fetches
 started during restore. `restore_fetch_pending` counts those still in flight
 when restore ended, which is also when timing stops. `restore_fetch_timeout`
-flags a fetch rejection with a timeout error or timeout abort reason. A pending
-fetch may time out later. These timings can overlap.
+flags a fetch rejection with a timeout error or timeout abort reason.
+`restore_fetch_dns_timeout` identifies the subset with the resolver's `ETIMEOUT`
+code. A lookup can fail while another succeeds, so check the restore outcome
+before attributing a failure to DNS. A pending fetch may time out later.
+These timings can overlap.
 
 `restore_fetch_rejected` counts fetches that rejected before returning a
 response, including blocked redirects. `restore_fetch_non_2xx` counts responses

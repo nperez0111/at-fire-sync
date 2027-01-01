@@ -12,6 +12,7 @@ export function restoreMetrics() {
     restore_fetch_max_ms: 0,
     restore_fetch_pending: 0,
     restore_fetch_timeout: false,
+    restore_fetch_dns_timeout: false,
   }
 }
 
@@ -61,6 +62,15 @@ export const oauthFetch: typeof fetch = (input, init) => {
   return scope?.active ? measuredFetch(scope, input, init) : secureFetch(input, init)
 }
 
+// The fetch-node resolver reports ETIMEOUT. Keep this diagnostic local to
+// restore because the shared network classification also drives write recovery.
+function dnsTimeout(error: unknown) {
+  for (let depth = 0; depth < 4 && error instanceof Error; depth++, error = error.cause) {
+    if ('code' in error && error.code === 'ETIMEOUT') return true
+  }
+  return false
+}
+
 async function measuredFetch(scope: Scope, ...[input, init]: Parameters<typeof fetch>) {
   const { metrics } = scope
   metrics.restore_fetches++
@@ -76,7 +86,10 @@ async function measuredFetch(scope: Scope, ...[input, init]: Parameters<typeof f
     if (scope.active) {
       metrics.restore_fetch_rejected++
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
-      if (network(error) === 'timeout' || network(signal?.reason) === 'timeout')
+      if (dnsTimeout(error) || dnsTimeout(signal?.reason)) {
+        metrics.restore_fetch_dns_timeout = true
+        metrics.restore_fetch_timeout = true
+      } else if (network(error) === 'timeout' || network(signal?.reason) === 'timeout')
         metrics.restore_fetch_timeout = true
     }
     throw error

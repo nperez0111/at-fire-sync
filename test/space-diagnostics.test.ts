@@ -88,10 +88,30 @@ test('restore measures lock wait separately and retains a timeout hidden by the 
     assert.equal(entry.restore_fetch_non_2xx, 0)
     assert.equal(entry.restore_fetch_max_ms, 10000)
     assert.equal(entry.restore_fetch_timeout, true)
+    assert.equal(entry.restore_fetch_dns_timeout, false)
     assert.equal(entry.restore_fetch_pending, 0)
   } finally {
     fetch.mockRestore()
     clock.mockRestore()
+  }
+})
+
+test.each([
+  { code: 'ETIMEOUT', depth: 4, timeout: true, dns: true },
+  { code: 'ETIMEOUT', depth: 5, timeout: false, dns: false },
+  { code: 'ETIMEDOUT', depth: 2, timeout: true, dns: false },
+])('restore classifies $code at error $depth', async ({ code, depth, timeout, dns }) => {
+  let error: Error = Object.assign(new Error('private endpoint'), { code })
+  for (let i = 1; i < depth; i++) error = new Error('private wrapper', { cause: error })
+  const fetch = vi.spyOn(transport, 'secureFetch').mockRejectedValue(error)
+  try {
+    const entry = await failed(() => oauthFetch('https://private.invalid'), error)
+    assert.equal(remoteFailure(error)?.remote_op, 'restore')
+    assert.equal(entry.remote_network, code === 'ETIMEDOUT' ? 'timeout' : undefined)
+    assert.equal(entry.restore_fetch_timeout, timeout)
+    assert.equal(entry.restore_fetch_dns_timeout, dns)
+  } finally {
+    fetch.mockRestore()
   }
 })
 
