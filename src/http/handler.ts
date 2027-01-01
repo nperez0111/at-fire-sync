@@ -1,41 +1,60 @@
 import { defineHandler, type H3Event } from 'nitro'
 import { getCookie } from 'h3'
-import { check } from '../core/validation.ts'
+import { AuthFailure, check, type AuthStage } from '../core/validation.ts'
+import { rawBearer } from '../firefox/mobile.ts'
 import { hash } from '../core/crypto.ts'
 import { secureHeaders } from './security.ts'
 import type { Context, RequestContext } from './context.ts'
 import { service, type Service } from '../app/service.ts'
 import { ProtocolReply, readBody } from './protocol.ts'
 import { failureResponse, recordsReason } from './errors.ts'
-import { log } from '../core/log.ts'
+import { log, type DeviceOperation } from '../core/log.ts'
 import { browserDid, renewBrowser } from '../account/browser.ts'
 import { checkCurrent, pageBinding } from '../account/page-binding.ts'
 import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
-function accountRouteGroup(path: string) {
+function accountRejection(req: Request, path: string, stage: AuthStage | 'other') {
+  function device(device_operation: DeviceOperation) {
+    // requireDevice falls through to Hawk after a raw bearer misses the refresh lookup.
+    const missed =
+      stage === 'credential' &&
+      device_operation !== 'attached_clients' &&
+      rawBearer.test(req.headers.get('authorization') ?? '')
+    return {
+      route_group: 'device',
+      device_operation,
+      rejection_stage: missed ? 'grant_lookup' : stage,
+    } as const
+  }
   switch (path.replace(/\/+$/, '').toLowerCase()) {
     case '/1.0/sync/1.5':
-      return 'sync_token'
+      return { route_group: 'sync_token' } as const
     case '/v1/oauth/token':
-      return 'oauth_token'
+      return { route_group: 'oauth_token' } as const
     case '/v1/profile':
-      return 'profile'
+      return { route_group: 'profile' } as const
     case '/v1/session/status':
     case '/v1/session/destroy':
     case '/v1/recovery_email/status':
-      return 'session'
+      return { route_group: 'session' } as const
     case '/v1/account/attached_clients':
+      return device('attached_clients')
     case '/v1/account/device':
+      return device('update')
     case '/v1/account/device/destroy':
+      return device('destroy')
     case '/v1/account/device/commands':
+      return device('poll')
     case '/v1/account/devices':
+      return device('list')
     case '/v1/account/devices/invoke_command':
+      return device('invoke')
     case '/v1/account/devices/notify':
-      return 'device'
+      return device('notify')
     default:
-      return 'other'
+      return { route_group: 'other' } as const
   }
 }
 
@@ -79,6 +98,7 @@ export function handler(
     const url = new URL(req.url)
     let response: Response
     let reason: ReturnType<typeof recordsReason>
+    let stage: AuthStage | 'other' = 'other'
     let release: (() => void) | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
@@ -127,6 +147,7 @@ export function handler(
       await res.discard()
       advance('error')
       reason = recordsReason(error, event.url.pathname)
+      if (error instanceof AuthFailure) stage = error.stage
       response = failureResponse(error, event, reason)
       if (response.status === 429 || response.status === 503) {
         const loginLimit = lane === 'login' && (response.status === 429 || !release)
@@ -152,7 +173,8 @@ export function handler(
         event: 'request',
         area: storage ? 'storage' : 'account',
         ...(!storage &&
-          response.status === 401 && { route_group: accountRouteGroup(event.url.pathname) }),
+          response.status === 401 &&
+          accountRejection(req, event.url.pathname, stage)),
         ...(reason && { reason }),
         status: response.status,
         duration_ms: Math.round(total),

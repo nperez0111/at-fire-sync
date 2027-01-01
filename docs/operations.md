@@ -329,3 +329,11 @@ For account HTTP 401 responses, group `request` events by `route_group` to
 see which endpoints account for a spike. The fixed labels omit paths and
 identifiers. A count measures rejected requests; one client can retry many
 times. The label alone cannot explain why authentication failed.
+
+For `route_group=device`, compare `device_operation` and `rejection_stage`.
+`credential` covers missing or unsupported credentials. `grant_lookup` means
+the expected grant or key was unavailable; expired, revoked and unknown
+credentials can look alike. `grant_validation` covers session and link checks,
+and `scheme` indicates a conflict with the pinned authentication scheme.
+`hawk_validation` groups header, timestamp, signature and payload checks.
+`hawk_replay` means the nonce claim failed. Other device 401s use `other`.

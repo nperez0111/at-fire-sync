@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 import { renewGrant, deviceLifetime, withGrant } from './registry.ts'
-import { check, parse } from '../core/validation.ts'
+import { check, checkAuth, parse } from '../core/validation.ts'
 import { hash, random } from '../core/crypto.ts'
 import { hawk } from '../core/hawk.ts'
 import { keys } from '../core/keys.ts'
@@ -25,7 +25,7 @@ export async function withDesktop<T>(
           db,
           async (raw) => {
             proof = await db.get(keys.session(hash(raw)))
-            check(proof?.key, 401)
+            checkAuth(proof?.key, proof?.scheme === 'bearer' ? 'scheme' : 'grant_lookup')
             return Buffer.from(proof.key, 'hex')
           },
           true,
@@ -35,7 +35,10 @@ export async function withDesktop<T>(
     db,
     keys.session(id),
     async (session) => {
-      check(!('sessionId' in session) && (typed || session.key === proof?.key), 401)
+      checkAuth(
+        !('sessionId' in session) && (typed || session.key === proof?.key),
+        'grant_validation',
+      )
       // ESR uses Hawk; newer clients reuse its public identifier as a bearer token.
       // Never allow switching schemes after the first authenticated request.
       const scheme = typed ? 'bearer' : 'hawk'
@@ -44,7 +47,7 @@ export async function withDesktop<T>(
         if (typed) delete session.key
         await db.set(keys.session(id), session, deviceLifetime)
       }
-      check(session.scheme === scheme, 401)
+      checkAuth(session.scheme === scheme, 'scheme')
       await renewGrant(db, id, session)
       return run(id, session)
     },

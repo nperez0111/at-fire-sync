@@ -5,7 +5,7 @@ import { deviceIdSchema } from './identity.ts'
 import { deviceId, grantKey, linked, type DesktopGrant, type NativeGrant } from './grants.ts'
 import { type Store } from '../core/store.ts'
 import { keys } from '../core/keys.ts'
-import { check } from '../core/validation.ts'
+import { check, checkAuth } from '../core/validation.ts'
 import { removeCommands } from './command-keys.ts'
 
 export const deviceLifetime = 180 * 86400
@@ -23,10 +23,10 @@ export async function withGrant<T>(
   did?: string,
 ) {
   const owner = did ?? (await db.get(key))?.did
-  check(owner, 401)
+  checkAuth(owner, 'grant_lookup')
   return deviceTransaction(db, owner, async () => {
     const grant = await db.get(key)
-    check(grant?.did === owner && (await linked(db, grant)), 401)
+    checkAuth(grant?.did === owner && (await linked(db, grant)), 'grant_validation')
     return run(grant)
   })
 }
