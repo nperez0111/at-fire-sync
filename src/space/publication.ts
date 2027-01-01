@@ -1,3 +1,4 @@
+import * as v from 'valibot'
 import { hash, random } from '../core/crypto.ts'
 import type { CommitVerification, RemoteFailure } from '../core/log.ts'
 import { check } from '../core/validation.ts'
@@ -16,7 +17,24 @@ function write(op: string, rkey: string, value?: object) {
 }
 
 type Write = ReturnType<typeof write>
-type Revision = { version: number; prefix: string }
+export const revisionSchema = v.object({
+  version: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  prefix: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
+})
+type Revision = v.InferOutput<typeof revisionSchema>
+
+function mismatch(
+  current: unknown,
+  old: Revision,
+  next: Revision,
+): CommitVerification['verify_revision'] {
+  if (!v.is(revisionSchema, current)) return 'other'
+  const { version, prefix } = current
+  if (version === old.version && prefix === old.prefix) return 'same_previous'
+  if (version === next.version)
+    return prefix === next.prefix ? 'same_attempt' : 'other_attempt_version'
+  return version > next.version ? 'later' : 'other'
+}
 
 function fetchTimeout(failure?: RemoteFailure) {
   return failure?.remote_failure === 'fetch' && failure.remote_network === 'timeout'
@@ -100,6 +118,7 @@ export async function publish(
           commit_failure: commit?.remote_failure,
           commit_network: commit?.remote_network,
           commit_status: commit?.remote_status,
+          commit_write_error: commit?.remote_write_error,
           commit_ms: commit?.remote_ms,
           verify_outcome:
             current === undefined
@@ -109,6 +128,7 @@ export async function publish(
                 : matches
                   ? 'recovered'
                   : 'mismatch',
+          verify_revision: current && !matches ? mismatch(current, old, next) : undefined,
           verify_attempts: attempts,
           verify_ms: Math.round(performance.now() - start),
           verify_failure: read?.remote_failure,

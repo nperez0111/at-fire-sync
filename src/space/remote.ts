@@ -22,6 +22,7 @@ export class ProviderFailure extends Failure {
 // Match the rejection that escaped parallel reads without changing error identity
 // or attaching any request data to exceptions.
 const failures = new WeakMap<object, RemoteFailure>()
+const writeErrors = ['RecordNotFound', 'RecordAlreadyExists', 'InvalidRequest'] as const
 export function remoteFailure(error: unknown) {
   return error instanceof Error ? failures.get(error) : undefined
 }
@@ -150,6 +151,8 @@ export async function remote(
       if (!response.ok) {
         trace.remote_failure = 'http'
         if (missing && result.error === missing) return null
+        if (op === 'applyWrites' && response.status === 400)
+          trace.remote_write_error = writeErrors.find((code) => code === result.error) ?? 'other'
         if (result.error === 'RateLimitExceeded') throw new ProviderFailure('rate', response.status)
         if (v.is(v.picklist(['QuotaExceeded', 'RepoTooLarge']), result.error))
           throw new ProviderFailure('quota', response.status)

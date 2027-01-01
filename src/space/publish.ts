@@ -10,14 +10,13 @@ import { checkFormat } from './format.ts'
 import type { Call } from './remote.ts'
 import { requireGeneration } from './generation.ts'
 import { collection, ref, SpaceFailure } from './personal.ts'
-import { publish } from './publication.ts'
+import { publish, revisionSchema } from './publication.ts'
 
 export { initialWrites } from './publication.ts'
 
 const headSchema = v.object({
   format: v.literal(3),
-  version: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-  prefix: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
+  ...revisionSchema.entries,
   count: v.optional(v.never()),
   manifest: v.string(),
   digest: v.string(),

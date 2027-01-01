@@ -312,6 +312,18 @@ when available, even after recovery. `verify_failure`, `verify_network` and
 `verify_status` describe the final read if it failed. The usual `remote_*`
 fields still describe the error that escaped the request.
 
+For a parsed HTTP 400 response to `applyWrites`, `remote_write_error` groups
+the provider error by code. `commit_write_error` preserves that category for
+the final write even after recovery. A missing record could be a guard or
+another record in the batch. The code alone cannot establish a stale write.
+
+On `mismatch`, `verify_revision` compares the observed version and prefix
+with the previous and attempted revisions. `same_previous` and `same_attempt`
+mean both fields match the respective revision. `other_attempt_version` means
+the attempted version has a different prefix. `later` means a higher version
+than attempted. Other cases fall under `other`. Even `same_attempt` leaves
+the full head unverified. Never replay a write based on these fields.
+
 Inspect `Server-Timing` on API and protocol responses. The shared handler reports
 milliseconds from entry to response creation (`total`), split into initialization
 (`init`), session checks (`session`), request body (`body`) and route work
