@@ -282,6 +282,14 @@ challenge can produce a non-2xx response followed by a successful retry. If
 all fetches returned 2xx headers, restore can still fail while reading a body
 or validating the response.
 
+For slow snapshots, compare `snapshot_policy_ms`, `snapshot_generation_ms`
+and `snapshot_head_ms` with `snapshot_ms`. These measure the opening reads
+of the personal Space policy, generation marker and current head. Timings
+include expected missing records and omit failed calls. The reads
+can overlap, so compare the longest read with the total instead of adding
+them. Check `chunk_gets` for additional work. A later head read to verify
+a write is measured separately.
+
 For slow publishes, `publish_calls` counts attempted `applyWrites` calls,
 including staging and cleanup. `publish_creates`, `publish_updates` and
 `publish_deletes` count the operations in those calls, even if a call fails.

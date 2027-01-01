@@ -1,4 +1,4 @@
-import { log } from '../core/log.ts'
+import { log, type SnapshotReads } from '../core/log.ts'
 import { check, Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
 import { measureRestore, restoreMetrics } from '../oauth/restore.ts'
@@ -42,6 +42,7 @@ export async function withSpace(
     status = 503
   let reserved = false
   const restore = restoreMetrics()
+  const reads: SnapshotReads = {}
   const writes = { publish_calls: 0, publish_creates: 0, publish_updates: 0, publish_deletes: 0 }
   let headers = 0
   let body = 0
@@ -79,6 +80,15 @@ export async function withSpace(
           const ended = performance.now()
           const duration = ended - started
           c.timings.space = (c.timings.space ?? 0) + duration
+          // An expected missing record resolves to null; a thrown call leaves response unset.
+          if (stage === 'snapshot' && response !== undefined) {
+            const ms = Math.round(duration)
+            if (op === 'getSpace') reads.snapshot_policy_ms = ms
+            else if (op === 'getRecord' && data.rkey === 'generation')
+              reads.snapshot_generation_ms = ms
+            else if (op === 'getRecord' && String(data.rkey).startsWith('head-'))
+              reads.snapshot_head_ms = ms
+          }
           if (timing) {
             c.timings.publish = (c.timings.publish ?? 0) + duration
             // Includes OAuth and upload until fetchHandler resolves or fails.
@@ -151,6 +161,7 @@ export async function withSpace(
       restore_ms: Math.round(c.timings?.restore ?? 0),
       ...restore,
       snapshot_ms: Math.round(c.timings?.snapshot ?? 0),
+      ...reads,
       publish_ms: Math.round(c.timings?.publish ?? 0),
       publish_headers_ms: Math.round(headers),
       publish_body_ms: Math.round(body),

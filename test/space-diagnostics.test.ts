@@ -50,6 +50,9 @@ test('wrapped restore failures report a bounded network category without exposin
   assert.equal(entry.failure_stage, 'restore')
   assert.equal(entry.remote_network, 'reset')
   assert.equal(entry.calls, 0)
+  assert.ok(!('snapshot_policy_ms' in entry))
+  assert.ok(!('snapshot_generation_ms' in entry))
+  assert.ok(!('snapshot_head_ms' in entry))
   assert.equal(entry.publish_calls, 0)
   assert.equal(entry.publish_headers_ms, 0)
   assert.equal(entry.publish_body_ms, 0)
@@ -239,6 +242,7 @@ test('the failing parallel head read retains upstream status even for non-JSON r
   assert.equal(entry.calls, 3)
   assert.equal(entry.failure_stage, 'snapshot')
   assert.equal(entry.remote_op, 'head')
+  assert.ok(!('snapshot_head_ms' in entry))
   assert.equal(entry.remote_failure, 'decode')
   assert.equal(entry.remote_status, 502)
 })
@@ -307,6 +311,8 @@ test.each([
     try {
       async function fetchHandler(path: string, init?: RequestInit) {
         const key = new URL(path, 'https://example.org').searchParams.get('rkey')
+        // Stagger the three starts; all responses resolve after the last starts.
+        if (!writes && !path.includes('applyWrites')) elapsed += 10
         if (path.includes('getSpace'))
           return Response.json({
             space: ref(user.did),
@@ -399,6 +405,10 @@ test.each([
       const entry = log.mock.calls[0][0]
       assert.equal(entry.event, 'space')
       assert.equal(entry.status, success ? 200 : 503)
+      assert.equal(entry.snapshot_ms, 30)
+      assert.equal(entry.snapshot_policy_ms, 30)
+      assert.equal(entry.snapshot_generation_ms, 20)
+      assert.equal(entry.snapshot_head_ms, 10)
       assert.equal(entry.publish_ms, 10005)
       assert.equal(entry.publish_headers_ms, attempts ? 10005 : 9000)
       assert.equal(entry.publish_body_ms, attempts ? 0 : 1005)
@@ -427,7 +437,7 @@ test.each([
         code ? undefined : scenario === 'write reset' ? 'reset' : 'timeout',
       )
       assert.equal(entry.commit_failure, code ? 'http' : 'fetch')
-      assert.equal(entry.verify_ms, elapsed - 10005)
+      assert.equal(entry.verify_ms, elapsed - entry.snapshot_ms - entry.publish_ms)
       assert.equal(entry.verify_outcome, outcome)
       assert.equal(entry.remote_op, success ? undefined : 'writes')
       assert.equal(entry.verify_failure, failure)
