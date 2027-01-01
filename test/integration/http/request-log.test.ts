@@ -1,6 +1,9 @@
 import { H3 } from 'h3'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import * as logging from '../../../src/core/log.ts'
+import { hash, random, sessionKeys } from '../../../src/core/crypto.ts'
+import { keys } from '../../../src/core/keys.ts'
+import { hawkAuthorization } from '../../support/hawk.ts'
 import { iosClient } from '../../../src/firefox/identity.ts'
 import { handler } from '../../../src/http/handler.ts'
 import { testApp } from '../../support/app.ts'
@@ -25,8 +28,6 @@ test('only account 401s log a route group, without request data', async () => {
     ],
     ['/v1/profile', 401, 'profile'],
     ['/v1/session/status', 401, 'session'],
-    ['/v1/account/devices', 401, 'device'],
-    ['/v1/account/device/commands', 401, 'device'],
     ['/1.5/123/storage/foo/private', 401],
     ['/v1/oauth/token', 400, undefined, '{'],
     ['/v1/jwks', 200],
@@ -50,6 +51,85 @@ test('only account 401s log a route group, without request data', async () => {
       ],
     ])
   }
+})
+
+test('device 401s log fixed operations and stages without disclosing request data or reasons', async () => {
+  const db = testStore()
+  const app = testApp(db, 'https://sync.example.org')
+  const logs = vi.spyOn(logging, 'log')
+  onTestFinished(() => logs.mockRestore())
+  const raw = 'Bearer ' + random()
+  for (const [path, method, operation, authorization, stage] of [
+    ['attached_clients', 'GET', 'attached_clients', raw, 'credential'],
+    ['device', 'POST', 'update', raw, 'grant_lookup'],
+    ['device/destroy', 'POST', 'destroy', raw, 'grant_lookup'],
+    ['device/commands', 'GET', 'poll', 'Bearer private', 'credential'],
+    ['devices', 'GET', 'list', raw, 'grant_lookup'],
+    ['devices/invoke_command', 'POST', 'invoke', 'Bearer fxs_' + random(), 'grant_lookup'],
+    ['devices/notify', 'POST', 'notify', 'Hawk private', 'hawk_validation'],
+  ] as const) {
+    logs.mockClear()
+    const response = await app.request('/v1/account/' + path + '?uid=private', {
+      method,
+      headers: { authorization },
+      body: method === 'POST' ? '{"id":"private"}' : undefined,
+    })
+    expect(response.status, path).toBe(401)
+    expect(await response.text()).toBe('0')
+    expect(JSON.stringify([...response.headers])).not.toContain(stage)
+    expect(logs.mock.calls).toStrictEqual([
+      [
+        {
+          event: 'request',
+          area: 'account',
+          status: 401,
+          duration_ms: expect.any(Number),
+          route_group: 'device',
+          device_operation: operation,
+          rejection_stage: stage,
+        },
+      ],
+    ])
+  }
+})
+
+test('device logs distinguish replay, scheme and grant checks and omit labels on success', async () => {
+  const db = testStore()
+  const app = testApp(db, 'https://sync.example.org')
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+  const credentials = sessionKeys(random())
+  const path = '/v1/account/devices'
+  const hawk = hawkAuthorization(credentials, 'GET', path, { host: 'sync.example.org' })
+  await db.set(keys.link(did), { did, secret: 'secret' })
+  await db.set(keys.session(hash(credentials.id)), {
+    did,
+    binding: hash('secret'),
+    key: credentials.key.toString('hex'),
+  })
+  const logs = vi.spyOn(logging, 'log')
+  onTestFinished(() => logs.mockRestore())
+  async function request(authorization: string, stage?: string) {
+    logs.mockClear()
+    const response = await app.request(path, { headers: { authorization } })
+    expect(response.status).toBe(stage ? 401 : 200)
+    expect(logs.mock.calls).toStrictEqual([
+      [
+        {
+          event: 'request',
+          area: 'account',
+          status: response.status,
+          duration_ms: expect.any(Number),
+          ...(stage && { route_group: 'device', device_operation: 'list', rejection_stage: stage }),
+        },
+      ],
+    ])
+  }
+  await request(hawk)
+  await request(hawk, 'hawk_replay')
+  const typed = 'Bearer fxs_' + credentials.id
+  await request(typed, 'scheme')
+  await db.del(keys.link(did))
+  await request(typed, 'grant_validation')
 })
 
 test('unclassified account 401s never use path segments as labels', async () => {

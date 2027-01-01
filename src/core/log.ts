@@ -1,10 +1,20 @@
 import { readFileSync } from 'node:fs'
+import type { AuthStage } from './validation.ts'
 import type { RestoreMetrics } from '../oauth/restore.ts'
 import { configureSync, getLogger, type LogRecord } from '@logtape/logtape'
 import { getOpenTelemetrySink } from '@logtape/otel'
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
+
+export type DeviceOperation =
+  | 'attached_clients'
+  | 'update'
+  | 'destroy'
+  | 'poll'
+  | 'list'
+  | 'invoke'
+  | 'notify'
 
 export type SummaryStage =
   | 'session'
@@ -85,6 +95,8 @@ type Event =
       event: 'request'
       area: 'storage' | 'account'
       route_group?: 'sync_token' | 'oauth_token' | 'profile' | 'session' | 'device' | 'other'
+      device_operation?: DeviceOperation
+      rejection_stage?: AuthStage | 'other'
       status: number
       duration_ms: number
       reason?:

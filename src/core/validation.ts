@@ -7,6 +7,27 @@ export class Failure extends Error {
     this.status = status
   }
 }
+export type AuthStage =
+  | 'credential'
+  | 'grant_lookup'
+  | 'grant_validation'
+  | 'scheme'
+  | 'hawk_validation'
+  | 'hawk_replay'
+
+export class AuthFailure extends Failure {
+  readonly stage: AuthStage
+
+  constructor(stage: AuthStage) {
+    super(401)
+    this.stage = stage
+  }
+}
+
+export function checkAuth(value: unknown, stage: AuthStage): asserts value {
+  if (!value) throw new AuthFailure(stage)
+}
+
 export class RecoveryKeyMismatch extends Failure {
   constructor() {
     super(409)

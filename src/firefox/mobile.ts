@@ -1,12 +1,14 @@
-import { check } from '../core/validation.ts'
+import { checkAuth } from '../core/validation.ts'
 import { hash } from '../core/crypto.ts'
 import { type Context } from '../http/context.ts'
 import { keys } from '../core/keys.ts'
 import { linked, type NativeGrant } from './grants.ts'
 import { revokeMobileSession } from './registry.ts'
 
+export const rawBearer = /^Bearer ([a-f0-9]{64})$/
+
 export function bearerId({ req }: Context) {
-  const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization || '')
+  const bearer = rawBearer.exec(req.headers.authorization || '')
   return bearer && hash(bearer[1])
 }
 
@@ -17,7 +19,7 @@ export async function mobileSession({ db, req }: Context) {
   const id: string | undefined = await db.get(keys.mobileSession(sessionId))
   if (!id) return
   const grant: NativeGrant | undefined = await db.get(keys.mobileRefresh(id))
-  check(grant?.sessionId === sessionId && (await linked(db, grant)), 401)
+  checkAuth(grant?.sessionId === sessionId && (await linked(db, grant)), 'grant_validation')
   return { id, grant, did: grant.did }
 }
 
@@ -27,7 +29,7 @@ export async function mobileRefresh(context: Context) {
   if (!id) return
   const grant: NativeGrant | undefined = await context.db.get(keys.mobileRefresh(id))
   if (!grant) return
-  check(await linked(context.db, grant), 401)
+  checkAuth(await linked(context.db, grant), 'grant_validation')
   return { id, grant, did: grant.did }
 }
 
