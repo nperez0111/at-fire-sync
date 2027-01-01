@@ -50,7 +50,7 @@ export async function publish(
   index: Manifest,
   chunks: Chunks,
   detached?: AsyncIterable<string>,
-  usage?: { verification?: CommitVerification },
+  usage?: { verification?: CommitVerification; cleanup?: { calls: number; incomplete: boolean } },
 ) {
   const repo = { space: ref(did), repo: did }
   const prefix = `chunk-${key.slice(5)}-`
@@ -162,6 +162,7 @@ export async function publish(
         // the possibly absent batch so it cannot block earlier deletions.
         await collect(staged)
         await collect(ids)
+        if (usage) usage.cleanup = cleanup
         throw error
       }
       staged.push(...ids)

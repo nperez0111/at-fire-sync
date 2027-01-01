@@ -285,6 +285,12 @@ including staging and cleanup. `publish_creates`, `publish_updates` and
 `written_bytes` measures serialized request bodies, including envelopes and
 encoded chunks. Compare requests with similar operation counts and sizes.
 
+`cleanup_calls` counts attempted cleanup batches, including best-effort deletes
+after a staging failure. For example, two publish calls and one cleanup call
+can mean a failed upload followed by a delete. `cleanup_incomplete` indicates
+that cleanup stopped early. Check the original request status separately:
+cleanup can fail after either a successful commit or a failed upload.
+
 `publish_headers_ms` sums time until the OAuth client returns each response,
 including serialization, authentication, upload and provider processing.
 A failure before headers counts entirely toward this interval. `publish_body_ms`
