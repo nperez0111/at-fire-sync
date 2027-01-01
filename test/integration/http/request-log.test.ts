@@ -4,7 +4,7 @@ import * as logging from '../../../src/core/log.ts'
 import { hash, random, sessionKeys } from '../../../src/core/crypto.ts'
 import { keys } from '../../../src/core/keys.ts'
 import { hawkAuthorization } from '../../support/hawk.ts'
-import { iosClient } from '../../../src/firefox/identity.ts'
+import { desktopClient, iosClient } from '../../../src/firefox/identity.ts'
 import { handler } from '../../../src/http/handler.ts'
 import { testApp } from '../../support/app.ts'
 import { testStore } from '../../support/store.ts'
@@ -16,16 +16,6 @@ test('only account 401s log a route group, without request data', async () => {
 
   for (const [path, status, group, body] of [
     ['/1.0/sync/1.5', 401, 'sync_token'],
-    [
-      '/v1/oauth/token',
-      401,
-      'oauth_token',
-      JSON.stringify({
-        client_id: iosClient,
-        grant_type: 'refresh_token',
-        refresh_token: 'private',
-      }),
-    ],
     ['/v1/profile', 401, 'profile'],
     ['/v1/session/status', 401, 'session'],
     ['/1.5/123/storage/foo/private', 401],
@@ -47,6 +37,70 @@ test('only account 401s log a route group, without request data', async () => {
           status,
           duration_ms: expect.any(Number),
           ...(group && { route_group: group }),
+        },
+      ],
+    ])
+  }
+})
+
+test('OAuth 401s log only bounded grant types and stages, even before desktop validation', async () => {
+  const db = testStore()
+  const app = testApp(db, 'https://sync.example.org')
+  const logs = vi.spyOn(logging, 'log')
+  onTestFinished(() => logs.mockRestore())
+  const did = 'did:plc:abcdefghijklmnopqrstuvwx'
+  const session = random()
+  await db.set(keys.link(did), { did, secret: 'private' })
+  await db.set(keys.session(hash(session)), { did, binding: hash('private'), scheme: 'bearer' })
+  await db.set(keys.code(hash('private')), {
+    id: hash(session),
+    challenge: hash('different'),
+    jwe: 'private',
+  })
+  const missing = 'Bearer fxs_' + random()
+  const valid = 'Bearer fxs_' + session
+  for (const [client_id, grant_type, authorization, stage, code = 'private'] of [
+    [iosClient, 'refresh_token', 'Bearer private', 'grant_lookup'],
+    [iosClient, 'authorization_code', 'Bearer private', 'code_lookup'],
+    [desktopClient, 'fxa-credentials', missing, 'grant_lookup'],
+    [desktopClient, 'authorization_code', missing, 'grant_lookup'],
+    [desktopClient, 'authorization_code', valid, 'code_validation'],
+    [desktopClient, 'authorization_code', valid, 'code_lookup', 'missing'],
+    [desktopClient, 'private', 'Bearer private', 'credential'],
+    ['private', 'refresh_token', missing, 'grant_lookup'],
+    [desktopClient, 'fxa-credentials', valid, undefined],
+  ] as const) {
+    logs.mockClear()
+    const response = await app.request('/v1/oauth/token?uid=private', {
+      method: 'POST',
+      headers: { authorization },
+      body: JSON.stringify({
+        client_id,
+        grant_type,
+        scope: 'profile',
+        refresh_token: 'private',
+        code,
+        code_verifier: 'private',
+      }),
+    })
+    expect(response.status).toBe(stage ? 401 : 200)
+    if (stage) {
+      expect(await response.text()).toBe('0')
+      expect(JSON.stringify([...response.headers])).not.toContain(stage)
+    }
+    expect(logs.mock.calls).toStrictEqual([
+      [
+        {
+          event: 'request',
+          area: 'account',
+          status: response.status,
+          duration_ms: expect.any(Number),
+          ...(stage && {
+            route_group: 'oauth_token',
+            grant_type:
+              client_id === 'private' || grant_type === 'private' ? 'unknown' : grant_type,
+            rejection_stage: stage,
+          }),
         },
       ],
     ])

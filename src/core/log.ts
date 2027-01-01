@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import type { AuthStage } from './validation.ts'
+import type { AuthStage, OAuthGrantType } from './validation.ts'
 import type { RestoreMetrics } from '../oauth/restore.ts'
 import { configureSync, getLogger, type LogRecord } from '@logtape/logtape'
 import { getOpenTelemetrySink } from '@logtape/otel'
@@ -105,6 +105,7 @@ type Event =
       area: 'storage' | 'account'
       route_group?: 'sync_token' | 'oauth_token' | 'profile' | 'session' | 'device' | 'other'
       device_operation?: DeviceOperation
+      grant_type?: OAuthGrantType
       rejection_stage?: AuthStage | 'other'
       status: number
       duration_ms: number

@@ -69,13 +69,14 @@ const tokenRequest = v.variant('grant_type', [
   }),
 ])
 
-export async function desktopToken(ctx: Context) {
+export async function desktopToken(ctx: Context, body: Record<string, unknown>) {
   const { db } = ctx
   return withDesktop(ctx, async (id) => {
-    const data = parse(tokenRequest, JSON.parse(ctx.body))
+    const data = parse(tokenRequest, body)
     if (data.grant_type === 'authorization_code') {
       const code = await db.consume(keys.code(hash(data.code)))
-      check(code?.id === id && code.challenge === hash(data.code_verifier), 401)
+      checkAuth(code, 'code_lookup')
+      checkAuth(code.id === id && code.challenge === hash(data.code_verifier), 'code_validation')
       return {
         ...(await issueAccess(db, id, sync + ' profile', false)),
         keys_jwe: code.jwe,

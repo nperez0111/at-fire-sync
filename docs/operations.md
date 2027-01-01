@@ -360,3 +360,11 @@ credentials can look alike. `grant_validation` covers session and link checks,
 and `scheme` indicates a conflict with the pinned authentication scheme.
 `hawk_validation` groups header, timestamp, signature and payload checks.
 `hawk_replay` means the nonce claim failed. Other device 401s use `other`.
+
+For `route_group=oauth_token`, `grant_type` identifies a recognized request
+(`refresh_token`, `fxa-credentials`, `authorization_code`) or `unknown`.
+Desktop session checks can fail before grant validation, so the label describes
+what was requested. A `grant_lookup` rejection can indicate a missing mobile
+refresh grant or desktop session. `code_lookup` and `code_validation` identify
+failures during authorization code exchange. Timing alone cannot establish
+whether device and token rejections came from the same client.

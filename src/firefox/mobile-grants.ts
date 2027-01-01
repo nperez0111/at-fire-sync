@@ -1,10 +1,10 @@
 import * as v from 'valibot'
 import { renewGrant, deviceLifetime, trackGrant, deviceTransaction, withGrant } from './registry.ts'
-import { check, json, jsonObject, parse } from '../core/validation.ts'
+import { check, checkAuth, parse } from '../core/validation.ts'
 import { hash, random, sessionKeys } from '../core/crypto.ts'
 import { keys } from '../core/keys.ts'
 import { type Store } from '../core/store.ts'
-import { profile, isNativeClient } from './identity.ts'
+import { profile } from './identity.ts'
 import type { NativeCode } from './codes.ts'
 import { issueAccess, linked, type NativeGrant } from './grants.ts'
 
@@ -18,10 +18,10 @@ const refresh = v.object({
 async function exchange(db: Store, data: Record<string, unknown>) {
   const key = keys.mobileCode(hash(parse(v.string(), data.code)))
   const did = (await db.get(key))?.did
-  check(did, 401)
+  checkAuth(did, 'code_lookup')
   return deviceTransaction(db, did, async () => {
     const code: NativeCode | undefined = await db.consume(key)
-    check(
+    checkAuth(
       code &&
         code.did === did &&
         code.clientId === data.client_id &&
@@ -29,7 +29,7 @@ async function exchange(db: Store, data: Record<string, unknown>) {
         (await linked(db, code)) &&
         v.is(verifier, data.code_verifier) &&
         code.challenge === hash(data.code_verifier),
-      401,
+      'code_validation',
     )
     const { binding, scope, jwe, clientId, sessionToken } = code
     const refresh_token = random()
@@ -49,14 +49,15 @@ async function exchange(db: Store, data: Record<string, unknown>) {
   })
 }
 
-export async function mobileToken(db: Store, body: string) {
-  const data = parse(v.pipe(json, jsonObject), body)
-  if (!isNativeClient(data.client_id)) return
+export async function mobileToken(db: Store, data: Record<string, unknown>) {
   if (data.grant_type === 'authorization_code') return exchange(db, data)
   const { refresh_token, ttl } = parse(refresh, data)
   const id = hash(refresh_token)
   return withGrant(db, keys.mobileRefresh(id), async (grant) => {
-    check('sessionId' in grant && grant.clientId === data.client_id && grant.sessionId, 401)
+    checkAuth(
+      'sessionId' in grant && grant.clientId === data.client_id && grant.sessionId,
+      'grant_validation',
+    )
     const scope = parse(v.optional(v.string(), grant.scope), data.scope, 403)
     const allowed = grant.scope.split(' ')
     check(
