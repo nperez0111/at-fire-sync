@@ -226,15 +226,34 @@ test('the failing parallel head read retains upstream status even for non-JSON r
 test.each([
   { scenario: 'acknowledged', outcome: undefined, attempts: 0 },
   { scenario: 'exact', outcome: 'recovered', attempts: 1 },
+  { scenario: 'rejected exact', outcome: 'recovered', attempts: 1, code: 'InvalidRequest' },
+  {
+    scenario: 'previous',
+    outcome: 'mismatch',
+    attempts: 1,
+    code: 'RecordNotFound',
+    revision: 'same_previous',
+  },
+  {
+    scenario: 'competing',
+    outcome: 'mismatch',
+    attempts: 1,
+    code: 'RecordAlreadyExists',
+    revision: 'other_attempt_version',
+  },
+  { scenario: 'later', outcome: 'mismatch', attempts: 1, code: 'other', revision: 'later' },
+  { scenario: 'bad prefix', outcome: 'mismatch', attempts: 1, revision: 'other' },
+  { scenario: 'bad version', outcome: 'mismatch', attempts: 1, revision: 'other' },
+  { scenario: 'previous version only', outcome: 'mismatch', attempts: 1, revision: 'other' },
   { scenario: 'missing', outcome: 'missing', attempts: 1 },
-  { scenario: 'extra field', outcome: 'mismatch', attempts: 1 },
+  { scenario: 'extra field', outcome: 'mismatch', attempts: 1, revision: 'same_attempt' },
   { scenario: 'gateway', outcome: 'failed', attempts: 1, failure: 'decode' },
   { scenario: 'read reset', outcome: 'failed', attempts: 1, failure: 'fetch', network: 'reset' },
   { scenario: 'write reset', outcome: 'failed', attempts: 1, failure: 'fetch', network: 'timeout' },
   { scenario: 'lock lost', outcome: 'failed', attempts: 1, failure: 'cancelled' },
   { scenario: 'retry exact', outcome: 'recovered', attempts: 2 },
   { scenario: 'retry missing', outcome: 'missing', attempts: 2 },
-  { scenario: 'retry extra field', outcome: 'mismatch', attempts: 2 },
+  { scenario: 'retry extra field', outcome: 'mismatch', attempts: 2, revision: 'same_attempt' },
   { scenario: 'retry gateway', outcome: 'failed', attempts: 2, failure: 'decode' },
   {
     scenario: 'retry timeout',
@@ -248,7 +267,7 @@ test.each([
   { scenario: 'budget exhausted', outcome: 'failed', attempts: 2, failure: 'timeout' },
 ])(
   'batch commit diagnostics: $scenario',
-  async ({ scenario, outcome, attempts, failure, network }) => {
+  async ({ scenario, outcome, attempts, failure, network, code, revision }) => {
     const records = initialized(user.did, user.kid)
     const generation = records.get('generation').value.digest
     const reset = Object.assign(new Error('private'), { code: 'ECONNRESET' })
@@ -278,7 +297,13 @@ test.each([
           elapsed += attempts ? 10005 : 9000
           const batch = JSON.parse(String(init?.body)).writes
           operations += batch.length
-          for (const { rkey, value } of batch) if (value) records.set(rkey, { value })
+          if (scenario !== 'previous')
+            for (const { rkey, value } of batch) if (value) records.set(rkey, { value })
+          if (code)
+            return Response.json(
+              { error: code === 'other' ? 'InvalidRequest private' : code, message: 'private' },
+              { status: 400 },
+            )
           if (!attempts)
             return new Response(
               new ReadableStream(
@@ -320,7 +345,12 @@ test.each([
           if (failure === 'decode') return new Response('private gateway', { status: 502 })
           if (outcome === 'missing')
             return Response.json({ error: 'RecordNotFound' }, { status: 404 })
-          if (outcome === 'mismatch') record.value.extra = 'private'
+          if (scenario.endsWith('extra field')) record.value.extra = 'private'
+          if (scenario === 'competing') record.value.prefix = 'f'.repeat(64)
+          if (scenario === 'later') record.value.version++
+          if (scenario === 'bad prefix') record.value.prefix = 'private'
+          if (scenario === 'bad version') record.value.version = 3.5
+          if (scenario === 'previous version only') record.value.version--
         }
         return Response.json(record)
       }
@@ -341,6 +371,7 @@ test.each([
       )
       const success = !attempts || outcome === 'recovered'
       if (success) await result
+      else if (code) await assert.rejects(result, { reason: 'unavailable', providerStatus: 400 })
       else await assert.rejects(result, (cause) => cause === error)
       assert.equal(writes, 1)
       assert.equal(checks, scenario === 'budget exhausted' ? 1 : attempts)
@@ -356,7 +387,13 @@ test.each([
       assert.equal(entry.publish_updates, 1)
       assert.equal(entry.publish_deletes, 1)
       assert.equal(entry.verify_attempts, attempts || undefined)
-      assert.doesNotMatch(JSON.stringify(entry), /private|did:plc|head-|manifest|prefix/)
+      assert.equal(entry.verify_revision, revision)
+      assert.equal(entry.commit_write_error, code)
+      assert.equal(entry.remote_write_error, success ? undefined : code)
+      assert.doesNotMatch(
+        JSON.stringify(entry),
+        /private|did:plc|head-|manifest|prefix|[a-f0-9]{64}/,
+      )
       if (!checks) {
         assert.ok(entry.publish_creates > 1)
         assert.equal(entry.calls, 4)
@@ -365,8 +402,11 @@ test.each([
         assert.equal(entry.verify_ms, undefined)
         return
       }
-      assert.equal(entry.commit_network, scenario === 'write reset' ? 'reset' : 'timeout')
-      assert.equal(entry.commit_failure, 'fetch')
+      assert.equal(
+        entry.commit_network,
+        code ? undefined : scenario === 'write reset' ? 'reset' : 'timeout',
+      )
+      assert.equal(entry.commit_failure, code ? 'http' : 'fetch')
       assert.equal(entry.verify_ms, elapsed - 10005)
       assert.equal(entry.verify_outcome, outcome)
       assert.equal(entry.remote_op, success ? undefined : 'writes')
@@ -381,6 +421,29 @@ test.each([
     }
   },
 )
+
+test.each([
+  ['getRecord', 400, 'http'],
+  ['applyWrites', 409, 'http'],
+  ['applyWrites', 400, 'decode'],
+] as const)('no write error for %s %i %s', async (op, status, failure) => {
+  const fetchHandler = async () =>
+    failure === 'decode'
+      ? new Response('private', { status })
+      : Response.json({ error: 'RecordNotFound' }, { status })
+  const call = await remote(
+    { restore: async () => ({ did: user.did, fetchHandler }) } as unknown as Parameters<
+      typeof remote
+    >[0],
+    user.did,
+  )
+  await assert.rejects(call(op, {}), (error) => {
+    const trace = remoteFailure(error)
+    assert.equal(trace?.remote_failure, failure)
+    assert.equal(trace?.remote_write_error, undefined)
+    return true
+  })
+})
 
 test('a provider rejection keeps its original classification and never replays a write', async () => {
   let writes = 0

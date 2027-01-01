@@ -63,6 +63,7 @@ export type RemoteFailure = {
     | 'timeout'
     | 'cancelled'
   remote_status?: number
+  remote_write_error?: 'RecordNotFound' | 'RecordAlreadyExists' | 'InvalidRequest' | 'other'
   remote_network?: 'dns' | 'reset' | 'refused' | 'timeout' | 'unreachable'
   remote_ms: number
 }
@@ -71,8 +72,10 @@ export type CommitVerification = {
   commit_failure?: RemoteFailure['remote_failure']
   commit_network?: RemoteFailure['remote_network']
   commit_status?: number
+  commit_write_error?: RemoteFailure['remote_write_error']
   commit_ms?: number
   verify_outcome: 'recovered' | 'missing' | 'mismatch' | 'failed'
+  verify_revision?: 'same_previous' | 'same_attempt' | 'other_attempt_version' | 'later' | 'other'
   verify_attempts: 1 | 2
   verify_ms: number
   verify_failure?: RemoteFailure['remote_failure']
