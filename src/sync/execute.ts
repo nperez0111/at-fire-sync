@@ -151,7 +151,7 @@ export async function withSpace(
     if (reserved) activeCollections--
     log({
       event: 'space',
-      ...(collectionBusy && { collection_busy: true as const }),
+      ...(collectionBusy ? { collection_busy: true as const } : {}),
       operation: selection.readOnly ? 'read' : 'write',
       workload: workload(c, selection),
       chunk_gets,
