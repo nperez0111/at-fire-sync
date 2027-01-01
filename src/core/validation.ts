@@ -16,8 +16,11 @@ export type AuthStage =
   | 'hawk_replay'
 
 export class AuthFailure extends Failure {
-  constructor(readonly stage: AuthStage) {
+  readonly stage: AuthStage
+
+  constructor(stage: AuthStage) {
     super(401)
+    this.stage = stage
   }
 }
 
