@@ -1,6 +1,6 @@
 import { defineHandler, type H3Event } from 'nitro'
 import { getCookie } from 'h3'
-import { AuthFailure, check, type AuthStage } from '../core/validation.ts'
+import { AuthFailure, check } from '../core/validation.ts'
 import { rawBearer } from '../firefox/mobile.ts'
 import { hash } from '../core/crypto.ts'
 import { secureHeaders } from './security.ts'
@@ -15,7 +15,8 @@ import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
-function accountRejection(req: Request, path: string, stage: AuthStage | 'other') {
+function accountRejection(req: Request, path: string, failure?: AuthFailure) {
+  const stage = failure?.stage ?? 'other'
   function device(device_operation: DeviceOperation) {
     // requireDevice falls through to Hawk after a raw bearer misses the refresh lookup.
     const missed =
@@ -32,7 +33,11 @@ function accountRejection(req: Request, path: string, stage: AuthStage | 'other'
     case '/1.0/sync/1.5':
       return { route_group: 'sync_token' } as const
     case '/v1/oauth/token':
-      return { route_group: 'oauth_token' } as const
+      return {
+        route_group: 'oauth_token',
+        grant_type: failure?.grantType ?? 'unknown',
+        rejection_stage: stage,
+      } as const
     case '/v1/profile':
       return { route_group: 'profile' } as const
     case '/v1/session/status':
@@ -98,7 +103,7 @@ export function handler(
     const url = new URL(req.url)
     let response: Response
     let reason: ReturnType<typeof recordsReason>
-    let stage: AuthStage | 'other' = 'other'
+    let authFailure: AuthFailure | undefined
     let release: (() => void) | undefined
     try {
       const config = (event.context.service as Service | undefined) ?? (await service())
@@ -147,7 +152,7 @@ export function handler(
       await res.discard()
       advance('error')
       reason = recordsReason(error, event.url.pathname)
-      if (error instanceof AuthFailure) stage = error.stage
+      if (error instanceof AuthFailure) authFailure = error
       response = failureResponse(error, event, reason)
       if (response.status === 429 || response.status === 503) {
         const loginLimit = lane === 'login' && (response.status === 429 || !release)
@@ -174,7 +179,7 @@ export function handler(
         area: storage ? 'storage' : 'account',
         ...(!storage &&
           response.status === 401 &&
-          accountRejection(req, event.url.pathname, stage)),
+          accountRejection(req, event.url.pathname, authFailure)),
         ...(reason && { reason }),
         status: response.status,
         duration_ms: Math.round(total),

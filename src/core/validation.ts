@@ -11,12 +11,17 @@ export type AuthStage =
   | 'credential'
   | 'grant_lookup'
   | 'grant_validation'
+  | 'code_lookup'
+  | 'code_validation'
   | 'scheme'
   | 'hawk_validation'
   | 'hawk_replay'
 
+export type OAuthGrantType = 'refresh_token' | 'fxa-credentials' | 'authorization_code' | 'unknown'
+
 export class AuthFailure extends Failure {
   readonly stage: AuthStage
+  grantType?: OAuthGrantType
 
   constructor(stage: AuthStage) {
     super(401)
