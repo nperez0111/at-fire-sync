@@ -103,7 +103,19 @@ type Event =
   | {
       event: 'request'
       area: 'storage' | 'account'
-      route_group?: 'sync_token' | 'oauth_token' | 'profile' | 'session' | 'device' | 'other'
+      route_group?:
+        | 'sync_token'
+        | 'oauth_token'
+        | 'profile'
+        | 'session'
+        | 'device'
+        | 'settings'
+        | 'bookmarks'
+        | 'other'
+      account_init_ms?: number
+      account_session_ms?: number
+      account_body_ms?: number
+      account_handler_ms?: number
       device_operation?: DeviceOperation
       grant_type?: OAuthGrantType
       rejection_stage?: AuthStage | 'other'

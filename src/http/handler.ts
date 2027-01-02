@@ -15,29 +15,17 @@ import { admit } from './admission.ts'
 
 type Endpoint = (context: RequestContext, event: H3Event) => unknown
 
-function accountRejection(req: Request, path: string, failure?: AuthFailure) {
-  const stage = failure?.stage ?? 'other'
+const settingsPath = /^\/api\/settings(?:\/(?:account|clients))?\/*$/i
+
+function accountRoute(path: string) {
   function device(device_operation: DeviceOperation) {
-    // requireDevice falls through to Hawk after a raw bearer misses the refresh lookup.
-    const missed =
-      stage === 'credential' &&
-      device_operation !== 'attached_clients' &&
-      rawBearer.test(req.headers.get('authorization') ?? '')
-    return {
-      route_group: 'device',
-      device_operation,
-      rejection_stage: missed ? 'grant_lookup' : stage,
-    } as const
+    return { route_group: 'device', device_operation } as const
   }
   switch (path.replace(/\/+$/, '').toLowerCase()) {
     case '/1.0/sync/1.5':
       return { route_group: 'sync_token' } as const
     case '/v1/oauth/token':
-      return {
-        route_group: 'oauth_token',
-        grant_type: failure?.grantType ?? 'unknown',
-        rejection_stage: stage,
-      } as const
+      return { route_group: 'oauth_token' } as const
     case '/v1/profile':
       return { route_group: 'profile' } as const
     case '/v1/session/status':
@@ -61,6 +49,32 @@ function accountRejection(req: Request, path: string, failure?: AuthFailure) {
     default:
       return { route_group: 'other' } as const
   }
+}
+
+function accountSuccessGroup(path: string) {
+  if (/^\/api\/bookmarks(?:\/|$)/i.test(path)) return 'bookmarks'
+  if (settingsPath.test(path)) return 'settings'
+  return accountRoute(path).route_group
+}
+
+function accountRejection(req: Request, path: string, failure?: AuthFailure) {
+  const route = accountRoute(path)
+  const stage = failure?.stage ?? 'other'
+  if (route.route_group === 'oauth_token')
+    return {
+      ...route,
+      grant_type: failure?.grantType ?? 'unknown',
+      rejection_stage: stage,
+    } as const
+  if (route.route_group === 'device') {
+    // requireDevice falls through to Hawk after a raw bearer misses the refresh lookup.
+    const missed =
+      stage === 'credential' &&
+      route.device_operation !== 'attached_clients' &&
+      rawBearer.test(req.headers.get('authorization') ?? '')
+    return { ...route, rejection_stage: missed ? 'grant_lookup' : stage } as const
+  }
+  return route
 }
 
 type Policy = {
@@ -90,9 +104,7 @@ export function handler(
     const { req } = event
     // Share the settings metadata budget with the preceding cold session check.
     const settingsRead =
-      sessionPolicy === 'renew' &&
-      req.method === 'GET' &&
-      /^\/api\/settings(?:\/(?:account|clients))?\/*$/i.test(event.url.pathname)
+      sessionPolicy === 'renew' && req.method === 'GET' && settingsPath.test(event.url.pathname)
     const duration = readBudgetMs ?? (settingsRead ? 6000 : undefined)
     const budget = duration ? new AbortController() : undefined
     const timer = budget && setTimeout(() => budget.abort(), duration)
@@ -173,17 +185,28 @@ export function handler(
         .join(', '),
     )
     secureHeaders(headers)
-    if (lane !== 'health')
+    if (lane !== 'health') {
+      const duration_ms = Math.round(total)
       log({
         event: 'request',
         area: storage ? 'storage' : 'account',
         ...(!storage &&
           response.status === 401 &&
           accountRejection(req, event.url.pathname, authFailure)),
+        ...(!storage &&
+          response.ok &&
+          duration_ms >= 500 && {
+            route_group: accountSuccessGroup(event.url.pathname),
+            account_init_ms: Math.round(stages.init),
+            account_session_ms: Math.round(stages.session),
+            account_body_ms: Math.round(stages.body),
+            account_handler_ms: Math.round(stages.handler),
+          }),
         ...(reason && { reason }),
         status: response.status,
-        duration_ms: Math.round(total),
+        duration_ms,
       })
+    }
     return response
   })
 }
