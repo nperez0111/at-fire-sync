@@ -363,12 +363,20 @@ forward these timings to the HTML page. The `request` log records rounded
 `duration_ms` for the handler. Neither measurement includes page rendering.
 For SyncStorage, `space` sums Space call durations, including concurrent calls.
 
+For account 2xx responses with rounded `duration_ms` of at least 500, group
+`request` events by `route_group` and compare the four rounded phase times:
+`account_init_ms` (setup and admission), `account_session_ms` (browser session
+checks and renewal), `account_body_ms` (binding checks and request body), and
+`account_handler_ms` (endpoint execution and response preparation). The
+`bookmarks` group covers the browser library API. Faster successes omit these
+fields, so use all account requests for overall latency percentiles.
+
 For account HTTP 401 responses, group `request` events by `route_group` to
 see which endpoints account for a spike. The fixed labels omit paths and
 identifiers. A count measures rejected requests; one client can retry many
 times. The label alone cannot explain why authentication failed.
 
-For `route_group=device`, compare `device_operation` and `rejection_stage`.
+For device 401s, compare `device_operation` and `rejection_stage`.
 `credential` covers missing or unsupported credentials. `grant_lookup` means
 the expected grant or key was unavailable; expired, revoked and unknown
 credentials can look alike. `grant_validation` covers session and link checks,
@@ -376,7 +384,7 @@ and `scheme` indicates a conflict with the pinned authentication scheme.
 `hawk_validation` groups header, timestamp, signature and payload checks.
 `hawk_replay` means the nonce claim failed. Other device 401s use `other`.
 
-For `route_group=oauth_token`, `grant_type` identifies a recognized request
+For OAuth token 401s, `grant_type` identifies a recognized request
 (`refresh_token`, `fxa-credentials`, `authorization_code`) or `unknown`.
 Desktop session checks can fail before grant validation, so the label describes
 what was requested. A `grant_lookup` rejection can indicate a missing mobile

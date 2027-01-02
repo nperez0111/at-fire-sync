@@ -9,7 +9,78 @@ import { handler } from '../../../src/http/handler.ts'
 import { testApp } from '../../support/app.ts'
 import { testStore } from '../../support/store.ts'
 
-test('only account 401s log a route group, without request data', async () => {
+test('slow account successes log only bounded groups and rounded handler stages', async () => {
+  const logs = vi.spyOn(logging, 'log')
+  const clock = vi.spyOn(performance, 'now')
+  onTestFinished(() => {
+    logs.mockRestore()
+    clock.mockRestore()
+  })
+  for (const [path, status, elapsed, group, lane = 'account'] of [
+    ['/api/bookmarks/session', 204, 499.49],
+    ['/api/bookmarks/session', 204, 499.5, 'bookmarks'],
+    ['/api/bookmarks', 200, 500, 'bookmarks'],
+    ['/api/bookmarks/private', 200, 501, 'bookmarks'],
+    ['/api/bookmarks-private', 200, 501, 'other'],
+    ['/api/settings/clients', 200, 501, 'settings'],
+    ['/v1/oauth/token', 200, 501, 'oauth_token'],
+    ['/v1/account/devices', 299, 501, 'device'],
+    ['/api/bookmarks/session', 300, 501],
+    ['/api/bookmarks/session', 401, 501, 'other'],
+    ['/api/bookmarks/session', 500, 501],
+    ['/1.5/123/storage/private', 200, 501, undefined, 'storage'],
+  ] as const) {
+    logs.mockClear()
+    const app = new H3()
+    app.use((event) => {
+      event.context.service = {}
+      clock
+        .mockReturnValueOnce(0)
+        .mockReturnValueOnce(0) // start and admission
+        .mockReturnValueOnce(1.25)
+        .mockReturnValueOnce(4)
+        .mockReturnValueOnce(8.5)
+        .mockReturnValue(elapsed)
+    })
+    app.get(
+      path,
+      handler(
+        ({ timings }) => {
+          if (timings) timings.restore = 123
+          return new Response(null, { status })
+        },
+        { lane },
+      ),
+    )
+    const response = await app.request(`https://sync.example.org${path}?uid=private`, {
+      headers: { authorization: 'Bearer private' },
+    })
+    expect(response.status).toBe(status)
+    expect(response.headers.get('server-timing')).toBe(
+      `init;dur=1.25, session;dur=2.75, body;dur=4.50, handler;dur=${(elapsed - 8.5).toFixed(2)}, restore;dur=123.00, total;dur=${elapsed.toFixed(2)}`,
+    )
+    expect(logs.mock.calls, path).toStrictEqual([
+      [
+        {
+          event: 'request',
+          area: lane,
+          status,
+          duration_ms: Math.round(elapsed),
+          ...(group && { route_group: group }),
+          ...(group &&
+            status !== 401 && {
+              account_init_ms: 1,
+              account_session_ms: 3,
+              account_body_ms: 5,
+              account_handler_ms: Math.round(elapsed - 8.5),
+            }),
+        },
+      ],
+    ])
+  }
+})
+
+test('account 401s log a route group without request data', async () => {
   const app = testApp(testStore(), 'https://sync.example.org')
   const logs = vi.spyOn(logging, 'log')
   onTestFinished(() => logs.mockRestore())
