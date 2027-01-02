@@ -144,6 +144,11 @@ type Event =
       publish_ms: number
       publish_headers_ms: number
       publish_body_ms: number
+      publish_fetches?: number
+      publish_fetch_max_ms?: number
+      publish_fetch_rejected?: number
+      publish_fetch_non_2xx?: number
+      publish_fetch_pending?: number
       publish_calls: number
       publish_creates: number
       publish_updates: number
