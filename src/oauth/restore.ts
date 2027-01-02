@@ -19,18 +19,23 @@ export function restoreMetrics() {
 export type RestoreMetrics = ReturnType<typeof restoreMetrics>
 type Scope = {
   metrics: RestoreMetrics
+  phase: 'restore' | 'publish'
   active: boolean
   pending: Set<() => void>
 }
 const current = new AsyncLocalStorage<Scope>()
 
-export async function measureRestore<T>(metrics: RestoreMetrics, run: () => Promise<T>) {
-  const scope = { metrics, active: true, pending: new Set<() => void>() }
+export async function measureOAuth<T>(
+  phase: Scope['phase'],
+  metrics: RestoreMetrics,
+  run: () => Promise<T>,
+) {
+  const scope = { phase, metrics, active: true, pending: new Set<() => void>() }
   try {
     return await current.run(scope, run)
   } finally {
-    // The remote deadline can win while the SDK is still refreshing a grant.
-    // Cap open intervals here without cancelling or waiting for the refresh.
+    // The remote deadline can win while the SDK is still working. Cap each
+    // call independently even when several calls share publication counters.
     scope.active = false
     for (const finish of scope.pending) finish()
   }
@@ -47,7 +52,7 @@ function interval(scope: Scope, record: (ms: number) => void) {
 
 export function oauthLock<T>(db: Store, key: string, fn: () => T | PromiseLike<T>) {
   const scope = current.getStore()
-  if (!scope?.active) return db.locked(key, fn)
+  if (!scope?.active || scope.phase !== 'restore') return db.locked(key, fn)
   const finish = interval(scope, (ms) => (scope.metrics.restore_lock_ms += ms))
   return db
     .locked(key, () => {
@@ -83,8 +88,8 @@ async function measuredFetch(scope: Scope, ...[input, init]: Parameters<typeof f
     if (scope.active && !response.ok) metrics.restore_fetch_non_2xx++
     return response
   } catch (error) {
-    if (scope.active) {
-      metrics.restore_fetch_rejected++
+    if (scope.active) metrics.restore_fetch_rejected++
+    if (scope.active && scope.phase === 'restore') {
       const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
       if (dnsTimeout(error) || dnsTimeout(signal?.reason)) {
         metrics.restore_fetch_dns_timeout = true

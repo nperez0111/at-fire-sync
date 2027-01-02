@@ -1,7 +1,7 @@
 import { log, type SnapshotReads } from '../core/log.ts'
 import { Failure } from '../core/validation.ts'
 import type { RequestContext } from '../http/context.ts'
-import { measureRestore, restoreMetrics } from '../oauth/restore.ts'
+import { measureOAuth, restoreMetrics } from '../oauth/restore.ts'
 import { ProviderFailure, remoteFailure, type Call } from '../space/remote.ts'
 import { open } from '../space/publish.ts'
 import type { Selection } from '../space/snapshot.ts'
@@ -43,12 +43,13 @@ export async function withSpace(
   let reserved = false
   let collectionBusy = false
   const restore = restoreMetrics()
+  const publish = selection.readOnly ? undefined : restoreMetrics()
   const reads: SnapshotReads = {}
   const writes = { publish_calls: 0, publish_creates: 0, publish_updates: 0, publish_deletes: 0 }
   let headers = 0
   let body = 0
   try {
-    const request = await measureRestore(restore, () => getRemote(oauth, user.did))
+    const request = await measureOAuth('restore', restore, () => getRemote(oauth, user.did))
     if (c.timings) c.timings.restore = Date.now() - start
     stage = 'snapshot'
     const measured: Call = async (op, data, missing, signal) => {
@@ -75,7 +76,8 @@ export async function withSpace(
         const disconnect = selection.stream ? res.signal : undefined
         const stop =
           signal && disconnect ? AbortSignal.any([signal, disconnect]) : (signal ?? disconnect)
-        response = await request(op, data, missing, stop, timing)
+        const send = () => request(op, data, missing, stop, timing)
+        response = timing && publish ? await measureOAuth('publish', publish, send) : await send()
       } finally {
         if (c.timings) {
           const ended = performance.now()
@@ -170,6 +172,13 @@ export async function withSpace(
       publish_ms: Math.round(c.timings?.publish ?? 0),
       publish_headers_ms: Math.round(headers),
       publish_body_ms: Math.round(body),
+      ...(publish && {
+        publish_fetches: publish.restore_fetches,
+        publish_fetch_max_ms: publish.restore_fetch_max_ms,
+        publish_fetch_rejected: publish.restore_fetch_rejected,
+        publish_fetch_non_2xx: publish.restore_fetch_non_2xx,
+        publish_fetch_pending: publish.restore_fetch_pending,
+      }),
       ...writes,
       calls,
       read_bytes,

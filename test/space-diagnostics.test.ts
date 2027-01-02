@@ -4,7 +4,7 @@ import * as events from '../src/core/log.ts'
 import type { Store } from '../src/core/store.ts'
 import * as transport from '../src/core/transport.ts'
 import type { RequestContext } from '../src/http/context.ts'
-import { measureRestore, oauthFetch, oauthLock, restoreMetrics } from '../src/oauth/restore.ts'
+import { measureOAuth, oauthFetch, oauthLock, restoreMetrics } from '../src/oauth/restore.ts'
 import { collection, ref } from '../src/space/personal.ts'
 import { ProviderFailure, remote, remoteFailure } from '../src/space/remote.ts'
 import { withSpace } from '../src/sync/execute.ts'
@@ -17,7 +17,11 @@ const user = {
   grant: 'private-grant',
 }
 
-async function failed(restore: () => Promise<unknown>, expected: Error | { status: number }) {
+async function failed(
+  restore: () => Promise<unknown>,
+  expected: Error | { status: number },
+  readOnly = false,
+) {
   const c = {
     db: { lockSignal() {}, async get() {}, async set() {} },
     getRemote: remote,
@@ -28,7 +32,7 @@ async function failed(restore: () => Promise<unknown>, expected: Error | { statu
   const log = vi.spyOn(events, 'log')
   try {
     await assert.rejects(
-      withSpace(c, user, {}, async () => assert.fail()),
+      withSpace(c, user, { readOnly }, async () => assert.fail()),
       expected,
     )
     const entry = log.mock.calls[0][0]
@@ -54,8 +58,22 @@ test('wrapped restore failures report a bounded network category without exposin
   assert.ok(!('snapshot_generation_ms' in entry))
   assert.ok(!('snapshot_head_ms' in entry))
   assert.equal(entry.publish_calls, 0)
+  assert.equal(entry.publish_fetches, 0)
   assert.equal(entry.publish_headers_ms, 0)
   assert.equal(entry.publish_body_ms, 0)
+})
+
+test('reads omit publication fetch diagnostics', async () => {
+  const error = new Error('private')
+  const entry = await failed(
+    async () => {
+      throw error
+    },
+    error,
+    true,
+  )
+  assert.equal(entry.operation, 'read')
+  assert.ok(!Object.keys(entry).some((key) => key.startsWith('publish_fetch')))
 })
 
 test('restore measures lock wait separately and retains a timeout hidden by the SDK', async () => {
@@ -164,6 +182,7 @@ test('a successful restore counts the nonce challenge and excludes later snapsho
       }
     }, timeout)
     assert.equal(entry.failure_stage, 'snapshot')
+    assert.equal(entry.publish_fetches, 0)
     assert.equal(entry.restore_fetches, 2)
     assert.equal(entry.restore_fetch_rejected, 0)
     assert.equal(entry.restore_fetch_non_2xx, 1)
@@ -171,6 +190,49 @@ test('a successful restore counts the nonce challenge and excludes later snapsho
     assert.ok(fetch.mock.calls.length > 2)
   } finally {
     fetch.mockRestore()
+  }
+})
+
+test('publication caps pending fetches per call and aggregates across calls', async () => {
+  let elapsed = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
+  const pending = Promise.withResolvers<Response>()
+  const error = new Error('private')
+  const fetch = vi
+    .spyOn(transport, 'secureFetch')
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockRejectedValueOnce(error)
+    .mockResolvedValue(new Response())
+  try {
+    const metrics = restoreMetrics()
+    const send = () => oauthFetch('https://private.invalid')
+    let late!: Promise<Response>
+    await measureOAuth('publish', metrics, async () => {
+      late = send().catch(send)
+      elapsed += 15
+    })
+    elapsed += 100
+    await measureOAuth('publish', metrics, async () => {
+      const challenge = send()
+      elapsed += 5
+      assert.equal((await challenge).status, 401)
+      await assert.rejects(send(), (cause) => cause === error)
+      pending.reject(error)
+      await late
+    })
+    assert.equal(fetch.mock.calls.length, 4)
+    assert.deepEqual(metrics, {
+      ...restoreMetrics(),
+      restore_fetches: 3,
+      restore_fetch_max_ms: 15,
+      restore_fetch_pending: 1,
+      restore_fetch_non_2xx: 1,
+      restore_fetch_rejected: 1,
+    })
+  } finally {
+    fetch.mockRestore()
+    clock.mockRestore()
   }
 })
 
@@ -187,14 +249,14 @@ test.each(['rejection', 'non-2xx'])('overlapping restores ignore late %s', async
     const first = restoreMetrics()
     const second = restoreMetrics()
     let late!: Promise<Response>
-    const result = measureRestore(first, () => {
+    const result = measureOAuth('restore', first, () => {
       late = oauthFetch('https://private.invalid').catch(() =>
         oauthFetch('https://private.invalid'),
       )
       return Promise.race([late, deadline.promise])
     })
     elapsed = 10
-    await measureRestore(second, async () => {
+    await measureOAuth('restore', second, async () => {
       const request = oauthFetch('https://private.invalid')
       elapsed += 5
       await request
@@ -308,8 +370,11 @@ test.each([
     let elapsed = 0
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => elapsed)
     const log = vi.spyOn(events, 'log')
+    const fetch = vi.spyOn(transport, 'secureFetch')
     try {
-      async function fetchHandler(path: string, init?: RequestInit) {
+      fetch.mockImplementation(async (input, init) => {
+        const path = String(input)
+        if (path === 'challenge') return new Response(null, { status: 401 })
         const key = new URL(path, 'https://example.org').searchParams.get('rkey')
         // Stagger the three starts; all responses resolve after the last starts.
         if (!writes && !path.includes('applyWrites')) elapsed += 10
@@ -379,11 +444,19 @@ test.each([
           if (scenario === 'previous version only') record.value.version--
         }
         return Response.json(record)
-      }
+      })
       const c = {
         db: { lockSignal() {} },
         getRemote: (oauth: Parameters<typeof remote>[0]) => remote(oauth, user.did, lock.signal),
-        oauth: { restore: async () => ({ did: user.did, fetchHandler }) },
+        oauth: {
+          restore: async () => ({
+            did: user.did,
+            async fetchHandler(path: string, init?: RequestInit) {
+              if (path.includes('applyWrites')) await oauthFetch('challenge')
+              return oauthFetch(path, init)
+            },
+          }),
+        },
         req: { method: 'POST' },
         res: { statusCode: 200 },
         timings: {},
@@ -413,6 +486,12 @@ test.each([
       assert.equal(entry.publish_headers_ms, attempts ? 10005 : 9000)
       assert.equal(entry.publish_body_ms, attempts ? 0 : 1005)
       assert.equal(entry.publish_calls, 1)
+      assert.equal(entry.restore_fetches, 0)
+      assert.equal(entry.publish_fetches, 2)
+      assert.equal(entry.publish_fetch_max_ms, attempts ? 10005 : 9000)
+      assert.equal(entry.publish_fetch_rejected, attempts && !code ? 1 : 0)
+      assert.equal(entry.publish_fetch_non_2xx, code ? 2 : 1)
+      assert.equal(entry.publish_fetch_pending, 0)
       assert.equal(entry.publish_creates, operations - 2)
       assert.equal(entry.publish_updates, 1)
       assert.equal(entry.publish_deletes, 1)
@@ -445,6 +524,7 @@ test.each([
       assert.equal(entry.verify_status, failure === 'decode' ? 502 : undefined)
     } finally {
       now.mockRestore()
+      fetch.mockRestore()
       cap.mockRestore()
       clock.mockRestore()
       log.mockRestore()

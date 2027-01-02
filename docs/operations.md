@@ -314,6 +314,15 @@ A failure before headers counts entirely toward this interval. `publish_body_ms`
 covers subsequent response handling, including reading and decoding the body.
 The two intervals add up to `publish_ms` within rounding.
 
+For requests that attempt writes, compare `publish_calls` with `publish_fetches`.
+The latter counts fetches started by the OAuth client during `applyWrites`,
+including authentication work. Extra fetches can reflect a nonce challenge
+or token refresh. `publish_fetch_non_2xx` counts responses outside 200–299;
+`publish_fetch_rejected` counts fetches that threw. `publish_fetch_max_ms`
+measures the longest individual fetch to headers or rejection, capped at the
+end of its call. `publish_fetch_pending` counts fetches still open at those
+cutoffs. These counters exclude separate head verification reads.
+
 If the final write throws, `verify_ms` measures total time checking the head
 separately from `publish_ms`. `verify_attempts` is normally 1. A value of 2
 means both the write and the first head read hit transport timeouts. In that
